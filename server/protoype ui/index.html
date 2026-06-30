@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Snitch Authority Console</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="top-nav">
+        <a class="wordmark" href="./" aria-label="Snitch Authority Console">
+          <span class="wordmark-symbol" aria-hidden="true">S</span>
+          <span>Snitch</span>
+        </a>
+
+        <nav class="product-tabs" aria-label="Authority sections">
+          <span class="product-tab active">Queue</span>
+          <span class="product-tab">Evidence</span>
+          <span class="product-tab">Legal</span>
+        </nav>
+
+        <div class="nav-utilities">
+          <span class="nav-pill" id="dataSource">Loading</span>
+          <span class="account-pill">Authority</span>
+        </div>
+      </header>
+
+      <div class="authority-shell">
+        <aside class="case-rail" aria-label="Case queue">
+          <div class="rail-heading">
+            <p class="eyebrow">Authority queue</p>
+            <h1>Evidence cases</h1>
+          </div>
+
+          <label class="search-pill" for="caseSearch">
+            <span aria-hidden="true">Search</span>
+            <input id="caseSearch" type="search" placeholder="Case, venue, song" autocomplete="off" />
+          </label>
+
+          <div class="filter-tabs" aria-label="Queue filters">
+            <button class="filter-tab active" type="button" data-filter="all">All</button>
+            <button class="filter-tab" type="button" data-filter="new">New</button>
+            <button class="filter-tab" type="button" data-filter="monitor">Monitor</button>
+            <button class="filter-tab" type="button" data-filter="legal">Legal</button>
+          </div>
+
+          <div class="queue-stats" id="queueStats" aria-label="Queue summary"></div>
+          <div class="case-list" id="caseList" aria-label="Cases"></div>
+        </aside>
+
+        <main class="workspace">
+          <header class="case-header">
+            <div class="case-title-block">
+              <p class="eyebrow" id="caseMeta">Loading case file</p>
+              <h2 id="caseTitle">Reading evidence</h2>
+              <p id="caseSubtitle"></p>
+            </div>
+            <div class="header-actions">
+              <button id="copyPromptButton" class="secondary-button" type="button">Copy prompt</button>
+            </div>
+          </header>
+
+          <section class="overview-grid" id="caseOverview" aria-label="Case overview"></section>
+
+          <section class="evidence-layout" aria-label="Evidence summary">
+            <article class="visual-panel" id="visualEvidence"></article>
+            <article class="readiness-panel" id="readinessPanel"></article>
+          </section>
+
+          <section class="answer-grid" aria-label="Case answer cards">
+            <article class="answer-card" id="venueAnswer"></article>
+            <article class="answer-card" id="songAnswer"></article>
+            <article class="answer-card" id="trustAnswer"></article>
+          </section>
+
+          <section class="support-layout">
+            <article class="support-panel">
+              <div class="section-heading">
+                <p class="eyebrow">Supporting signals</p>
+                <h3>What the system used</h3>
+              </div>
+              <div id="signalGroups" class="signal-groups"></div>
+            </article>
+
+            <article class="support-panel agent-panel">
+              <div class="section-heading">
+                <p class="eyebrow">Agent handoff</p>
+                <h3>Instructions to resolve weak spots</h3>
+              </div>
+              <div id="agentPrompt" class="prompt-box"></div>
+            </article>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

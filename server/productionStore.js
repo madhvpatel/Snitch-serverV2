@@ -36,7 +36,10 @@ const nowIso = () => new Date().toISOString();
 
 // ─── Writes (operate on the draft inside a mutatePlatformData transaction) ───
 
-// Mirror the legacy mobileUser into production.mobile_users (idempotent by id).
+// Project the legacy mobileUser into production.mobile_users (idempotent by id).
+// Auth still owns the canonical user row in data.mobileUsers; this keeps the
+// production FK target in sync. Refreshes the mutable fields on every call so
+// trust/status/counts don't silently drift once they change post-signup.
 export const mirrorMobileUser = (data, legacyUser) => {
     const prod = ensureProduction(data);
     let row = prod.mobile_users.find((item) => item.id === legacyUser.id);
@@ -58,42 +61,45 @@ export const mirrorMobileUser = (data, legacyUser) => {
             updated_at: nowIso(),
         });
         prod.mobile_users.push(row);
+    } else {
+        row.email = legacyUser.email ?? row.email;
+        row.display_name = legacyUser.displayName ?? row.display_name;
+        row.referral_code = legacyUser.referralCode ?? row.referral_code;
+        row.trust_tier = legacyUser.trustTier ?? row.trust_tier;
+        row.status = legacyUser.status ?? row.status;
+        if (Array.isArray(legacyUser.restrictions)) row.restrictions = legacyUser.restrictions;
+        row.submission_count = legacyUser.submissionCount ?? row.submission_count;
+        row.confirmed_count = legacyUser.confirmedCount ?? row.confirmed_count;
+        row.total_rewards_inr = legacyUser.totalRewardsInr ?? row.total_rewards_inr;
+        row.updated_at = nowIso();
     }
     return row;
 };
 
-// Mirror the legacy anonymousInstall into production.device_installs
-// (idempotent by install_id). Refreshes the public key and last_seen.
-export const mirrorDeviceInstall = (data, legacyInstall) => {
+// Upsert a production.device_installs row keyed by install_id. This is now the
+// single source of truth for installs — the install endpoint writes here
+// directly (no legacy data.anonymousInstalls mirror). Refreshes public key /
+// device key / device traits / last_seen on an existing row.
+export const upsertDeviceInstall = (data, input) => {
     const prod = ensureProduction(data);
-    let row = prod.device_installs.find((item) => item.install_id === legacyInstall.installId);
-    if (!row) {
-        row = makeDeviceInstall({
-            install_id: legacyInstall.installId,
-            mobile_user_id: legacyInstall.mobileUserId ?? null,
-            contributor_id: legacyInstall.contributorId ?? null,
-            public_key: legacyInstall.publicKey ?? null,
-            device_key_id: legacyInstall.deviceKeyId ?? null,
-            device_profile_hash: legacyInstall.deviceProfileHash ?? null,
-            user_agent_hash: legacyInstall.userAgentHash ?? null,
-            ip_hash: legacyInstall.ipHash ?? null,
-            device_traits: legacyInstall.deviceTraits ?? {},
-            device_model: legacyInstall.deviceModel ?? null,
-            os_version: legacyInstall.osVersion ?? null,
-            app_version: legacyInstall.appVersion ?? null,
-            capture_mode: legacyInstall.captureMode ?? 'mobile_pilot',
-            submission_count: legacyInstall.submissionCount ?? 0,
-            abuse_score: legacyInstall.abuseScore ?? 0,
-            first_seen_at: legacyInstall.firstSeenAt || undefined,
-            last_seen_at: nowIso(),
-        });
+    const existing = prod.device_installs.find((item) => item.install_id === input.install_id);
+    if (!existing) {
+        const row = makeDeviceInstall(input);
         prod.device_installs.push(row);
-    } else {
-        row.public_key = legacyInstall.publicKey ?? row.public_key;
-        row.device_key_id = legacyInstall.deviceKeyId ?? row.device_key_id;
-        row.last_seen_at = nowIso();
+        return row;
     }
-    return row;
+    existing.mobile_user_id = input.mobile_user_id ?? existing.mobile_user_id;
+    existing.public_key = input.public_key ?? existing.public_key;
+    existing.device_key_id = existing.device_key_id || input.device_key_id || null;
+    existing.device_profile_hash = input.device_profile_hash ?? existing.device_profile_hash;
+    existing.user_agent_hash = input.user_agent_hash ?? existing.user_agent_hash;
+    existing.ip_hash = input.ip_hash ?? existing.ip_hash;
+    if (input.device_traits) existing.device_traits = input.device_traits;
+    existing.device_model = input.device_model ?? existing.device_model;
+    existing.os_version = input.os_version ?? existing.os_version;
+    existing.app_version = input.app_version ?? existing.app_version;
+    existing.last_seen_at = nowIso();
+    return existing;
 };
 
 // Upsert a production capture_sessions row keyed by id (the app's session id).

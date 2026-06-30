@@ -11,6 +11,14 @@
 // cleanly to extra jsonb columns when we move to Postgres.
 
 import crypto from 'crypto';
+import {
+    defaultMatchedTrackResolution,
+    defaultVenueResolution,
+    defaultRightsOwnerResolution,
+    defaultMerchantResolution,
+    defaultLicenseVerdict,
+    buildCrmReadiness,
+} from './reportContract.js';
 
 const uuid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
@@ -96,6 +104,7 @@ export const makeDeviceInstall = ({
 export const makeCaptureSession = ({
     id,
     install_id,
+    mobile_user_id = null,           // owner — used for per-user session ownership checks
     session_nonce = null,
     issued_server_time = null,
     start_server_time = null,
@@ -113,6 +122,7 @@ export const makeCaptureSession = ({
 } = {}) => ({
     id,
     install_id,
+    mobile_user_id,
     session_nonce,
     issued_server_time,
     start_server_time,
@@ -155,6 +165,8 @@ export const makeSubmission = ({
     geolocation_end = null,
     geolocation_start_raw = null,    // full jsonb incl. altitude/speed/heading
     geolocation_end_raw = null,
+    gps_track = null,                // jsonb array — continuous {lat,lng,accuracy,capturedAt} samples
+    gps_track_analysis = null,       // jsonb — analyzeGpsTrack() summary (path length, deviation, velocity)
     radio_context = null,            // jsonb — full, lossless radio bundle
     selected_venue_context = null,   // jsonb — chosen venue payload
     capture_context = null,          // jsonb (extension) — note/business/gstin/classifier mode
@@ -185,6 +197,8 @@ export const makeSubmission = ({
     geolocation_end,
     geolocation_start_raw,
     geolocation_end_raw,
+    gps_track,
+    gps_track_analysis,
     radio_context,
     selected_venue_context,
     capture_context,
@@ -232,6 +246,12 @@ export const makeReport = ({
     place_provider_id = null,
     matched_track_id = null,
     matched_track_confidence = 0,
+    // ISRC resolved by the pipeline (from ACRCloud external_ids or MusicBrainz lookup).
+    // Null until a fingerprint pass succeeds and an ISRC can be derived. The companion
+    // matched_track_resolution object carries status/owner/reason so null is never silent.
+    isrc = null,
+    upc = null,
+    musicbrainz_id = null,
     rights_owner_org_id = null,
     rights_type = null,
     title = 'Unknown Track',
@@ -258,7 +278,34 @@ export const makeReport = ({
     // never the raw declaration on the submission.
     space_class = 'NEEDS_REVIEW',
     context_reconciliation = null,
+    // Recommend-only venue corroboration: scores nearby venue candidates
+    // against Wi-Fi/visual/BSSID-fingerprint signals and flags disagreement
+    // with the snitcher's selected venue for human review. Never overwrites
+    // venue_id/place_provider_id above. See buildVenueResolutionReviewV2.
+    venue_resolution_review = null,
     merchant_master_id = null,
+    // CRM evidence contract (see reportContract.js + ReportContract.md).
+    // Nullable FKs above are paired with an explicit resolution object so the
+    // null is never silent: why, who resolves it, and current status.
+    matched_track_resolution = defaultMatchedTrackResolution(),
+    venue_resolution = defaultVenueResolution(),
+    rights_owner_resolution = defaultRightsOwnerResolution(),
+    merchant_resolution = defaultMerchantResolution(),
+    license_verdict = defaultLicenseVerdict(),
+    case_grouping_key = submission_id, // D2: single-report model
+    crm_readiness = null, // computed from the resolutions below if not supplied
+    // AI review brief — machine-generated coherence/summary assist (Phase 2).
+    // Null until the advanced pass runs; never authoritative, never a verdict.
+    ai_review_brief = null,
+    // Demucs stem-separation result (Phase 2). The summary + stem asset linkage
+    // ({stem, assetId}) so the CRM can attach/play isolated stems and draw the
+    // raw-vs-isolated waveform. Previously this lived only in the processing
+    // job's response_payload; persisting it here makes it a first-class,
+    // mappable report field. Null until advanced processing has run.
+    audio_deconstruction = null,
+    // Production asset ids for the peak video frames extracted in Phase 2, so
+    // the CRM's visual-enrichment surface can resolve them to /media URLs.
+    frame_asset_ids = [],
     created_at = now(),
     updated_at = now(),
 } = {}) => ({
@@ -269,6 +316,9 @@ export const makeReport = ({
     place_provider_id,
     matched_track_id,
     matched_track_confidence,
+    isrc,
+    upc,
+    musicbrainz_id,
     rights_owner_org_id,
     rights_type,
     title,
@@ -286,7 +336,24 @@ export const makeReport = ({
     license_assessment,
     space_class,
     context_reconciliation,
+    venue_resolution_review,
     merchant_master_id,
+    matched_track_resolution,
+    venue_resolution,
+    rights_owner_resolution,
+    merchant_resolution,
+    license_verdict,
+    case_grouping_key,
+    crm_readiness: crm_readiness || buildCrmReadiness({
+        submissionId: submission_id,
+        matchedTrackResolution: matched_track_resolution,
+        venueResolution: venue_resolution,
+        rightsOwnerResolution: rights_owner_resolution,
+        merchantResolution: merchant_resolution,
+    }),
+    ai_review_brief,
+    audio_deconstruction,
+    frame_asset_ids,
     created_at,
     updated_at,
 });

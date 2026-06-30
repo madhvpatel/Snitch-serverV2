@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "crm",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "Snitch-CRM-1", "run", "dev"],
+      "port": 3000
+    },
+    {
+      "name": "crm-fork",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "Snitch-CRM-", "run", "dev"],
+      "port": 4001
+    }
+  ]
+}

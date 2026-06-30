@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Snitch Custodian Portal</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%231d1d1f'/%3E%3Cpath d='M4 9.2 6.4 11 12 5' fill='none' stroke='white' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="portal-header">
+        <a class="brand" href="#" aria-label="Snitch custodian portal home">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span>Snitch Custodian Portal</span>
+        </a>
+        <nav class="portal-tabs" aria-label="Portal sections">
+          <button class="portal-tab is-active" type="button">Cases</button>
+          <button class="portal-tab" type="button">Venue Workbench</button>
+          <button class="portal-tab" type="button">Source Review</button>
+          <button class="portal-tab" type="button">Rights Resolution</button>
+          <button class="portal-tab" type="button">Exports</button>
+        </nav>
+      </header>
+
+      <main class="workspace">
+        <section class="hero-bar" aria-labelledby="page-title">
+          <div>
+            <p class="caption">Evidence triage cockpit</p>
+            <h1 id="page-title">Decide what the evidence proves.</h1>
+            <p>
+              Separate observed evidence, declared claims, machine inference, and adjudication gaps before any custodian action.
+            </p>
+          </div>
+          <div class="hero-controls">
+            <span class="source-status" id="data-source-status">Connecting to live server</span>
+            <label class="search-field">
+              <span aria-hidden="true">Search</span>
+              <input id="case-search" type="search" placeholder="Case ID, venue, song, blocker">
+            </label>
+          </div>
+        </section>
+
+        <section class="triage-panel" aria-labelledby="queue-title">
+          <div class="panel-header">
+            <div>
+              <p class="caption">Main case queue</p>
+              <h2 id="queue-title">Triage table</h2>
+            </div>
+            <div class="filter-strip" role="group" aria-label="Filter cases">
+              <button class="filter-button is-active" type="button" data-filter="all">All</button>
+              <button class="filter-button" type="button" data-filter="reviewable">Reviewable</button>
+              <button class="filter-button" type="button" data-filter="needs-review">Needs Review</button>
+              <button class="filter-button" type="button" data-filter="blocked">Blocked</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="triage-table">
+              <thead>
+                <tr>
+                  <th>Case ID / Quick ID</th>
+                  <th>Capture Time</th>
+                  <th>Venue Claim</th>
+                  <th>Song</th>
+                  <th>Integrity</th>
+                  <th>Venue Confidence</th>
+                  <th>Source Risk</th>
+                  <th>Review Status</th>
+                  <th>Export Readiness</th>
+                  <th>Blocker</th>
+                  <th>Priority</th>
+                </tr>
+              </thead>
+              <tbody id="triage-body"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="case-cockpit" aria-label="Selected case detail">
+          <aside class="summary-column" aria-label="Case summary">
+            <section class="panel">
+              <p class="caption">Case summary</p>
+              <h2 id="case-title"></h2>
+              <div class="status-stack">
+                <span id="case-status" class="status-badge"></span>
+                <span id="case-export" class="status-badge status-badge--blocked"></span>
+              </div>
+              <dl class="summary-list">
+                <div>
+                  <dt>Capture type</dt>
+                  <dd id="capture-type"></dd>
+                </div>
+                <div>
+                  <dt>Processing stage</dt>
+                  <dd id="processing-stage"></dd>
+                </div>
+                <div>
+                  <dt>Integrity</dt>
+                  <dd id="integrity-state"></dd>
+                </div>
+              </dl>
+              <p id="one-line-narrative" class="narrative"></p>
+            </section>
+
+            <section class="panel">
+              <p class="caption">Case finding</p>
+              <ol class="finding-list" id="finding-list"></ol>
+            </section>
+
+            <section class="panel">
+              <p class="caption">Trust badges</p>
+              <div class="badge-list" id="trust-badges"></div>
+            </section>
+
+            <section class="panel">
+              <p class="caption">Separated facts</p>
+              <div class="fact-groups">
+                <article>
+                  <h3>Observed evidence</h3>
+                  <ul id="observed-list"></ul>
+                </article>
+                <article>
+                  <h3>Declared claims</h3>
+                  <ul id="declared-list"></ul>
+                </article>
+                <article>
+                  <h3>Machine inference</h3>
+                  <ul id="machine-list"></ul>
+                </article>
+                <article>
+                  <h3>Adjudication gaps</h3>
+                  <ul id="gaps-list"></ul>
+                </article>
+              </div>
+            </section>
+          </aside>
+
+          <section class="timeline-column" aria-label="Evidence timeline and stack">
+            <section class="panel evidence-timeline-panel">
+              <div class="panel-header panel-header--tight">
+                <div>
+                  <p class="caption">Chain of custody</p>
+                  <h2>Evidence timeline</h2>
+                </div>
+              </div>
+              <ol class="timeline" id="timeline"></ol>
+            </section>
+
+            <section class="panel">
+              <div class="panel-header panel-header--tight">
+                <div>
+                  <p class="caption">Evidence stack</p>
+                  <h2>Layered review</h2>
+                </div>
+              </div>
+              <div class="layer-stack" id="layer-stack"></div>
+            </section>
+
+            <section class="panel media-panel">
+              <div class="panel-header panel-header--tight">
+                <div>
+                  <p class="caption">Visual evidence</p>
+                  <h2 id="visual-title"></h2>
+                </div>
+                <span id="visual-state" class="soft-label"></span>
+              </div>
+              <div class="media-layout">
+                <figure class="hero-frame">
+                  <img id="hero-frame" alt="">
+                  <figcaption id="hero-caption"></figcaption>
+                </figure>
+                <div class="frame-rail" id="frame-rail"></div>
+              </div>
+            </section>
+          </section>
+
+          <aside class="decision-column" aria-label="Analyst decision">
+            <section class="panel decision-panel">
+              <p class="caption">Analyst decision</p>
+              <h2 id="decision-title"></h2>
+              <p id="decision-copy"></p>
+              <div class="decision-state">
+                <div>
+                  <span>Current decision</span>
+                  <strong id="current-decision"></strong>
+                </div>
+                <div>
+                  <span>Export</span>
+                  <strong id="export-decision"></strong>
+                </div>
+              </div>
+            </section>
+
+            <section class="panel">
+              <p class="caption">Why not export-ready?</p>
+              <div class="blocker-table-wrap">
+                <table class="blocker-table">
+                  <thead>
+                    <tr>
+                      <th>Blocker</th>
+                      <th>Owner</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="blocker-body"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="panel">
+              <p class="caption">Evidence-aware actions</p>
+              <div class="action-list" id="action-list"></div>
+            </section>
+
+            <section class="panel">
+              <p class="caption">Media recognition</p>
+              <p id="audio-summary" class="muted-copy"></p>
+              <audio id="case-audio" controls preload="metadata"></audio>
+              <p class="rule-copy">Song identified ≠ venue infringement proven.</p>
+            </section>
+          </aside>
+        </section>
+      </main>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="app.js"></script>
+  </body>
+</html>

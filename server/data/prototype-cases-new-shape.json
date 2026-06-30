@@ -1,0 +1,3472 @@
+{
+  "generatedAt": "2026-06-07T06:00:13.646Z",
+  "source": "GET /api/authority-prototype/cases",
+  "shape": "evidenceValidity/enforcementReadiness (new server model)",
+  "caseCount": 5,
+  "cases": [
+    {
+      "id": "CASE-D49104",
+      "isNew": true,
+      "timestamp": "2026-06-02T19:18:11.151Z",
+      "location": {
+        "name": "Taphaus Sports Bar",
+        "lat": 19.2277448,
+        "lng": 72.9703525,
+        "city": "Thane",
+        "address": "G3, Block 4, 2, Emerald Plaza, Pokhran Road, adj. Cafe Coffee Day, Manpada, Thane West, Thane, Maharashtra 400610, India",
+        "phone": "Not available",
+        "email": "Not available"
+      },
+      "pastOffences": 2,
+      "musicLabel": "Sony Music Entertainment",
+      "videoProofUrl": "/media/raw-video/c8ca3577-7d17-40d7-94ca-7c16b38ed2c5.mov",
+      "aiExplanation": "- The audio begins with a brief, low-fidelity spoken voice with some ambient room character.\n- From approximately 0:02 onwards, a highly clear and punchy electronic dance music track plays.\n- The music quality is exceptionally clean and lacks the reverberation, crowd noise, or acoustic coloration typical of a live room recording in a dark club setting.\n- This suggests the audio track is likely a direct line feed or a digital audio overlay rather than an ambient microphone recording of the venue.\n\nConclusion: Direct feed or digital audio overlay (highly likely)",
+      "trustGates": {
+        "mediaHashKey": true,
+        "payloadSignature": false,
+        "clockSkewDetection": true,
+        "geofencingContinuity": true,
+        "deviceTrustBand": true
+      },
+      "songAssessment": {
+        "title": "Maston Ka Jhund",
+        "artists": [
+          "Shankar Ehsaan Loy"
+        ],
+        "labelOwner": "Sony Music Entertainment",
+        "isrc": "INS171300368",
+        "upc": "0886444051507",
+        "rightsAssociation": "IPRS Demo / collective"
+      },
+      "absoluteProof": {
+        "smallVideoUrl": "/media/raw-video/c8ca3577-7d17-40d7-94ca-7c16b38ed2c5.mov",
+        "venueImages": [
+          "/media/video-frame/f2628f37-8b5c-40ba-a285-863b56d48abf.jpg",
+          "/media/video-frame/c9a5acad-33a4-46a5-84af-fbac56735378.jpg",
+          "/media/video-frame/14b2917b-ddb6-4752-891f-e61f04f1f131.jpg"
+        ],
+        "obstructionFlags": "No major obstruction flags.",
+        "performanceContext": "Peak-aligned frames were extracted, but visual AI analysis was unavailable. Review the saved frames alongside the audio/source signals."
+      },
+      "locationDelta": {
+        "selectedVenueDistanceStartMeters": 12,
+        "selectedVenueDistanceEndMeters": 12,
+        "matchedVenueDistanceStartMeters": 12,
+        "matchedVenueDistanceEndMeters": 12,
+        "minVenueDistanceMeters": 12,
+        "maxVenueDistanceMeters": 12,
+        "avgVenueDistanceMeters": 12,
+        "capturePathDeltaMeters": 0,
+        "venueAnchorDeltaMeters": 0,
+        "accuracyStartMeters": 19.97232502167569,
+        "accuracyEndMeters": 19.982172212968848,
+        "averageAccuracyMeters": 19.977248617322267,
+        "accuracyEnvelopeMeters": 25,
+        "withinAccuracyEnvelope": true,
+        "geoBucket": "inside",
+        "selectedMatchedAligned": true,
+        "primaryVenueSource": "matched_venue",
+        "nearbyVenueCandidates": [
+          {
+            "id": "3c95584c-9c96-4507-abff-0013a386c735",
+            "name": "Taphaus Sports Bar",
+            "address": "G3, Block 4, 2, Emerald Plaza, Pokhran Road, adj. Cafe Coffee Day, Manpada, Thane West, Thane, Maharashtra 400610, India",
+            "city": "Thane",
+            "placeProviderId": "ChIJmU5_SNe55zsRvBGdOVkkm_I",
+            "distanceMeters": 12,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": true,
+            "isMatchedVenue": true
+          },
+          {
+            "id": "14719683-c4cc-4b94-bc9e-b30e4726c7f0",
+            "name": "Bean Theory Coffee",
+            "address": "Shop 12, Block 3, HIRANANDANI MEADOWS, Emerald Plaza, Manpada, Thane West, Thane, Maharashtra 400607, India",
+            "city": "Thane",
+            "placeProviderId": "ChIJORecxXG55zsRi0eQvt4yxSc",
+            "distanceMeters": 20,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": false,
+            "isMatchedVenue": false
+          }
+        ],
+        "closestAlternateVenueCandidate": {
+          "id": "14719683-c4cc-4b94-bc9e-b30e4726c7f0",
+          "name": "Bean Theory Coffee",
+          "address": "Shop 12, Block 3, HIRANANDANI MEADOWS, Emerald Plaza, Manpada, Thane West, Thane, Maharashtra 400607, India",
+          "city": "Thane",
+          "placeProviderId": "ChIJORecxXG55zsRi0eQvt4yxSc",
+          "distanceMeters": 20,
+          "insideAccuracyEnvelope": true,
+          "isSelectedVenue": false,
+          "isMatchedVenue": false
+        },
+        "adjacentVenueAmbiguity": true,
+        "closestAlternateDeltaMeters": 8,
+        "gpsAmbiguityThresholdMeters": 10
+      },
+      "radioContext": {
+        "collectionVersion": "radio-evidence-v1",
+        "limitations": [
+          "Wi-Fi evidence is current-network context only in this build.",
+          "Nearby BLE scanning only captures BLE advertising devices, not classic Bluetooth audio hardware."
+        ],
+        "wifi": {
+          "note": "This build captures current network context, not a nearby Wi-Fi scan.",
+          "ssid": "Taphaus Down Area",
+          "bssid": "10:10:81:fd:55:5c",
+          "status": "captured",
+          "devices": [],
+          "platform": "ios",
+          "strength": 0,
+          "frequency": 0,
+          "capturedAt": "2026-06-02T19:16:26.459Z",
+          "captureMode": "current_network_context_only",
+          "deviceCount": 0,
+          "isConnected": true,
+          "supportLevel": "current_connection_only",
+          "supportsNearbyScan": false,
+          "isInternetReachable": true,
+          "executionEnvironment": "bare",
+          "isConnectionExpensive": false,
+          "observedTransportType": "wifi",
+          "summary": "Taphaus Down Area"
+        },
+        "bluetooth": {
+          "note": "Captured 12 nearby BLE advertising devices. Nearby BLE scanning is limited to BLE advertising devices and does not detect classic Bluetooth audio hardware.",
+          "ssid": null,
+          "bssid": null,
+          "status": "captured",
+          "devices": [
+            {
+              "id": "F51B98D9-FE63-BD88-0806-8B409C99B614",
+              "name": null,
+              "rssi": -48,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 17,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "E6377ACC-F8F6-0A20-5F2D-FC32FFC02C38",
+              "name": null,
+              "rssi": -51,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "34F5DF35-C542-6F5D-B326-00296CF0FDEE",
+              "name": null,
+              "rssi": -55,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "B162276F-9AEB-1639-BF38-3153455E1E73",
+              "name": null,
+              "rssi": -56,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "2FDFE564-CA2F-0E79-20FC-BD5A01D432B1",
+              "name": null,
+              "rssi": -57,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "E9291A2E-FF84-07CC-1949-55FC500C0DD2",
+              "name": null,
+              "rssi": -58,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "A414DE5B-AB61-95DD-1635-13F138943B0B",
+              "name": null,
+              "rssi": -60,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 12,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "EC97DBE4-7C29-C03C-436F-0A0694CA6744",
+              "name": null,
+              "rssi": -63,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "C6C97A18-445A-0849-6552-B95D8D7D9CDA",
+              "name": null,
+              "rssi": -64,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 12,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "F4600E55-5F47-DA58-5F12-E28355D4805E",
+              "name": null,
+              "rssi": -69,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 8,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "B543D653-93EE-F572-DE2A-AD84239DF749",
+              "name": null,
+              "rssi": -71,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 12,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "3E20969B-DD9A-681F-BE30-E8866173983A",
+              "name": null,
+              "rssi": -73,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            }
+          ],
+          "platform": "ios",
+          "strength": 0,
+          "frequency": 0,
+          "capturedAt": "2026-06-02T19:16:26.459Z",
+          "captureMode": "nearby_ble_scan",
+          "deviceCount": 12,
+          "isConnected": true,
+          "supportLevel": "nearby_ble_devices",
+          "supportsNearbyScan": true,
+          "isInternetReachable": true,
+          "executionEnvironment": "bare",
+          "isConnectionExpensive": null,
+          "observedTransportType": "wifi",
+          "summary": "12 BLE devices nearby"
+        }
+      },
+      "venueAttribution": {
+        "status": "radio_confirmed_selected_venue",
+        "actualSource": "Unresolved nearby venue",
+        "targetVenue": "Taphaus Sports Bar",
+        "matchedVenue": "Taphaus Sports Bar",
+        "visualSource": null,
+        "selectedVenueDistanceStartMeters": 12,
+        "selectedVenueDistanceEndMeters": 12,
+        "matchedVenueDistanceStartMeters": 12,
+        "matchedVenueDistanceEndMeters": 12,
+        "minVenueDistanceMeters": 12,
+        "venueAnchorDeltaMeters": 0,
+        "accuracyEnvelopeMeters": 25,
+        "withinAccuracyEnvelope": true,
+        "selectedMatchedAligned": true,
+        "nearbyVenueCandidates": [
+          {
+            "id": "3c95584c-9c96-4507-abff-0013a386c735",
+            "name": "Taphaus Sports Bar",
+            "address": "G3, Block 4, 2, Emerald Plaza, Pokhran Road, adj. Cafe Coffee Day, Manpada, Thane West, Thane, Maharashtra 400610, India",
+            "city": "Thane",
+            "placeProviderId": "ChIJmU5_SNe55zsRvBGdOVkkm_I",
+            "distanceMeters": 12,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": true,
+            "isMatchedVenue": true
+          },
+          {
+            "id": "14719683-c4cc-4b94-bc9e-b30e4726c7f0",
+            "name": "Bean Theory Coffee",
+            "address": "Shop 12, Block 3, HIRANANDANI MEADOWS, Emerald Plaza, Manpada, Thane West, Thane, Maharashtra 400607, India",
+            "city": "Thane",
+            "placeProviderId": "ChIJORecxXG55zsRi0eQvt4yxSc",
+            "distanceMeters": 20,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": false,
+            "isMatchedVenue": false
+          }
+        ],
+        "closestAlternateVenueCandidate": {
+          "id": "14719683-c4cc-4b94-bc9e-b30e4726c7f0",
+          "name": "Bean Theory Coffee",
+          "address": "Shop 12, Block 3, HIRANANDANI MEADOWS, Emerald Plaza, Manpada, Thane West, Thane, Maharashtra 400607, India",
+          "city": "Thane",
+          "placeProviderId": "ChIJORecxXG55zsRi0eQvt4yxSc",
+          "distanceMeters": 20,
+          "insideAccuracyEnvelope": true,
+          "isSelectedVenue": false,
+          "isMatchedVenue": false
+        },
+        "adjacentVenueAmbiguity": true,
+        "closestAlternateDeltaMeters": 8,
+        "gpsAmbiguityThresholdMeters": 10,
+        "score": 54,
+        "unitAmbiguityRisk": "high",
+        "adjacentCaptureRisk": "high",
+        "legalBlock": false,
+        "recommendedDisposition": "case_candidate",
+        "note": "Wi-Fi/radio context \"Taphaus Down Area\" matches the selected venue Taphaus Sports Bar, clearing the GPS-only ambiguity.",
+        "previousStatus": "adjacent_venue_ambiguous"
+      },
+      "scoring": {
+        "modelVersion": "venue-evidence-scoring-v1",
+        "venueIdentityScore": {
+          "modelVersion": "venue-evidence-scoring-v1",
+          "score": 65,
+          "confidence": 0.65,
+          "status": "moderate",
+          "factors": [
+            {
+              "signal": "GPS proximity",
+              "effect": 18,
+              "reason": "Capture is 12 m from the primary venue anchor inside a 25 m envelope.",
+              "evidence": {
+                "minDistance": 12,
+                "envelope": 25
+              }
+            },
+            {
+              "signal": "Selected/matched alignment",
+              "effect": 10,
+              "reason": "Selected venue and matched venue names align.",
+              "evidence": {}
+            },
+            {
+              "signal": "Adjacent venue ambiguity",
+              "effect": -30,
+              "reason": "Bean Theory Coffee is also inside the GPS accuracy envelope; closest-pin attribution is not decisive.",
+              "evidence": {
+                "alternateVenue": {
+                  "id": "14719683-c4cc-4b94-bc9e-b30e4726c7f0",
+                  "name": "Bean Theory Coffee",
+                  "address": "Shop 12, Block 3, HIRANANDANI MEADOWS, Emerald Plaza, Manpada, Thane West, Thane, Maharashtra 400607, India",
+                  "city": "Thane",
+                  "placeProviderId": "ChIJORecxXG55zsRi0eQvt4yxSc",
+                  "distanceMeters": 20,
+                  "insideAccuracyEnvelope": true,
+                  "isSelectedVenue": false,
+                  "isMatchedVenue": false
+                },
+                "closestAlternateDeltaMeters": 8
+              }
+            },
+            {
+              "signal": "Venue-specific visual identity",
+              "effect": 18,
+              "reason": "Visual analysis found venue identity cues.",
+              "evidence": {
+                "cueCount": 3
+              }
+            },
+            {
+              "signal": "Radio venue hint",
+              "effect": 10,
+              "reason": "Connected Wi-Fi context appears consistent with the target venue.",
+              "evidence": {
+                "wifiSummary": "Taphaus Down Area"
+              }
+            },
+            {
+              "signal": "Historical venue corroboration",
+              "effect": 4,
+              "reason": "Prior confirmed reports exist for this venue.",
+              "evidence": {
+                "confirmedVenueReportCount": 1
+              }
+            }
+          ]
+        },
+        "evidenceStrengthScore": {
+          "modelVersion": "venue-evidence-scoring-v1",
+          "score": 70,
+          "confidence": 0.7,
+          "status": "moderate",
+          "factors": [
+            {
+              "signal": "Media hash",
+              "effect": 12,
+              "reason": "Raw media has a stored hash.",
+              "evidence": {}
+            },
+            {
+              "signal": "Payload signature missing",
+              "effect": -8,
+              "reason": "Capture payload is unsigned or unverified.",
+              "evidence": {}
+            },
+            {
+              "signal": "Clock skew",
+              "effect": 6,
+              "reason": "Capture clock skew status is clear.",
+              "evidence": {}
+            },
+            {
+              "signal": "Song identification",
+              "effect": 11,
+              "reason": "Audio identification produced a track candidate.",
+              "evidence": {
+                "title": "Maston Ka Jhund",
+                "confidence": 0.7
+              }
+            },
+            {
+              "signal": "Playback source",
+              "effect": 14,
+              "reason": "Source assessment supports venue-scale playback.",
+              "evidence": {
+                "sourceClass": "likely_pa_system",
+                "confidence": 0.89
+              }
+            },
+            {
+              "signal": "Peak-aligned frames",
+              "effect": 8,
+              "reason": "Visual frame evidence is available.",
+              "evidence": {
+                "frameCount": 3
+              }
+            },
+            {
+              "signal": "Audio deconstruction failed",
+              "effect": -4,
+              "reason": "Stem deconstruction was unavailable; raw audio was used.",
+              "evidence": {}
+            },
+            {
+              "signal": "Historical evidence density",
+              "effect": 6,
+              "reason": "Multiple recent reports exist for this venue.",
+              "evidence": {
+                "sameVenueReports90d": 3
+              }
+            }
+          ]
+        },
+        "legalReadinessScore": {
+          "modelVersion": "venue-evidence-scoring-v1",
+          "score": 14,
+          "status": "manual_review",
+          "factors": [
+            {
+              "signal": "Venue identity score",
+              "effect": 29,
+              "reason": "Weighted venue identity contribution.",
+              "evidence": {}
+            },
+            {
+              "signal": "Evidence strength score",
+              "effect": 32,
+              "reason": "Weighted evidence strength contribution.",
+              "evidence": {}
+            },
+            {
+              "signal": "Legal block",
+              "effect": -35,
+              "reason": "Venue attribution is blocked: adjacent_venue_ambiguous.",
+              "evidence": {}
+            },
+            {
+              "signal": "Outlet ambiguity",
+              "effect": -12,
+              "reason": "Application layer classifies the location as outlet ambiguity.",
+              "evidence": {}
+            }
+          ]
+        }
+      },
+      "historicalEvidence": {
+        "modelVersion": "venue-evidence-scoring-v1",
+        "sameVenueReportCount": 3,
+        "sameVenueReports30d": 2,
+        "sameVenueReports90d": 3,
+        "confirmedVenueReportCount": 1,
+        "weakVenueReportCount": 0,
+        "sameVenueCaseCount": 2,
+        "sameInstallSubmissionCount30d": 6,
+        "sameInstallDistinctVenueCount30d": 5,
+        "favorableReviewCount": 0,
+        "adverseReviewCount": 0,
+        "lastVenueReportAt": "2026-06-02T19:23:13.346Z",
+        "lastVenueReportAgeDays": 0
+      },
+      "venueContext": {
+        "selectedVenue": {
+          "city": "Thane",
+          "name": "Taphaus Sports Bar",
+          "address": "G3, Block 4, 2, Emerald Plaza, Pokhran Road, adj. Cafe Coffee Day, Manpada, Thane West, Thane, Maharashtra 400610, India",
+          "latitude": 19.2277448,
+          "provider": "google_maps",
+          "longitude": 72.9703525,
+          "placeProviderId": "ChIJmU5_SNe55zsRvBGdOVkkm_I"
+        },
+        "matchedVenue": {
+          "id": "3c95584c-9c96-4507-abff-0013a386c735",
+          "name": "Taphaus Sports Bar",
+          "address": "G3, Block 4, 2, Emerald Plaza, Pokhran Road, adj. Cafe Coffee Day, Manpada, Thane West, Thane, Maharashtra 400610, India",
+          "city": "Thane",
+          "latitude": 19.2277448,
+          "longitude": 72.9703525,
+          "placeProviderId": "ChIJmU5_SNe55zsRvBGdOVkkm_I",
+          "placeProvider": "google_maps"
+        }
+      },
+      "audioDeconstruction": {
+        "status": "failed",
+        "provider": "demucs",
+        "model": null,
+        "device": null,
+        "jobId": null,
+        "preferredStem": null,
+        "peakSelectionStem": null,
+        "fingerprintStem": null,
+        "usedForPeakSelection": false,
+        "usedForFingerprinting": false,
+        "summary": "Audio deconstruction was attempted but unavailable. Raw extracted audio was used instead. request to http://127.0.0.1:5002/api/isolate failed, reason: connect ECONNREFUSED 127.0.0.1:5002",
+        "error": "request to http://127.0.0.1:5002/api/isolate failed, reason: connect ECONNREFUSED 127.0.0.1:5002",
+        "artifacts": []
+      },
+      "sourceAssessment": {
+        "score": 100,
+        "signals": {
+          "overallRms": 0.223,
+          "crestFactor": 4.154,
+          "reverbScore": 1,
+          "dynamicRange": 2.555,
+          "silenceRatio": 0.21,
+          "reverbDecayMs": 440,
+          "subToMidRatio": 0.4,
+          "bassToMidRatio": 0.832,
+          "highToMidRatio": 0.091,
+          "ambientContinuity": 0.52,
+          "nearFieldBloomSuspicion": 0,
+          "analysisWindowStartSeconds": 16.75,
+          "analysisWindowDurationSeconds": 3
+        },
+        "confidence": 0.89,
+        "explanation": [
+          "Low-end energy is strong relative to mids, which is more consistent with larger playback hardware.",
+          "Energy remains present between louder moments, which suggests room playback rather than close direct playback.",
+          "Deterministic source score: 100/100 (likely pa system)."
+        ],
+        "sourceClass": "likely_pa_system",
+        "modelVersion": "source-v1",
+        "classifierMode": "source-v1",
+        "requestedMode": "source-v1",
+        "analystNote": "Low-end energy is strong relative to mids, which is more consistent with larger playback hardware.",
+        "reviewedSource": null
+      },
+      "evidenceVaults": [
+        {
+          "id": "CASE-D49104-VAULT-1",
+          "name": "Evidence Vault 1",
+          "timestamp": "2026-06-02T19:18:11.151Z",
+          "videoUrl": "/media/raw-video/c8ca3577-7d17-40d7-94ca-7c16b38ed2c5.mov",
+          "images": [
+            "/media/video-frame/f2628f37-8b5c-40ba-a285-863b56d48abf.jpg",
+            "/media/video-frame/c9a5acad-33a4-46a5-84af-fbac56735378.jpg",
+            "/media/video-frame/14b2917b-ddb6-4752-891f-e61f04f1f131.jpg"
+          ],
+          "notes": "Peak-aligned frames were extracted, but visual AI analysis was unavailable. Review the saved frames alongside the audio/source signals.",
+          "moreProofRequested": false
+        }
+      ],
+      "selectedVaultIds": [
+        "CASE-D49104-VAULT-1"
+      ],
+      "chainOfCustody": [
+        {
+          "timestamp": "2026-06-02T19:16:06.335Z",
+          "event": "Initial Capture",
+          "actor": "snitchv1_mobile_pilot",
+          "hash": "aee2e4508159706fa444f893567d7ab7aab46085f4284768f02b3de8d051d42e",
+          "deviceId": "616d7a41-7367-40c6-a218-73302cdcd604",
+          "status": "Verified"
+        },
+        {
+          "timestamp": "2026-06-02T19:17:07.154Z",
+          "event": "Payload Finalized",
+          "actor": "Finalize Service",
+          "hash": "unsigned_or_unverified",
+          "deviceId": "616d7a41-7367-40c6-a218-73302cdcd604",
+          "status": "Pending"
+        },
+        {
+          "timestamp": "2026-06-02T19:18:31.157Z",
+          "event": "Evidence Processing Completed",
+          "actor": "Media Pipeline",
+          "hash": "aee2e4508159706fa444f893567d7ab7aab46085f4284768f02b3de8d051d42e",
+          "deviceId": "PIPELINE",
+          "status": "Verified"
+        }
+      ],
+      "stage": "New",
+      "recoverableValue": 75000,
+      "hasBeenSentToAgent": false,
+      "auditTrail": [
+        {
+          "id": "AUD-INIT-010e2790-6f20-498c-bce3-d88970dd8375",
+          "timestamp": "2026-06-02T19:18:11.151Z",
+          "action": "Case Created",
+          "actor": "System",
+          "newStage": "New",
+          "details": "Imported from the capture evidence pipeline."
+        }
+      ],
+      "comments": [],
+      "unreadComments": false,
+      "unreadMajorChanges": true,
+      "licenseResolution": {
+        "license_status": "UNKNOWN",
+        "license_source": "no-license-record",
+        "license_checked_at": null,
+        "license_checked_by": null,
+        "manual_attestation": null,
+        "registry_lookup_id": null,
+        "registry_response_snapshot": null
+      },
+      "venueResolution": {
+        "venue_status": "UNRESOLVED",
+        "coordinates": {
+          "lat": 19.2277448,
+          "lng": 72.9703525
+        },
+        "candidate_venues": [
+          {
+            "id": "3c95584c-9c96-4507-abff-0013a386c735",
+            "name": "Taphaus Sports Bar",
+            "address": "G3, Block 4, 2, Emerald Plaza, Pokhran Road, adj. Cafe Coffee Day, Manpada, Thane West, Thane, Maharashtra 400610, India",
+            "city": "Thane",
+            "placeProviderId": "ChIJmU5_SNe55zsRvBGdOVkkm_I",
+            "distanceMeters": 12,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": true,
+            "isMatchedVenue": true
+          },
+          {
+            "id": "14719683-c4cc-4b94-bc9e-b30e4726c7f0",
+            "name": "Bean Theory Coffee",
+            "address": "Shop 12, Block 3, HIRANANDANI MEADOWS, Emerald Plaza, Manpada, Thane West, Thane, Maharashtra 400607, India",
+            "city": "Thane",
+            "placeProviderId": "ChIJORecxXG55zsRi0eQvt4yxSc",
+            "distanceMeters": 20,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": false,
+            "isMatchedVenue": false
+          }
+        ],
+        "candidate_match_confidence": 0.65,
+        "resolution_status": "READY_FOR_REVIEW",
+        "resolution_notes": "GPS is inside the target venue accuracy envelope, but Bean Theory Coffee is also inside that envelope and the distance difference is smaller than the GPS ambiguity threshold. Require venue-specific visual or radio corroboration before treating the closest pin as the source."
+      },
+      "scoreRecomputedAt": "2026-06-04T04:59:04.800Z",
+      "importedFrom": "/Users/madhavpatel/cases.json",
+      "importedAt": "2026-06-04T04:59:04.800Z",
+      "signalSummary": {
+        "sourceClass": "likely_pa_system",
+        "operationalLabel": "Venue PA",
+        "supportsVenuePlayback": true,
+        "sourceScore": 100,
+        "sourceConfidence": 0.89,
+        "classifierMode": "source-v1"
+      },
+      "radioVenueResolution": {
+        "type": "confirmed",
+        "confirmedVenueName": "Taphaus Sports Bar",
+        "evidence": "wifi_radio_context",
+        "wifiSummary": "Taphaus Down Area",
+        "reason": "Wi-Fi/radio context \"Taphaus Down Area\" matches the selected venue Taphaus Sports Bar, clearing the GPS-only ambiguity."
+      },
+      "evidenceValidity": 81,
+      "evidenceValidityBand": "high",
+      "enforcementReadiness": 92,
+      "enforcementReadinessBand": "high",
+      "valuationStatus": "tbd",
+      "badCaseReasons": [],
+      "enforcementBlockReason": null
+    },
+    {
+      "id": "CASE-3D9055",
+      "isNew": false,
+      "timestamp": "2026-06-02T17:23:50.346Z",
+      "location": {
+        "name": "Taphaus Sports Bar",
+        "lat": 19.2277448,
+        "lng": 72.9703525,
+        "city": "Thane",
+        "address": "G3, Block 4, 2, Emerald Plaza, Pokhran Road, adj. Cafe Coffee Day, Manpada, Thane West, Thane, Maharashtra 400610, India",
+        "phone": "Not available",
+        "email": "Not available"
+      },
+      "pastOffences": 2,
+      "musicLabel": "Unknown Label",
+      "videoProofUrl": "/media/raw-video/b11e58b6-a7eb-443e-b89d-1dfd800e28c6.mov",
+      "aiExplanation": "- Music playback of a recognizable pop track is clearly audible, with high reverberation characteristic of an indoor venue.\n- Loud crowd vocals are heard singing along to the lyrics, indicating an active social atmosphere.\n- The audio quality is consistent with an ambient microphone recording from a mobile device, exhibiting room acoustics and limited low-frequency definition.\n- The visual scene depicting a bar/lounge venue matches the acoustic profile of the audio.\n\nConclusion: The audio is a genuine ambient room recording of music playback and crowd sing-along in a social venue.",
+      "trustGates": {
+        "mediaHashKey": true,
+        "payloadSignature": false,
+        "clockSkewDetection": true,
+        "geofencingContinuity": true,
+        "deviceTrustBand": true
+      },
+      "songAssessment": {
+        "title": "Unknown Track",
+        "artists": [
+          "Unknown Artist"
+        ],
+        "labelOwner": "Unknown Label",
+        "isrc": "Unavailable",
+        "upc": "Unavailable",
+        "rightsAssociation": "Rights Context Pending"
+      },
+      "absoluteProof": {
+        "smallVideoUrl": "/media/raw-video/b11e58b6-a7eb-443e-b89d-1dfd800e28c6.mov",
+        "venueImages": [
+          "/media/video-frame/9427bc23-289c-4984-a3be-fbcbab4584de.jpg",
+          "/media/video-frame/66a62a3e-7049-4dbd-a6ef-180a47623865.jpg",
+          "/media/video-frame/85ff6211-5a9f-43af-a702-b69e3303e796.jpg"
+        ],
+        "obstructionFlags": "dim_lighting. motion_blur",
+        "performanceContext": "The video frames depict a lively commercial sports bar/pub environment (identified in context as Taphaus Sports Bar) characterized by extensive neon signs, '1664 BLANC' branding, bar seating with pitchers, and multiple wall-mounted television screens. Although the setting is undeniably a commercial establishment where a public address or background music system would be standard, no PA speakers, DJ equipment, or other audio playback devices are visible in the frames. Therefore, the physical playback mechanism remains visually inconclusive."
+      },
+      "locationDelta": {
+        "selectedVenueDistanceStartMeters": 11,
+        "selectedVenueDistanceEndMeters": 11,
+        "matchedVenueDistanceStartMeters": 11,
+        "matchedVenueDistanceEndMeters": 11,
+        "minVenueDistanceMeters": 11,
+        "maxVenueDistanceMeters": 11,
+        "avgVenueDistanceMeters": 11,
+        "capturePathDeltaMeters": 0,
+        "venueAnchorDeltaMeters": 0,
+        "accuracyStartMeters": 15.920900227878091,
+        "accuracyEndMeters": 19.99929493118709,
+        "averageAccuracyMeters": 17.96009757953259,
+        "accuracyEnvelopeMeters": 25,
+        "withinAccuracyEnvelope": true,
+        "geoBucket": "inside",
+        "selectedMatchedAligned": true,
+        "primaryVenueSource": "matched_venue",
+        "nearbyVenueCandidates": [
+          {
+            "id": "3c95584c-9c96-4507-abff-0013a386c735",
+            "name": "Taphaus Sports Bar",
+            "address": "G3, Block 4, 2, Emerald Plaza, Pokhran Road, adj. Cafe Coffee Day, Manpada, Thane West, Thane, Maharashtra 400610, India",
+            "city": "Thane",
+            "placeProviderId": "ChIJmU5_SNe55zsRvBGdOVkkm_I",
+            "distanceMeters": 11,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": true,
+            "isMatchedVenue": true
+          },
+          {
+            "id": "14719683-c4cc-4b94-bc9e-b30e4726c7f0",
+            "name": "Bean Theory Coffee",
+            "address": "Shop 12, Block 3, HIRANANDANI MEADOWS, Emerald Plaza, Manpada, Thane West, Thane, Maharashtra 400607, India",
+            "city": "Thane",
+            "placeProviderId": "ChIJORecxXG55zsRi0eQvt4yxSc",
+            "distanceMeters": 21,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": false,
+            "isMatchedVenue": false
+          }
+        ],
+        "closestAlternateVenueCandidate": {
+          "id": "14719683-c4cc-4b94-bc9e-b30e4726c7f0",
+          "name": "Bean Theory Coffee",
+          "address": "Shop 12, Block 3, HIRANANDANI MEADOWS, Emerald Plaza, Manpada, Thane West, Thane, Maharashtra 400607, India",
+          "city": "Thane",
+          "placeProviderId": "ChIJORecxXG55zsRi0eQvt4yxSc",
+          "distanceMeters": 21,
+          "insideAccuracyEnvelope": true,
+          "isSelectedVenue": false,
+          "isMatchedVenue": false
+        },
+        "adjacentVenueAmbiguity": true,
+        "closestAlternateDeltaMeters": 10,
+        "gpsAmbiguityThresholdMeters": 10
+      },
+      "radioContext": {
+        "collectionVersion": "radio-evidence-v1",
+        "limitations": [
+          "Wi-Fi evidence is current-network context only in this build.",
+          "Nearby BLE scanning only captures BLE advertising devices, not classic Bluetooth audio hardware."
+        ],
+        "wifi": {
+          "note": "This build captures current network context, not a nearby Wi-Fi scan.",
+          "ssid": "Taphaus Down Area",
+          "bssid": "10:10:81:fd:55:5c",
+          "status": "captured",
+          "devices": [],
+          "platform": "ios",
+          "strength": 0,
+          "frequency": 0,
+          "capturedAt": "2026-06-02T17:22:07.572Z",
+          "captureMode": "current_network_context_only",
+          "deviceCount": 0,
+          "isConnected": true,
+          "supportLevel": "current_connection_only",
+          "supportsNearbyScan": false,
+          "isInternetReachable": true,
+          "executionEnvironment": "bare",
+          "isConnectionExpensive": false,
+          "observedTransportType": "wifi",
+          "summary": "Taphaus Down Area"
+        },
+        "bluetooth": {
+          "note": "Captured 12 nearby BLE advertising devices. Nearby BLE scanning is limited to BLE advertising devices and does not detect classic Bluetooth audio hardware.",
+          "ssid": null,
+          "bssid": null,
+          "status": "captured",
+          "devices": [
+            {
+              "id": "B780EB7F-7379-FC00-EF64-B3BC0AD190E9",
+              "name": null,
+              "rssi": -51,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "D02F3BBE-D2FF-7115-312D-8B03C028CBBA",
+              "name": null,
+              "rssi": -52,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 12,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "4FBF9D8F-EA0B-F25C-6388-C77AE1FA7E50",
+              "name": null,
+              "rssi": -54,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "9BE0FFDB-722E-4F28-CDFC-173879A68E1A",
+              "name": null,
+              "rssi": -55,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "88103ACC-9B31-902A-1718-8408E7F2B6E0",
+              "name": null,
+              "rssi": -56,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 12,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "5B3AAE2F-4D00-E935-06EF-9AD1FBD77BEF",
+              "name": null,
+              "rssi": -57,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "CE852B79-DE35-52DF-8FFF-2705783595F6",
+              "name": null,
+              "rssi": -57,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "DB5E38FF-46C1-405D-F194-BC67AB8603B9",
+              "name": null,
+              "rssi": -59,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 17,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "30B456BA-DD50-C54F-A963-F4185554430C",
+              "name": null,
+              "rssi": -59,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 8,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "1D75D72A-ADF8-5BD6-6337-BB6732027EFA",
+              "name": null,
+              "rssi": -59,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 12,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "8587802A-8426-B335-5520-932DAA5DC5F6",
+              "name": null,
+              "rssi": -60,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "27ECC030-3CAC-22A2-C929-D3F9E51F8B5C",
+              "name": null,
+              "rssi": -61,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 12,
+              "manufacturerDataPresent": false
+            }
+          ],
+          "platform": "ios",
+          "strength": 0,
+          "frequency": 0,
+          "capturedAt": "2026-06-02T17:22:07.572Z",
+          "captureMode": "nearby_ble_scan",
+          "deviceCount": 12,
+          "isConnected": true,
+          "supportLevel": "nearby_ble_devices",
+          "supportsNearbyScan": true,
+          "isInternetReachable": true,
+          "executionEnvironment": "bare",
+          "isConnectionExpensive": null,
+          "observedTransportType": "wifi",
+          "summary": "12 BLE devices nearby"
+        }
+      },
+      "venueAttribution": {
+        "status": "radio_confirmed_selected_venue",
+        "actualSource": "Unresolved nearby venue",
+        "targetVenue": "Taphaus Sports Bar",
+        "matchedVenue": "Taphaus Sports Bar",
+        "visualSource": null,
+        "selectedVenueDistanceStartMeters": 11,
+        "selectedVenueDistanceEndMeters": 11,
+        "matchedVenueDistanceStartMeters": 11,
+        "matchedVenueDistanceEndMeters": 11,
+        "minVenueDistanceMeters": 11,
+        "venueAnchorDeltaMeters": 0,
+        "accuracyEnvelopeMeters": 25,
+        "withinAccuracyEnvelope": true,
+        "selectedMatchedAligned": true,
+        "nearbyVenueCandidates": [
+          {
+            "id": "3c95584c-9c96-4507-abff-0013a386c735",
+            "name": "Taphaus Sports Bar",
+            "address": "G3, Block 4, 2, Emerald Plaza, Pokhran Road, adj. Cafe Coffee Day, Manpada, Thane West, Thane, Maharashtra 400610, India",
+            "city": "Thane",
+            "placeProviderId": "ChIJmU5_SNe55zsRvBGdOVkkm_I",
+            "distanceMeters": 11,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": true,
+            "isMatchedVenue": true
+          },
+          {
+            "id": "14719683-c4cc-4b94-bc9e-b30e4726c7f0",
+            "name": "Bean Theory Coffee",
+            "address": "Shop 12, Block 3, HIRANANDANI MEADOWS, Emerald Plaza, Manpada, Thane West, Thane, Maharashtra 400607, India",
+            "city": "Thane",
+            "placeProviderId": "ChIJORecxXG55zsRi0eQvt4yxSc",
+            "distanceMeters": 21,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": false,
+            "isMatchedVenue": false
+          }
+        ],
+        "closestAlternateVenueCandidate": {
+          "id": "14719683-c4cc-4b94-bc9e-b30e4726c7f0",
+          "name": "Bean Theory Coffee",
+          "address": "Shop 12, Block 3, HIRANANDANI MEADOWS, Emerald Plaza, Manpada, Thane West, Thane, Maharashtra 400607, India",
+          "city": "Thane",
+          "placeProviderId": "ChIJORecxXG55zsRi0eQvt4yxSc",
+          "distanceMeters": 21,
+          "insideAccuracyEnvelope": true,
+          "isSelectedVenue": false,
+          "isMatchedVenue": false
+        },
+        "adjacentVenueAmbiguity": true,
+        "closestAlternateDeltaMeters": 10,
+        "gpsAmbiguityThresholdMeters": 10,
+        "score": 54,
+        "unitAmbiguityRisk": "high",
+        "adjacentCaptureRisk": "high",
+        "legalBlock": false,
+        "recommendedDisposition": "build_corroboration",
+        "note": "Wi-Fi/radio context \"Taphaus Down Area\" matches the selected venue Taphaus Sports Bar, clearing the GPS-only ambiguity.",
+        "previousStatus": "adjacent_venue_ambiguous"
+      },
+      "scoring": {
+        "modelVersion": "venue-evidence-scoring-v1",
+        "venueIdentityScore": {
+          "modelVersion": "venue-evidence-scoring-v1",
+          "score": 65,
+          "confidence": 0.65,
+          "status": "moderate",
+          "factors": [
+            {
+              "signal": "GPS proximity",
+              "effect": 18,
+              "reason": "Capture is 11 m from the primary venue anchor inside a 25 m envelope.",
+              "evidence": {
+                "minDistance": 11,
+                "envelope": 25
+              }
+            },
+            {
+              "signal": "Selected/matched alignment",
+              "effect": 10,
+              "reason": "Selected venue and matched venue names align.",
+              "evidence": {}
+            },
+            {
+              "signal": "Adjacent venue ambiguity",
+              "effect": -30,
+              "reason": "Bean Theory Coffee is also inside the GPS accuracy envelope; closest-pin attribution is not decisive.",
+              "evidence": {
+                "alternateVenue": {
+                  "id": "14719683-c4cc-4b94-bc9e-b30e4726c7f0",
+                  "name": "Bean Theory Coffee",
+                  "address": "Shop 12, Block 3, HIRANANDANI MEADOWS, Emerald Plaza, Manpada, Thane West, Thane, Maharashtra 400607, India",
+                  "city": "Thane",
+                  "placeProviderId": "ChIJORecxXG55zsRi0eQvt4yxSc",
+                  "distanceMeters": 21,
+                  "insideAccuracyEnvelope": true,
+                  "isSelectedVenue": false,
+                  "isMatchedVenue": false
+                },
+                "closestAlternateDeltaMeters": 10
+              }
+            },
+            {
+              "signal": "Venue-specific visual identity",
+              "effect": 18,
+              "reason": "Visual analysis found venue identity cues.",
+              "evidence": {
+                "cueCount": 8
+              }
+            },
+            {
+              "signal": "Radio venue hint",
+              "effect": 10,
+              "reason": "Connected Wi-Fi context appears consistent with the target venue.",
+              "evidence": {
+                "wifiSummary": "Taphaus Down Area"
+              }
+            },
+            {
+              "signal": "Historical venue corroboration",
+              "effect": 4,
+              "reason": "Prior confirmed reports exist for this venue.",
+              "evidence": {
+                "confirmedVenueReportCount": 1
+              }
+            }
+          ]
+        },
+        "evidenceStrengthScore": {
+          "modelVersion": "venue-evidence-scoring-v1",
+          "score": 57,
+          "confidence": 0.57,
+          "status": "limited",
+          "factors": [
+            {
+              "signal": "Media hash",
+              "effect": 12,
+              "reason": "Raw media has a stored hash.",
+              "evidence": {}
+            },
+            {
+              "signal": "Payload signature missing",
+              "effect": -8,
+              "reason": "Capture payload is unsigned or unverified.",
+              "evidence": {}
+            },
+            {
+              "signal": "Clock skew",
+              "effect": 6,
+              "reason": "Capture clock skew status is clear.",
+              "evidence": {}
+            },
+            {
+              "signal": "Song identification",
+              "effect": 4,
+              "reason": "Audio identification produced a track candidate.",
+              "evidence": {
+                "title": "Unknown Track",
+                "confidence": 0.25
+              }
+            },
+            {
+              "signal": "Playback source",
+              "effect": 14,
+              "reason": "Source assessment supports venue-scale playback.",
+              "evidence": {
+                "sourceClass": "likely_pa_system",
+                "confidence": 0.89
+              }
+            },
+            {
+              "signal": "Peak-aligned frames",
+              "effect": 8,
+              "reason": "Visual frame evidence is available.",
+              "evidence": {
+                "frameCount": 3
+              }
+            },
+            {
+              "signal": "Visual obstruction",
+              "effect": -6,
+              "reason": "Visual evidence has obstruction or quality flags.",
+              "evidence": {
+                "obstructionFlags": [
+                  "dim_lighting",
+                  "motion_blur"
+                ]
+              }
+            },
+            {
+              "signal": "Audio deconstruction failed",
+              "effect": -4,
+              "reason": "Stem deconstruction was unavailable; raw audio was used.",
+              "evidence": {}
+            },
+            {
+              "signal": "Historical evidence density",
+              "effect": 6,
+              "reason": "Multiple recent reports exist for this venue.",
+              "evidence": {
+                "sameVenueReports90d": 3
+              }
+            }
+          ]
+        },
+        "legalReadinessScore": {
+          "modelVersion": "venue-evidence-scoring-v1",
+          "score": 20,
+          "status": "manual_review",
+          "factors": [
+            {
+              "signal": "Venue identity score",
+              "effect": 29,
+              "reason": "Weighted venue identity contribution.",
+              "evidence": {}
+            },
+            {
+              "signal": "Evidence strength score",
+              "effect": 26,
+              "reason": "Weighted evidence strength contribution.",
+              "evidence": {}
+            },
+            {
+              "signal": "Legal block",
+              "effect": -35,
+              "reason": "Venue attribution is blocked: adjacent_venue_ambiguous.",
+              "evidence": {}
+            }
+          ]
+        }
+      },
+      "historicalEvidence": {
+        "modelVersion": "venue-evidence-scoring-v1",
+        "sameVenueReportCount": 3,
+        "sameVenueReports30d": 2,
+        "sameVenueReports90d": 3,
+        "confirmedVenueReportCount": 1,
+        "weakVenueReportCount": 0,
+        "sameVenueCaseCount": 2,
+        "sameInstallSubmissionCount30d": 6,
+        "sameInstallDistinctVenueCount30d": 5,
+        "favorableReviewCount": 0,
+        "adverseReviewCount": 0,
+        "lastVenueReportAt": "2026-06-02T19:23:13.346Z",
+        "lastVenueReportAgeDays": 0
+      },
+      "venueContext": {
+        "selectedVenue": {
+          "city": "Thane",
+          "name": "Taphaus Sports Bar",
+          "address": "G3, Block 4, 2, Emerald Plaza, Pokhran Road, adj. Cafe Coffee Day, Manpada, Thane West, Thane, Maharashtra 400610, India",
+          "latitude": 19.2277448,
+          "provider": "google_maps",
+          "longitude": 72.9703525,
+          "placeProviderId": "ChIJmU5_SNe55zsRvBGdOVkkm_I"
+        },
+        "matchedVenue": {
+          "id": "3c95584c-9c96-4507-abff-0013a386c735",
+          "name": "Taphaus Sports Bar",
+          "address": "G3, Block 4, 2, Emerald Plaza, Pokhran Road, adj. Cafe Coffee Day, Manpada, Thane West, Thane, Maharashtra 400610, India",
+          "city": "Thane",
+          "latitude": 19.2277448,
+          "longitude": 72.9703525,
+          "placeProviderId": "ChIJmU5_SNe55zsRvBGdOVkkm_I",
+          "placeProvider": "google_maps"
+        }
+      },
+      "audioDeconstruction": {
+        "status": "failed",
+        "provider": "demucs",
+        "model": null,
+        "device": null,
+        "jobId": null,
+        "preferredStem": null,
+        "peakSelectionStem": null,
+        "fingerprintStem": null,
+        "usedForPeakSelection": false,
+        "usedForFingerprinting": false,
+        "summary": "Audio deconstruction was attempted but unavailable. Raw extracted audio was used instead. request to http://127.0.0.1:5002/api/isolate failed, reason: connect ECONNREFUSED 127.0.0.1:5002",
+        "error": "request to http://127.0.0.1:5002/api/isolate failed, reason: connect ECONNREFUSED 127.0.0.1:5002",
+        "artifacts": []
+      },
+      "sourceAssessment": {
+        "score": 100,
+        "signals": {
+          "overallRms": 0.2465,
+          "crestFactor": 3.749,
+          "reverbScore": 1,
+          "dynamicRange": 2.095,
+          "silenceRatio": 0.227,
+          "reverbDecayMs": 670,
+          "subToMidRatio": 1.545,
+          "bassToMidRatio": 2.631,
+          "highToMidRatio": 0.076,
+          "ambientContinuity": 0.609,
+          "nearFieldBloomSuspicion": 0,
+          "analysisWindowStartSeconds": 0.25,
+          "analysisWindowDurationSeconds": 3
+        },
+        "confidence": 0.89,
+        "explanation": [
+          "Low-end energy is strong relative to mids, which is more consistent with larger playback hardware.",
+          "Energy remains present between louder moments, which suggests room playback rather than close direct playback.",
+          "Deterministic source score: 100/100 (likely pa system)."
+        ],
+        "sourceClass": "likely_pa_system",
+        "modelVersion": "source-v1",
+        "classifierMode": "source-v1",
+        "requestedMode": "source-v1",
+        "analystNote": "Low-end energy is strong relative to mids, which is more consistent with larger playback hardware.",
+        "reviewedSource": null
+      },
+      "evidenceVaults": [
+        {
+          "id": "CASE-3D9055-VAULT-1",
+          "name": "Evidence Vault 1",
+          "timestamp": "2026-06-02T17:23:50.346Z",
+          "videoUrl": "/media/raw-video/b11e58b6-a7eb-443e-b89d-1dfd800e28c6.mov",
+          "images": [
+            "/media/video-frame/9427bc23-289c-4984-a3be-fbcbab4584de.jpg",
+            "/media/video-frame/66a62a3e-7049-4dbd-a6ef-180a47623865.jpg",
+            "/media/video-frame/85ff6211-5a9f-43af-a702-b69e3303e796.jpg"
+          ],
+          "notes": "The video frames depict a lively commercial sports bar/pub environment (identified in context as Taphaus Sports Bar) characterized by extensive neon signs, '1664 BLANC' branding, bar seating with pitchers, and multiple wall-mounted television screens. Although the setting is undeniably a commercial establishment where a public address or background music system would be standard, no PA speakers, DJ equipment, or other audio playback devices are visible in the frames. Therefore, the physical playback mechanism remains visually inconclusive.",
+          "moreProofRequested": false
+        }
+      ],
+      "selectedVaultIds": [
+        "CASE-3D9055-VAULT-1"
+      ],
+      "chainOfCustody": [
+        {
+          "timestamp": "2026-06-02T17:21:47.440Z",
+          "event": "Initial Capture",
+          "actor": "snitchv1_mobile_pilot",
+          "hash": "558e17381aee5c10431f94a05c300d4f16897d52d0bfc92d4e1014b4e5116896",
+          "deviceId": "3455ffac-f55d-490b-bee2-9c2f464e5b15",
+          "status": "Verified"
+        },
+        {
+          "timestamp": "2026-06-02T17:22:52.055Z",
+          "event": "Payload Finalized",
+          "actor": "Finalize Service",
+          "hash": "unsigned_or_unverified",
+          "deviceId": "3455ffac-f55d-490b-bee2-9c2f464e5b15",
+          "status": "Pending"
+        },
+        {
+          "timestamp": "2026-06-02T17:24:00.632Z",
+          "event": "Evidence Processing Completed",
+          "actor": "Media Pipeline",
+          "hash": "558e17381aee5c10431f94a05c300d4f16897d52d0bfc92d4e1014b4e5116896",
+          "deviceId": "PIPELINE",
+          "status": "Verified"
+        }
+      ],
+      "stage": "Monitor / Enrich",
+      "recoverableValue": 75000,
+      "hasBeenSentToAgent": false,
+      "auditTrail": [
+        {
+          "id": "AUD-INIT-d1783ac0-2d5a-474b-8dfb-bccf1273830c",
+          "timestamp": "2026-06-02T17:23:50.346Z",
+          "action": "Case Created",
+          "actor": "System",
+          "newStage": "New",
+          "details": "Imported from the capture evidence pipeline."
+        }
+      ],
+      "comments": [],
+      "unreadComments": false,
+      "unreadMajorChanges": true,
+      "licenseResolution": {
+        "license_status": "UNKNOWN",
+        "license_source": "unmatched-venue-or-org",
+        "license_checked_at": null,
+        "license_checked_by": null,
+        "manual_attestation": null,
+        "registry_lookup_id": null,
+        "registry_response_snapshot": null
+      },
+      "venueResolution": {
+        "venue_status": "UNRESOLVED",
+        "coordinates": {
+          "lat": 19.2277448,
+          "lng": 72.9703525
+        },
+        "candidate_venues": [
+          {
+            "id": "3c95584c-9c96-4507-abff-0013a386c735",
+            "name": "Taphaus Sports Bar",
+            "address": "G3, Block 4, 2, Emerald Plaza, Pokhran Road, adj. Cafe Coffee Day, Manpada, Thane West, Thane, Maharashtra 400610, India",
+            "city": "Thane",
+            "placeProviderId": "ChIJmU5_SNe55zsRvBGdOVkkm_I",
+            "distanceMeters": 11,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": true,
+            "isMatchedVenue": true
+          },
+          {
+            "id": "14719683-c4cc-4b94-bc9e-b30e4726c7f0",
+            "name": "Bean Theory Coffee",
+            "address": "Shop 12, Block 3, HIRANANDANI MEADOWS, Emerald Plaza, Manpada, Thane West, Thane, Maharashtra 400607, India",
+            "city": "Thane",
+            "placeProviderId": "ChIJORecxXG55zsRi0eQvt4yxSc",
+            "distanceMeters": 21,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": false,
+            "isMatchedVenue": false
+          }
+        ],
+        "candidate_match_confidence": 0.65,
+        "resolution_status": "READY_FOR_REVIEW",
+        "resolution_notes": "GPS is inside the target venue accuracy envelope, but Bean Theory Coffee is also inside that envelope and the distance difference is smaller than the GPS ambiguity threshold. Require venue-specific visual or radio corroboration before treating the closest pin as the source."
+      },
+      "scoreRecomputedAt": "2026-06-04T04:59:04.800Z",
+      "importedFrom": "/Users/madhavpatel/cases.json",
+      "importedAt": "2026-06-04T04:59:04.800Z",
+      "signalSummary": {
+        "sourceClass": "likely_pa_system",
+        "operationalLabel": "Venue PA",
+        "supportsVenuePlayback": true,
+        "sourceScore": 100,
+        "sourceConfidence": 0.89,
+        "classifierMode": "source-v1"
+      },
+      "radioVenueResolution": {
+        "type": "confirmed",
+        "confirmedVenueName": "Taphaus Sports Bar",
+        "evidence": "wifi_radio_context",
+        "wifiSummary": "Taphaus Down Area",
+        "reason": "Wi-Fi/radio context \"Taphaus Down Area\" matches the selected venue Taphaus Sports Bar, clearing the GPS-only ambiguity."
+      },
+      "evidenceValidity": 81,
+      "evidenceValidityBand": "high",
+      "enforcementReadiness": 25,
+      "enforcementReadinessBand": "low",
+      "valuationStatus": "tbd",
+      "badCaseReasons": [],
+      "enforcementBlockReason": "Track identity is unresolved; keep monitoring/enriching before enforcement."
+    },
+    {
+      "id": "CASE-D66B86",
+      "isNew": false,
+      "timestamp": "2026-06-02T11:59:22.522Z",
+      "location": {
+        "name": "Bean Theory Coffee",
+        "lat": 19.2275037,
+        "lng": 72.9704647,
+        "city": "Thane",
+        "address": "Shop 12, Block 3, HIRANANDANI MEADOWS, Emerald Plaza, Manpada, Thane West, Thane, Maharashtra 400607, India",
+        "phone": "Not available",
+        "email": "Not available"
+      },
+      "pastOffences": 1,
+      "musicLabel": "Unknown Label",
+      "videoProofUrl": "/media/raw-video/7e6f14c2-c6e8-4124-b3db-56749af99afc.mov",
+      "aiExplanation": "Based on the video and audio provided:\n\n* The visual context shows a quiet café setting (\"Bean Theory Coffee\") with patrons waiting and seated. No audio equipment, speakers, or musical setups are visible.\n* The audio is extremely short (under 2 seconds) and consists solely of muffled background chatter and a brief clinking sound (likely tableware).\n* There is no music audible in the recording.\n\nConclusion: Inconclusive (the recording contains only brief ambient café chatter and clinking sounds with no audible music).",
+      "trustGates": {
+        "mediaHashKey": true,
+        "payloadSignature": false,
+        "clockSkewDetection": true,
+        "geofencingContinuity": true,
+        "deviceTrustBand": true
+      },
+      "songAssessment": {
+        "title": "Unknown Track",
+        "artists": [
+          "Unknown Artist"
+        ],
+        "labelOwner": "Unknown Label",
+        "isrc": "Unavailable",
+        "upc": "Unavailable",
+        "rightsAssociation": "Rights Context Pending"
+      },
+      "absoluteProof": {
+        "smallVideoUrl": "/media/raw-video/7e6f14c2-c6e8-4124-b3db-56749af99afc.mov",
+        "venueImages": [
+          "/media/video-frame/f361f2a0-38d4-414d-a2a8-376b5e0043e0.jpg",
+          "/media/video-frame/e5ef5f29-40f9-4644-b6dd-d849c6b8e4d7.jpg",
+          "/media/video-frame/07efbfa6-6a94-4d6d-9733-8cfad09be693.jpg"
+        ],
+        "obstructionFlags": "No major obstruction flags.",
+        "performanceContext": "The video is recorded inside 'Bean Theory Coffee', as confirmed by prominent wall signage in Frame 1. In Frame 3, a small black soundbar-style speaker is clearly visible, mounted horizontally on the wall column above a decorative light frame, pointing towards the seating area. This is a typical compact background music installation for a small cafe venue."
+      },
+      "locationDelta": {
+        "selectedVenueDistanceStartMeters": 24,
+        "selectedVenueDistanceEndMeters": 24,
+        "matchedVenueDistanceStartMeters": 24,
+        "matchedVenueDistanceEndMeters": 24,
+        "minVenueDistanceMeters": 24,
+        "maxVenueDistanceMeters": 24,
+        "avgVenueDistanceMeters": 24,
+        "capturePathDeltaMeters": 0,
+        "venueAnchorDeltaMeters": 0,
+        "accuracyStartMeters": 19.995174322587403,
+        "accuracyEndMeters": 19.970764718462064,
+        "averageAccuracyMeters": 19.982969520524733,
+        "accuracyEnvelopeMeters": 25,
+        "withinAccuracyEnvelope": true,
+        "geoBucket": "inside",
+        "selectedMatchedAligned": true,
+        "primaryVenueSource": "matched_venue",
+        "nearbyVenueCandidates": [
+          {
+            "id": "4ab90ebe-e889-4533-92b7-b399ceadefd9",
+            "name": "Lounge 18",
+            "address": "103 Block 2, Emerald Plaza, Hiranandani Meadows, Thāne 400610, Mahārāshtra",
+            "city": "Thāne",
+            "placeProviderId": "58469c303ab143bb194be8a1",
+            "distanceMeters": 1,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": false,
+            "isMatchedVenue": false
+          },
+          {
+            "id": "ed56246f-548c-4f81-976c-bbdde2e1a3ab",
+            "name": "Approx. Venue 19.227, 72.970",
+            "address": "19.2273,72.9704",
+            "city": null,
+            "placeProviderId": null,
+            "distanceMeters": 1,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": false,
+            "isMatchedVenue": false
+          },
+          {
+            "id": "14719683-c4cc-4b94-bc9e-b30e4726c7f0",
+            "name": "Bean Theory Coffee",
+            "address": "Shop 12, Block 3, HIRANANDANI MEADOWS, Emerald Plaza, Manpada, Thane West, Thane, Maharashtra 400607, India",
+            "city": "Thane",
+            "placeProviderId": "ChIJORecxXG55zsRi0eQvt4yxSc",
+            "distanceMeters": 24,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": true,
+            "isMatchedVenue": true
+          }
+        ],
+        "closestAlternateVenueCandidate": {
+          "id": "4ab90ebe-e889-4533-92b7-b399ceadefd9",
+          "name": "Lounge 18",
+          "address": "103 Block 2, Emerald Plaza, Hiranandani Meadows, Thāne 400610, Mahārāshtra",
+          "city": "Thāne",
+          "placeProviderId": "58469c303ab143bb194be8a1",
+          "distanceMeters": 1,
+          "insideAccuracyEnvelope": true,
+          "isSelectedVenue": false,
+          "isMatchedVenue": false
+        },
+        "adjacentVenueAmbiguity": false,
+        "closestAlternateDeltaMeters": 23,
+        "gpsAmbiguityThresholdMeters": 10
+      },
+      "radioContext": {
+        "collectionVersion": "radio-evidence-v1",
+        "limitations": [
+          "Wi-Fi evidence is current-network context only in this build.",
+          "Nearby BLE scanning only captures BLE advertising devices, not classic Bluetooth audio hardware."
+        ],
+        "wifi": {
+          "note": "This build captures current network context, not a nearby Wi-Fi scan.",
+          "ssid": "BEAN THEORY COFFEE_5G",
+          "bssid": "48:22:54:65:fc:da",
+          "status": "captured",
+          "devices": [],
+          "platform": "ios",
+          "strength": 0,
+          "frequency": 0,
+          "capturedAt": "2026-06-02T11:56:58.383Z",
+          "captureMode": "current_network_context_only",
+          "deviceCount": 0,
+          "isConnected": true,
+          "supportLevel": "current_connection_only",
+          "supportsNearbyScan": false,
+          "isInternetReachable": true,
+          "executionEnvironment": "bare",
+          "isConnectionExpensive": false,
+          "observedTransportType": "wifi",
+          "summary": "BEAN THEORY COFFEE_5G"
+        },
+        "bluetooth": {
+          "note": "Captured 12 nearby BLE advertising devices. Nearby BLE scanning is limited to BLE advertising devices and does not detect classic Bluetooth audio hardware.",
+          "ssid": null,
+          "bssid": null,
+          "status": "captured",
+          "devices": [
+            {
+              "id": "12ADCB1E-66E7-938A-02D7-E9A173CFB84F",
+              "name": null,
+              "rssi": -49,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "FB540FE3-36C6-FA68-32D8-7A4FC5535968",
+              "name": null,
+              "rssi": -53,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "4BA9573A-8B4D-A058-F944-BD6CEEADE62A",
+              "name": null,
+              "rssi": -54,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": true
+            },
+            {
+              "id": "A3DDC113-DAA4-1959-6A8F-E932EF585948",
+              "name": null,
+              "rssi": -56,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 17,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "63C1126D-358E-D315-20B3-19465C9F242A",
+              "name": null,
+              "rssi": -58,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "BB3EC04B-724D-2F7C-5373-59ED56C739BA",
+              "name": null,
+              "rssi": -59,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 14,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "12903EF3-80B4-3DB0-9FEB-D2A4ACE39BB1",
+              "name": null,
+              "rssi": -59,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "F3735539-9BC1-DD71-EE97-60E1CFF340F4",
+              "name": null,
+              "rssi": -59,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "BE6B37F6-BECF-E901-D5BB-5AEEA4B31D6D",
+              "name": null,
+              "rssi": -59,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 12,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "A8B7E5BE-CB58-CF7B-F845-D9FD4A7D8640",
+              "name": null,
+              "rssi": -59,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "735A66B4-F9F0-B774-3718-A3F24DE70A0A",
+              "name": null,
+              "rssi": -60,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "14C460C0-36F0-5408-B9B8-5ED83D435802",
+              "name": null,
+              "rssi": -60,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            }
+          ],
+          "platform": "ios",
+          "strength": 0,
+          "frequency": 0,
+          "capturedAt": "2026-06-02T11:56:58.383Z",
+          "captureMode": "nearby_ble_scan",
+          "deviceCount": 12,
+          "isConnected": true,
+          "supportLevel": "nearby_ble_devices",
+          "supportsNearbyScan": true,
+          "isInternetReachable": true,
+          "executionEnvironment": "bare",
+          "isConnectionExpensive": null,
+          "observedTransportType": "wifi",
+          "summary": "12 BLE devices nearby"
+        }
+      },
+      "venueAttribution": {
+        "status": "target_venue_supported",
+        "actualSource": "Bean Theory Coffee",
+        "targetVenue": "Bean Theory Coffee",
+        "matchedVenue": "Bean Theory Coffee",
+        "visualSource": null,
+        "selectedVenueDistanceStartMeters": 24,
+        "selectedVenueDistanceEndMeters": 24,
+        "matchedVenueDistanceStartMeters": 24,
+        "matchedVenueDistanceEndMeters": 24,
+        "minVenueDistanceMeters": 24,
+        "venueAnchorDeltaMeters": 0,
+        "accuracyEnvelopeMeters": 25,
+        "withinAccuracyEnvelope": true,
+        "selectedMatchedAligned": true,
+        "nearbyVenueCandidates": [
+          {
+            "id": "4ab90ebe-e889-4533-92b7-b399ceadefd9",
+            "name": "Lounge 18",
+            "address": "103 Block 2, Emerald Plaza, Hiranandani Meadows, Thāne 400610, Mahārāshtra",
+            "city": "Thāne",
+            "placeProviderId": "58469c303ab143bb194be8a1",
+            "distanceMeters": 1,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": false,
+            "isMatchedVenue": false
+          },
+          {
+            "id": "ed56246f-548c-4f81-976c-bbdde2e1a3ab",
+            "name": "Approx. Venue 19.227, 72.970",
+            "address": "19.2273,72.9704",
+            "city": null,
+            "placeProviderId": null,
+            "distanceMeters": 1,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": false,
+            "isMatchedVenue": false
+          },
+          {
+            "id": "14719683-c4cc-4b94-bc9e-b30e4726c7f0",
+            "name": "Bean Theory Coffee",
+            "address": "Shop 12, Block 3, HIRANANDANI MEADOWS, Emerald Plaza, Manpada, Thane West, Thane, Maharashtra 400607, India",
+            "city": "Thane",
+            "placeProviderId": "ChIJORecxXG55zsRi0eQvt4yxSc",
+            "distanceMeters": 24,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": true,
+            "isMatchedVenue": true
+          }
+        ],
+        "closestAlternateVenueCandidate": {
+          "id": "4ab90ebe-e889-4533-92b7-b399ceadefd9",
+          "name": "Lounge 18",
+          "address": "103 Block 2, Emerald Plaza, Hiranandani Meadows, Thāne 400610, Mahārāshtra",
+          "city": "Thāne",
+          "placeProviderId": "58469c303ab143bb194be8a1",
+          "distanceMeters": 1,
+          "insideAccuracyEnvelope": true,
+          "isSelectedVenue": false,
+          "isMatchedVenue": false
+        },
+        "adjacentVenueAmbiguity": false,
+        "closestAlternateDeltaMeters": 23,
+        "gpsAmbiguityThresholdMeters": 10,
+        "score": 90,
+        "unitAmbiguityRisk": "low",
+        "adjacentCaptureRisk": "low",
+        "legalBlock": false,
+        "recommendedDisposition": "build_corroboration",
+        "note": "Captured coordinates are close to the snitch-selected venue (24 m minimum delta), and AI-assisted visual context supports the real venue."
+      },
+      "scoring": {
+        "modelVersion": "venue-evidence-scoring-v1",
+        "venueIdentityScore": {
+          "modelVersion": "venue-evidence-scoring-v1",
+          "score": 85,
+          "confidence": 0.85,
+          "status": "strong",
+          "factors": [
+            {
+              "signal": "GPS proximity",
+              "effect": 12,
+              "reason": "Capture is 24 m from the primary venue anchor inside a 25 m envelope.",
+              "evidence": {
+                "minDistance": 24,
+                "envelope": 25
+              }
+            },
+            {
+              "signal": "Selected/matched alignment",
+              "effect": 10,
+              "reason": "Selected venue and matched venue names align.",
+              "evidence": {}
+            },
+            {
+              "signal": "Venue-specific visual identity",
+              "effect": 18,
+              "reason": "Visual analysis found venue identity cues.",
+              "evidence": {
+                "cueCount": 7
+              }
+            },
+            {
+              "signal": "Radio venue hint",
+              "effect": 10,
+              "reason": "Connected Wi-Fi context appears consistent with the target venue.",
+              "evidence": {
+                "wifiSummary": "BEAN THEORY COFFEE_5G"
+              }
+            }
+          ]
+        },
+        "evidenceStrengthScore": {
+          "modelVersion": "venue-evidence-scoring-v1",
+          "score": 35,
+          "confidence": 0.35,
+          "status": "weak",
+          "factors": [
+            {
+              "signal": "Media hash",
+              "effect": 12,
+              "reason": "Raw media has a stored hash.",
+              "evidence": {}
+            },
+            {
+              "signal": "Payload signature missing",
+              "effect": -8,
+              "reason": "Capture payload is unsigned or unverified.",
+              "evidence": {}
+            },
+            {
+              "signal": "Clock skew",
+              "effect": 6,
+              "reason": "Capture clock skew status is clear.",
+              "evidence": {}
+            },
+            {
+              "signal": "Song identification",
+              "effect": 4,
+              "reason": "Audio identification produced a track candidate.",
+              "evidence": {
+                "title": "Unknown Track",
+                "confidence": 0.25
+              }
+            },
+            {
+              "signal": "Playback source risk",
+              "effect": -8,
+              "reason": "Source assessment is likely_small_speaker.",
+              "evidence": {
+                "sourceClass": "likely_small_speaker"
+              }
+            },
+            {
+              "signal": "Peak-aligned frames",
+              "effect": 8,
+              "reason": "Visual frame evidence is available.",
+              "evidence": {
+                "frameCount": 3
+              }
+            },
+            {
+              "signal": "Audio deconstruction failed",
+              "effect": -4,
+              "reason": "Stem deconstruction was unavailable; raw audio was used.",
+              "evidence": {}
+            }
+          ]
+        },
+        "legalReadinessScore": {
+          "modelVersion": "venue-evidence-scoring-v1",
+          "score": 54,
+          "status": "manual_review",
+          "factors": [
+            {
+              "signal": "Venue identity score",
+              "effect": 38,
+              "reason": "Weighted venue identity contribution.",
+              "evidence": {}
+            },
+            {
+              "signal": "Evidence strength score",
+              "effect": 16,
+              "reason": "Weighted evidence strength contribution.",
+              "evidence": {}
+            }
+          ]
+        }
+      },
+      "historicalEvidence": {
+        "modelVersion": "venue-evidence-scoring-v1",
+        "sameVenueReportCount": 1,
+        "sameVenueReports30d": 0,
+        "sameVenueReports90d": 1,
+        "confirmedVenueReportCount": 0,
+        "weakVenueReportCount": 0,
+        "sameVenueCaseCount": 1,
+        "sameInstallSubmissionCount30d": 6,
+        "sameInstallDistinctVenueCount30d": 4,
+        "favorableReviewCount": 0,
+        "adverseReviewCount": 0,
+        "lastVenueReportAt": "2026-04-03T08:32:04.181Z",
+        "lastVenueReportAgeDays": 61
+      },
+      "venueContext": {
+        "selectedVenue": {
+          "city": "Thane",
+          "name": "Bean Theory Coffee",
+          "address": "Shop 12, Block 3, HIRANANDANI MEADOWS, Emerald Plaza, Manpada, Thane West, Thane, Maharashtra 400607, India",
+          "latitude": 19.2275037,
+          "provider": "google_maps",
+          "longitude": 72.9704647,
+          "placeProviderId": "ChIJORecxXG55zsRi0eQvt4yxSc"
+        },
+        "matchedVenue": {
+          "id": "14719683-c4cc-4b94-bc9e-b30e4726c7f0",
+          "name": "Bean Theory Coffee",
+          "address": "Shop 12, Block 3, HIRANANDANI MEADOWS, Emerald Plaza, Manpada, Thane West, Thane, Maharashtra 400607, India",
+          "city": "Thane",
+          "latitude": 19.2275037,
+          "longitude": 72.9704647,
+          "placeProviderId": "ChIJORecxXG55zsRi0eQvt4yxSc",
+          "placeProvider": "google_maps"
+        }
+      },
+      "audioDeconstruction": {
+        "status": "failed",
+        "provider": "demucs",
+        "model": null,
+        "device": null,
+        "jobId": null,
+        "preferredStem": null,
+        "peakSelectionStem": null,
+        "fingerprintStem": null,
+        "usedForPeakSelection": false,
+        "usedForFingerprinting": false,
+        "summary": "Audio deconstruction was attempted but unavailable. Raw extracted audio was used instead. request to http://127.0.0.1:5002/api/isolate failed, reason: connect ECONNREFUSED 127.0.0.1:5002",
+        "error": "request to http://127.0.0.1:5002/api/isolate failed, reason: connect ECONNREFUSED 127.0.0.1:5002",
+        "artifacts": []
+      },
+      "sourceAssessment": {
+        "score": 64,
+        "signals": {
+          "overallRms": 0.0714,
+          "crestFactor": 4.536,
+          "reverbScore": 1,
+          "dynamicRange": 1.983,
+          "silenceRatio": 0.303,
+          "reverbDecayMs": 820,
+          "subToMidRatio": 0.079,
+          "bassToMidRatio": 1.213,
+          "highToMidRatio": 0.031,
+          "ambientContinuity": 0.584,
+          "nearFieldBloomSuspicion": 0,
+          "analysisWindowStartSeconds": 13,
+          "analysisWindowDurationSeconds": 3
+        },
+        "confidence": 0.55,
+        "explanation": [
+          "Energy remains present between louder moments, which suggests room playback rather than close direct playback.",
+          "High-frequency roll-off is steep, which weakens the case for a larger installed PA.",
+          "Deterministic source score: 58/100 (likely small speaker)."
+        ],
+        "sourceClass": "likely_small_speaker",
+        "modelVersion": "source-v1",
+        "classifierMode": "source-v1",
+        "requestedMode": "source-v1",
+        "analystNote": "Energy remains present between louder moments, which suggests room playback rather than close direct playback.",
+        "reviewedSource": null
+      },
+      "evidenceVaults": [
+        {
+          "id": "CASE-D66B86-VAULT-1",
+          "name": "Evidence Vault 1",
+          "timestamp": "2026-06-02T11:59:22.522Z",
+          "videoUrl": "/media/raw-video/7e6f14c2-c6e8-4124-b3db-56749af99afc.mov",
+          "images": [
+            "/media/video-frame/f361f2a0-38d4-414d-a2a8-376b5e0043e0.jpg",
+            "/media/video-frame/e5ef5f29-40f9-4644-b6dd-d849c6b8e4d7.jpg",
+            "/media/video-frame/07efbfa6-6a94-4d6d-9733-8cfad09be693.jpg"
+          ],
+          "notes": "The video is recorded inside 'Bean Theory Coffee', as confirmed by prominent wall signage in Frame 1. In Frame 3, a small black soundbar-style speaker is clearly visible, mounted horizontally on the wall column above a decorative light frame, pointing towards the seating area. This is a typical compact background music installation for a small cafe venue.",
+          "moreProofRequested": false
+        }
+      ],
+      "selectedVaultIds": [
+        "CASE-D66B86-VAULT-1"
+      ],
+      "chainOfCustody": [
+        {
+          "timestamp": "2026-06-02T11:56:38.157Z",
+          "event": "Initial Capture",
+          "actor": "snitchv1_mobile_pilot",
+          "hash": "cb4ff91ae1908a2feb09d1377178158a0dde86466b3d971fb44b7096cf225a18",
+          "deviceId": "329fd1fc-df02-40da-ac8e-7191c9c9ef72",
+          "status": "Verified"
+        },
+        {
+          "timestamp": "2026-06-02T11:58:20.413Z",
+          "event": "Payload Finalized",
+          "actor": "Finalize Service",
+          "hash": "unsigned_or_unverified",
+          "deviceId": "329fd1fc-df02-40da-ac8e-7191c9c9ef72",
+          "status": "Pending"
+        },
+        {
+          "timestamp": "2026-06-02T11:59:36.439Z",
+          "event": "Evidence Processing Completed",
+          "actor": "Media Pipeline",
+          "hash": "cb4ff91ae1908a2feb09d1377178158a0dde86466b3d971fb44b7096cf225a18",
+          "deviceId": "PIPELINE",
+          "status": "Verified"
+        }
+      ],
+      "stage": "Monitor / Enrich",
+      "recoverableValue": 15000,
+      "hasBeenSentToAgent": false,
+      "auditTrail": [
+        {
+          "id": "AUD-INIT-c14953df-9ea0-4698-bf97-f1cdec11df2e",
+          "timestamp": "2026-06-02T11:59:22.522Z",
+          "action": "Case Created",
+          "actor": "System",
+          "newStage": "New",
+          "details": "Imported from the capture evidence pipeline."
+        }
+      ],
+      "comments": [],
+      "unreadComments": false,
+      "unreadMajorChanges": true,
+      "licenseResolution": {
+        "license_status": "UNKNOWN",
+        "license_source": "unmatched-venue-or-org",
+        "license_checked_at": null,
+        "license_checked_by": null,
+        "manual_attestation": null,
+        "registry_lookup_id": null,
+        "registry_response_snapshot": null
+      },
+      "venueResolution": {
+        "venue_status": "RESOLVED",
+        "coordinates": {
+          "lat": 19.2275037,
+          "lng": 72.9704647
+        },
+        "candidate_venues": [
+          {
+            "id": "4ab90ebe-e889-4533-92b7-b399ceadefd9",
+            "name": "Lounge 18",
+            "address": "103 Block 2, Emerald Plaza, Hiranandani Meadows, Thāne 400610, Mahārāshtra",
+            "city": "Thāne",
+            "placeProviderId": "58469c303ab143bb194be8a1",
+            "distanceMeters": 1,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": false,
+            "isMatchedVenue": false
+          },
+          {
+            "id": "ed56246f-548c-4f81-976c-bbdde2e1a3ab",
+            "name": "Approx. Venue 19.227, 72.970",
+            "address": "19.2273,72.9704",
+            "city": null,
+            "placeProviderId": null,
+            "distanceMeters": 1,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": false,
+            "isMatchedVenue": false
+          },
+          {
+            "id": "14719683-c4cc-4b94-bc9e-b30e4726c7f0",
+            "name": "Bean Theory Coffee",
+            "address": "Shop 12, Block 3, HIRANANDANI MEADOWS, Emerald Plaza, Manpada, Thane West, Thane, Maharashtra 400607, India",
+            "city": "Thane",
+            "placeProviderId": "ChIJORecxXG55zsRi0eQvt4yxSc",
+            "distanceMeters": 24,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": true,
+            "isMatchedVenue": true
+          }
+        ],
+        "candidate_match_confidence": 0.85,
+        "resolution_status": "RESOLVED",
+        "resolution_notes": "Captured coordinates are close to the snitch-selected venue (24 m minimum delta), and AI-assisted visual context supports the real venue."
+      },
+      "scoreRecomputedAt": "2026-06-04T04:59:04.800Z",
+      "importedFrom": "/Users/madhavpatel/cases.json",
+      "importedAt": "2026-06-04T04:59:04.800Z",
+      "signalSummary": {
+        "sourceClass": "likely_small_speaker",
+        "operationalLabel": "Small venue speaker",
+        "supportsVenuePlayback": true,
+        "sourceScore": 64,
+        "sourceConfidence": 0.55,
+        "classifierMode": "source-v1"
+      },
+      "radioVenueResolution": null,
+      "evidenceValidity": 79,
+      "evidenceValidityBand": "high",
+      "enforcementReadiness": 25,
+      "enforcementReadinessBand": "low",
+      "valuationStatus": "tbd",
+      "badCaseReasons": [],
+      "enforcementBlockReason": "Track identity is unresolved; keep monitoring/enriching before enforcement."
+    },
+    {
+      "id": "CASE-4884A7",
+      "isNew": false,
+      "timestamp": "2026-05-28T00:08:47.042Z",
+      "location": {
+        "name": "MacDougal Street Ale House",
+        "lat": 40.7299881,
+        "lng": -74.0007016,
+        "city": "New York",
+        "address": "122 MacDougal St, New York, NY 10012, USA",
+        "phone": "Not available",
+        "email": "Not available"
+      },
+      "pastOffences": 0,
+      "musicLabel": "Sunset Records Soundtracks",
+      "videoProofUrl": "/media/raw-video/462d3545-4128-45e9-bd59-d5bb50861ae1.mov",
+      "aiExplanation": "* The visual scene depicts a dark, sparsely populated bar or pub featuring high-top tables, television monitors, and a central brick pillar; no live stage, DJ booth, or performance equipment is visible.\n* Classic pop/rock music is audible in the background, playing at a moderate volume.\n* The audio quality is consistent with room playback captured via a mobile device, characterized by ambient reverberation and faint background chatter from patrons.\n\nConclusion: The audio is a standard ambient room recording of background music and light chatter inside a quiet bar/pub venue.",
+      "trustGates": {
+        "mediaHashKey": true,
+        "payloadSignature": false,
+        "clockSkewDetection": true,
+        "geofencingContinuity": true,
+        "deviceTrustBand": true
+      },
+      "songAssessment": {
+        "title": "Bad Moon Rising",
+        "artists": [
+          "Creedence Clearwater Revival"
+        ],
+        "labelOwner": "Sunset Records Soundtracks",
+        "isrc": "USGCV1401189",
+        "upc": "0016581809024",
+        "rightsAssociation": "Rights Context Pending"
+      },
+      "absoluteProof": {
+        "smallVideoUrl": "/media/raw-video/462d3545-4128-45e9-bd59-d5bb50861ae1.mov",
+        "venueImages": [
+          "/media/video-frame/21b1a384-84c3-47a8-9d39-f24273e58ee8.jpg",
+          "/media/video-frame/162a5d1a-d6a1-4184-81b3-6e350dc9fb2c.jpg",
+          "/media/video-frame/2f1729ba-484a-4431-9856-765090d8d4e5.jpg"
+        ],
+        "obstructionFlags": "low_light",
+        "performanceContext": "The frames depict a typical dimly lit tavern or bar setting, featuring high-top tables, a bar counter with stools, televisions, and neon beer signs. Although this is a commercial venue that would typically use an installed PA system for background music, no audio playback equipment or speakers are visible in the dark environment, making the playback context visually inconclusive."
+      },
+      "locationDelta": {
+        "selectedVenueDistanceStartMeters": 8,
+        "selectedVenueDistanceEndMeters": 8,
+        "matchedVenueDistanceStartMeters": 8,
+        "matchedVenueDistanceEndMeters": 8,
+        "minVenueDistanceMeters": 8,
+        "maxVenueDistanceMeters": 8,
+        "avgVenueDistanceMeters": 8,
+        "capturePathDeltaMeters": 0,
+        "venueAnchorDeltaMeters": 0,
+        "accuracyStartMeters": 19.991676895568396,
+        "accuracyEndMeters": 19.95805887749199,
+        "averageAccuracyMeters": 19.97486788653019,
+        "accuracyEnvelopeMeters": 25,
+        "withinAccuracyEnvelope": true,
+        "geoBucket": "inside",
+        "selectedMatchedAligned": true,
+        "primaryVenueSource": "matched_venue",
+        "nearbyVenueCandidates": [
+          {
+            "id": "1b55a0b2-5ab1-4006-b08e-d99bbb616a7c",
+            "name": "Minetta Tavern",
+            "address": "113 MacDougal St, New York, NY 10012, USA",
+            "city": "New York",
+            "placeProviderId": "ChIJeQcZlpFZwokRjoemq-_w9QA",
+            "distanceMeters": 8,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": true,
+            "isMatchedVenue": true
+          },
+          {
+            "id": "e01ca023-1594-49d8-873e-09e3392d8a7e",
+            "name": "MacDougal Street Ale House",
+            "address": "122 MacDougal St, New York, NY 10012, USA",
+            "city": "New York",
+            "placeProviderId": "ChIJjbSuh5FZwokRBr-0uqQ4RLE",
+            "distanceMeters": 18,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": false,
+            "isMatchedVenue": false
+          }
+        ],
+        "closestAlternateVenueCandidate": {
+          "id": "e01ca023-1594-49d8-873e-09e3392d8a7e",
+          "name": "MacDougal Street Ale House",
+          "address": "122 MacDougal St, New York, NY 10012, USA",
+          "city": "New York",
+          "placeProviderId": "ChIJjbSuh5FZwokRBr-0uqQ4RLE",
+          "distanceMeters": 18,
+          "insideAccuracyEnvelope": true,
+          "isSelectedVenue": false,
+          "isMatchedVenue": false
+        },
+        "adjacentVenueAmbiguity": true,
+        "closestAlternateDeltaMeters": 10,
+        "gpsAmbiguityThresholdMeters": 10
+      },
+      "radioContext": {
+        "collectionVersion": "radio-evidence-v1",
+        "limitations": [
+          "Wi-Fi evidence is current-network context only in this build.",
+          "Nearby BLE scanning only captures BLE advertising devices, not classic Bluetooth audio hardware."
+        ],
+        "wifi": {
+          "note": "This build captures current network context, not a nearby Wi-Fi scan.",
+          "ssid": "#THEALEHOUSE",
+          "bssid": "f0:9f:c2:6e:5b:52",
+          "status": "captured",
+          "devices": [],
+          "platform": "ios",
+          "strength": 0,
+          "frequency": 0,
+          "capturedAt": "2026-05-28T00:06:59.695Z",
+          "captureMode": "current_network_context_only",
+          "deviceCount": 0,
+          "isConnected": true,
+          "supportLevel": "current_connection_only",
+          "supportsNearbyScan": false,
+          "isInternetReachable": true,
+          "executionEnvironment": "bare",
+          "isConnectionExpensive": false,
+          "observedTransportType": "wifi",
+          "summary": "#THEALEHOUSE"
+        },
+        "bluetooth": {
+          "note": "Captured 12 nearby BLE advertising devices. Nearby BLE scanning is limited to BLE advertising devices and does not detect classic Bluetooth audio hardware.",
+          "ssid": null,
+          "bssid": null,
+          "status": "captured",
+          "devices": [
+            {
+              "id": "AA2FF163-3820-778E-C122-77329E2DBC85",
+              "name": null,
+              "rssi": 127,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "9CD3E0C6-8DD4-F6F6-E24F-5433989ED9E2",
+              "name": null,
+              "rssi": -55,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "E23ED078-D134-6CA3-91DA-F726655E66C8",
+              "name": "Mahesh’s AirPods Pro #3",
+              "rssi": -56,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "CDF1516F-7A14-F0BF-7B69-AA1E5024F5ED",
+              "name": "50\" Crystal UHD",
+              "rssi": -56,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": true
+            },
+            {
+              "id": "9C91A813-D266-13B0-29F9-C019761300E9",
+              "name": "Madhav’s MacBook Pro",
+              "rssi": -62,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 14,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "9F07F8C4-08A0-0835-F2DC-CB822CEB8F92",
+              "name": null,
+              "rssi": -63,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 14,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "AACE8CF7-B75D-0FB4-202D-C34CCB66205B",
+              "name": null,
+              "rssi": -64,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "F801A704-6EB8-C159-12D9-9914ED728328",
+              "name": null,
+              "rssi": -64,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "29BCA723-720E-9C46-847C-BF203EB03214",
+              "name": null,
+              "rssi": -66,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 12,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "D9081D85-80B4-49CE-A1FC-F1DB686B6E62",
+              "name": null,
+              "rssi": -67,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "CEB3E8D5-671A-0FEC-CB5D-ACAF272A17FA",
+              "name": null,
+              "rssi": -69,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "7C754E28-B319-3ECA-FAEF-2C493D0117B2",
+              "name": null,
+              "rssi": -69,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            }
+          ],
+          "platform": "ios",
+          "strength": 0,
+          "frequency": 0,
+          "capturedAt": "2026-05-28T00:06:59.695Z",
+          "captureMode": "nearby_ble_scan",
+          "deviceCount": 12,
+          "isConnected": true,
+          "supportLevel": "nearby_ble_devices",
+          "supportsNearbyScan": true,
+          "isInternetReachable": true,
+          "executionEnvironment": "bare",
+          "isConnectionExpensive": null,
+          "observedTransportType": "wifi",
+          "summary": "12 BLE devices nearby"
+        }
+      },
+      "venueAttribution": {
+        "status": "radio_corrected_alternate_venue",
+        "actualSource": "MacDougal Street Ale House",
+        "targetVenue": "MacDougal Street Ale House",
+        "matchedVenue": "Minetta Tavern",
+        "visualSource": null,
+        "selectedVenueDistanceStartMeters": 8,
+        "selectedVenueDistanceEndMeters": 8,
+        "matchedVenueDistanceStartMeters": 8,
+        "matchedVenueDistanceEndMeters": 8,
+        "minVenueDistanceMeters": 8,
+        "venueAnchorDeltaMeters": 0,
+        "accuracyEnvelopeMeters": 25,
+        "withinAccuracyEnvelope": true,
+        "selectedMatchedAligned": true,
+        "nearbyVenueCandidates": [
+          {
+            "id": "1b55a0b2-5ab1-4006-b08e-d99bbb616a7c",
+            "name": "Minetta Tavern",
+            "address": "113 MacDougal St, New York, NY 10012, USA",
+            "city": "New York",
+            "placeProviderId": "ChIJeQcZlpFZwokRjoemq-_w9QA",
+            "distanceMeters": 8,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": true,
+            "isMatchedVenue": true
+          },
+          {
+            "id": "e01ca023-1594-49d8-873e-09e3392d8a7e",
+            "name": "MacDougal Street Ale House",
+            "address": "122 MacDougal St, New York, NY 10012, USA",
+            "city": "New York",
+            "placeProviderId": "ChIJjbSuh5FZwokRBr-0uqQ4RLE",
+            "distanceMeters": 18,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": false,
+            "isMatchedVenue": false
+          }
+        ],
+        "closestAlternateVenueCandidate": {
+          "id": "e01ca023-1594-49d8-873e-09e3392d8a7e",
+          "name": "MacDougal Street Ale House",
+          "address": "122 MacDougal St, New York, NY 10012, USA",
+          "city": "New York",
+          "placeProviderId": "ChIJjbSuh5FZwokRBr-0uqQ4RLE",
+          "distanceMeters": 18,
+          "insideAccuracyEnvelope": true,
+          "isSelectedVenue": false,
+          "isMatchedVenue": false
+        },
+        "adjacentVenueAmbiguity": true,
+        "closestAlternateDeltaMeters": 10,
+        "gpsAmbiguityThresholdMeters": 10,
+        "score": 54,
+        "unitAmbiguityRisk": "high",
+        "adjacentCaptureRisk": "high",
+        "legalBlock": false,
+        "recommendedDisposition": "case_candidate",
+        "note": "Wi-Fi/radio context \"#THEALEHOUSE\" matches MacDougal Street Ale House better than Minetta Tavern.",
+        "previousTargetVenue": "Minetta Tavern"
+      },
+      "scoring": {
+        "modelVersion": "venue-evidence-scoring-v1",
+        "venueIdentityScore": {
+          "modelVersion": "venue-evidence-scoring-v1",
+          "score": 54,
+          "confidence": 0.54,
+          "status": "ambiguous",
+          "factors": [
+            {
+              "signal": "GPS proximity",
+              "effect": 18,
+              "reason": "Capture is 8 m from the primary venue anchor inside a 25 m envelope.",
+              "evidence": {
+                "minDistance": 8,
+                "envelope": 25
+              }
+            },
+            {
+              "signal": "Selected/matched alignment",
+              "effect": 10,
+              "reason": "Selected venue and matched venue names align.",
+              "evidence": {}
+            },
+            {
+              "signal": "Adjacent venue ambiguity",
+              "effect": -30,
+              "reason": "MacDougal Street Ale House is also inside the GPS accuracy envelope; closest-pin attribution is not decisive.",
+              "evidence": {
+                "alternateVenue": {
+                  "id": "e01ca023-1594-49d8-873e-09e3392d8a7e",
+                  "name": "MacDougal Street Ale House",
+                  "address": "122 MacDougal St, New York, NY 10012, USA",
+                  "city": "New York",
+                  "placeProviderId": "ChIJjbSuh5FZwokRBr-0uqQ4RLE",
+                  "distanceMeters": 18,
+                  "insideAccuracyEnvelope": true,
+                  "isSelectedVenue": false,
+                  "isMatchedVenue": false
+                },
+                "closestAlternateDeltaMeters": 10
+              }
+            },
+            {
+              "signal": "Venue-specific visual identity",
+              "effect": 18,
+              "reason": "Visual analysis found venue identity cues.",
+              "evidence": {
+                "cueCount": 9
+              }
+            },
+            {
+              "signal": "Radio context captured",
+              "effect": 3,
+              "reason": "Wi-Fi context was captured, but it is corroborating only.",
+              "evidence": {
+                "wifiSummary": "#THEALEHOUSE"
+              }
+            }
+          ]
+        },
+        "evidenceStrengthScore": {
+          "modelVersion": "venue-evidence-scoring-v1",
+          "score": 47,
+          "confidence": 0.47,
+          "status": "limited",
+          "factors": [
+            {
+              "signal": "Media hash",
+              "effect": 12,
+              "reason": "Raw media has a stored hash.",
+              "evidence": {}
+            },
+            {
+              "signal": "Payload signature missing",
+              "effect": -8,
+              "reason": "Capture payload is unsigned or unverified.",
+              "evidence": {}
+            },
+            {
+              "signal": "Clock skew",
+              "effect": 6,
+              "reason": "Capture clock skew status is clear.",
+              "evidence": {}
+            },
+            {
+              "signal": "Song identification",
+              "effect": 4,
+              "reason": "Audio identification produced a track candidate.",
+              "evidence": {
+                "title": "Bad Moon Rising",
+                "confidence": 0.25
+              }
+            },
+            {
+              "signal": "Playback source",
+              "effect": 10,
+              "reason": "Source assessment supports venue-scale playback.",
+              "evidence": {
+                "sourceClass": "likely_pa_system",
+                "confidence": 0.62
+              }
+            },
+            {
+              "signal": "Peak-aligned frames",
+              "effect": 8,
+              "reason": "Visual frame evidence is available.",
+              "evidence": {
+                "frameCount": 3
+              }
+            },
+            {
+              "signal": "Visual obstruction",
+              "effect": -6,
+              "reason": "Visual evidence has obstruction or quality flags.",
+              "evidence": {
+                "obstructionFlags": [
+                  "low_light"
+                ]
+              }
+            },
+            {
+              "signal": "Audio deconstruction failed",
+              "effect": -4,
+              "reason": "Stem deconstruction was unavailable; raw audio was used.",
+              "evidence": {}
+            }
+          ]
+        },
+        "legalReadinessScore": {
+          "modelVersion": "venue-evidence-scoring-v1",
+          "score": 10,
+          "status": "manual_review",
+          "factors": [
+            {
+              "signal": "Venue identity score",
+              "effect": 24,
+              "reason": "Weighted venue identity contribution.",
+              "evidence": {}
+            },
+            {
+              "signal": "Evidence strength score",
+              "effect": 21,
+              "reason": "Weighted evidence strength contribution.",
+              "evidence": {}
+            },
+            {
+              "signal": "Legal block",
+              "effect": -35,
+              "reason": "Venue attribution is blocked: adjacent_venue_ambiguous.",
+              "evidence": {}
+            }
+          ]
+        }
+      },
+      "historicalEvidence": {
+        "modelVersion": "venue-evidence-scoring-v1",
+        "sameVenueReportCount": 0,
+        "sameVenueReports30d": 0,
+        "sameVenueReports90d": 0,
+        "confirmedVenueReportCount": 0,
+        "weakVenueReportCount": 0,
+        "sameVenueCaseCount": 0,
+        "sameInstallSubmissionCount30d": 6,
+        "sameInstallDistinctVenueCount30d": 4,
+        "favorableReviewCount": 0,
+        "adverseReviewCount": 0,
+        "lastVenueReportAt": null,
+        "lastVenueReportAgeDays": null
+      },
+      "venueContext": {
+        "selectedVenue": {
+          "city": "New York",
+          "name": "Minetta Tavern",
+          "address": "113 MacDougal St, New York, NY 10012, USA",
+          "latitude": 40.7299881,
+          "provider": "google_maps",
+          "longitude": -74.0007016,
+          "placeProviderId": "ChIJeQcZlpFZwokRjoemq-_w9QA"
+        },
+        "matchedVenue": {
+          "id": "1b55a0b2-5ab1-4006-b08e-d99bbb616a7c",
+          "name": "Minetta Tavern",
+          "address": "113 MacDougal St, New York, NY 10012, USA",
+          "city": "New York",
+          "latitude": 40.7299881,
+          "longitude": -74.0007016,
+          "placeProviderId": "ChIJeQcZlpFZwokRjoemq-_w9QA",
+          "placeProvider": "google_maps"
+        }
+      },
+      "audioDeconstruction": {
+        "status": "failed",
+        "provider": "demucs",
+        "model": null,
+        "device": null,
+        "jobId": null,
+        "preferredStem": null,
+        "peakSelectionStem": null,
+        "fingerprintStem": null,
+        "usedForPeakSelection": false,
+        "usedForFingerprinting": false,
+        "summary": "Audio deconstruction was attempted but unavailable. Raw extracted audio was used instead. request to http://127.0.0.1:5002/api/isolate failed, reason: connect ECONNREFUSED 127.0.0.1:5002",
+        "error": "request to http://127.0.0.1:5002/api/isolate failed, reason: connect ECONNREFUSED 127.0.0.1:5002",
+        "artifacts": []
+      },
+      "sourceAssessment": {
+        "score": 72,
+        "signals": {
+          "overallRms": 0.0929,
+          "crestFactor": 5.821,
+          "reverbScore": 1,
+          "dynamicRange": 2.482,
+          "silenceRatio": 0.21,
+          "reverbDecayMs": 1330,
+          "subToMidRatio": 0.089,
+          "bassToMidRatio": 1.097,
+          "highToMidRatio": 0.023,
+          "ambientContinuity": 0.528,
+          "nearFieldBloomSuspicion": 0,
+          "analysisWindowStartSeconds": 13.75,
+          "analysisWindowDurationSeconds": 3
+        },
+        "confidence": 0.62,
+        "explanation": [
+          "Energy remains present between louder moments, which suggests room playback rather than close direct playback.",
+          "High-frequency roll-off is steep, which weakens the case for a larger installed PA.",
+          "Deterministic source score: 66/100 (likely small speaker)."
+        ],
+        "sourceClass": "likely_pa_system",
+        "modelVersion": "source-v1",
+        "classifierMode": "source-v1",
+        "requestedMode": "source-v1",
+        "analystNote": "Energy remains present between louder moments, which suggests room playback rather than close direct playback.",
+        "reviewedSource": null
+      },
+      "evidenceVaults": [
+        {
+          "id": "CASE-4884A7-VAULT-1",
+          "name": "Evidence Vault 1",
+          "timestamp": "2026-05-28T00:08:47.042Z",
+          "videoUrl": "/media/raw-video/462d3545-4128-45e9-bd59-d5bb50861ae1.mov",
+          "images": [
+            "/media/video-frame/21b1a384-84c3-47a8-9d39-f24273e58ee8.jpg",
+            "/media/video-frame/162a5d1a-d6a1-4184-81b3-6e350dc9fb2c.jpg",
+            "/media/video-frame/2f1729ba-484a-4431-9856-765090d8d4e5.jpg"
+          ],
+          "notes": "The frames depict a typical dimly lit tavern or bar setting, featuring high-top tables, a bar counter with stools, televisions, and neon beer signs. Although this is a commercial venue that would typically use an installed PA system for background music, no audio playback equipment or speakers are visible in the dark environment, making the playback context visually inconclusive.",
+          "moreProofRequested": false
+        }
+      ],
+      "selectedVaultIds": [
+        "CASE-4884A7-VAULT-1"
+      ],
+      "chainOfCustody": [
+        {
+          "timestamp": "2026-05-28T00:06:39.556Z",
+          "event": "Initial Capture",
+          "actor": "snitchv1_mobile_pilot",
+          "hash": "495dbf136e38450e6c1c0ddc5935a692a33b5b7a2da7bb5e8f71186434a3c236",
+          "deviceId": "acc1920d-e71b-4b45-96c2-50dbea28f83b",
+          "status": "Verified"
+        },
+        {
+          "timestamp": "2026-05-28T00:07:57.827Z",
+          "event": "Payload Finalized",
+          "actor": "Finalize Service",
+          "hash": "unsigned_or_unverified",
+          "deviceId": "acc1920d-e71b-4b45-96c2-50dbea28f83b",
+          "status": "Pending"
+        },
+        {
+          "timestamp": "2026-05-28T00:08:53.754Z",
+          "event": "Evidence Processing Completed",
+          "actor": "Media Pipeline",
+          "hash": "495dbf136e38450e6c1c0ddc5935a692a33b5b7a2da7bb5e8f71186434a3c236",
+          "deviceId": "PIPELINE",
+          "status": "Verified"
+        }
+      ],
+      "stage": "Ready For Legal",
+      "recoverableValue": 75000,
+      "notes": "Authority override: evidence sent for legal sufficiency review.",
+      "assignmentType": "Lawyer",
+      "hasBeenSentToAgent": false,
+      "auditTrail": [
+        {
+          "id": "AUD-INIT-4b6d0746-dbee-4059-8f7e-1828326c561c",
+          "actor": "System",
+          "action": "Case Created",
+          "details": "Imported from the capture evidence pipeline.",
+          "newStage": "New",
+          "timestamp": "2026-05-28T00:08:47.042Z"
+        },
+        {
+          "id": "e0df08e6-33da-44f1-8a12-d24994509cbd",
+          "actor": "Admin",
+          "action": "Stage Updated",
+          "details": "The venue remains interesting, but this submission alone is not strong enough for action.",
+          "newStage": "Under Review",
+          "timestamp": "2026-05-28T15:16:57.224Z",
+          "previousStage": "New"
+        },
+        {
+          "id": "8ce8337c-bd7d-4950-bcab-616ba54c3870",
+          "actor": "Admin",
+          "action": "Stage Updated",
+          "details": "Authority override: evidence sent for legal sufficiency review.",
+          "newStage": "Ready For Legal",
+          "timestamp": "2026-05-28T15:16:59.931Z",
+          "previousStage": "Under Review"
+        }
+      ],
+      "comments": [],
+      "unreadComments": false,
+      "unreadMajorChanges": false,
+      "licenseResolution": {
+        "license_status": "UNKNOWN",
+        "license_source": "unmatched-venue-or-org",
+        "license_checked_at": null,
+        "license_checked_by": null,
+        "manual_attestation": null,
+        "registry_lookup_id": null,
+        "registry_response_snapshot": null
+      },
+      "venueResolution": {
+        "venue_status": "UNRESOLVED",
+        "coordinates": {
+          "lat": 40.7299881,
+          "lng": -74.0007016
+        },
+        "candidate_venues": [
+          {
+            "id": "1b55a0b2-5ab1-4006-b08e-d99bbb616a7c",
+            "name": "Minetta Tavern",
+            "address": "113 MacDougal St, New York, NY 10012, USA",
+            "city": "New York",
+            "placeProviderId": "ChIJeQcZlpFZwokRjoemq-_w9QA",
+            "distanceMeters": 8,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": true,
+            "isMatchedVenue": true
+          },
+          {
+            "id": "e01ca023-1594-49d8-873e-09e3392d8a7e",
+            "name": "MacDougal Street Ale House",
+            "address": "122 MacDougal St, New York, NY 10012, USA",
+            "city": "New York",
+            "placeProviderId": "ChIJjbSuh5FZwokRBr-0uqQ4RLE",
+            "distanceMeters": 18,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": false,
+            "isMatchedVenue": false
+          }
+        ],
+        "candidate_match_confidence": 0.54,
+        "resolution_status": "READY_FOR_REVIEW",
+        "resolution_notes": "GPS is inside the target venue accuracy envelope, but MacDougal Street Ale House is also inside that envelope and the distance difference is smaller than the GPS ambiguity threshold. Require venue-specific visual or radio corroboration before treating the closest pin as the source."
+      },
+      "scoreRecomputedAt": "2026-06-04T04:59:04.800Z",
+      "importedFrom": "/Users/madhavpatel/cases.json",
+      "importedAt": "2026-06-04T04:59:04.800Z",
+      "signalSummary": {
+        "sourceClass": "likely_pa_system",
+        "operationalLabel": "Venue PA",
+        "supportsVenuePlayback": true,
+        "sourceScore": 72,
+        "sourceConfidence": 0.62,
+        "classifierMode": "source-v1"
+      },
+      "radioVenueResolution": {
+        "type": "corrected",
+        "correctedVenueName": "MacDougal Street Ale House",
+        "correctedVenueAddress": "122 MacDougal St, New York, NY 10012, USA",
+        "correctedVenueCity": "New York",
+        "evidence": "wifi_radio_context",
+        "wifiSummary": "#THEALEHOUSE",
+        "previousVenueName": "Minetta Tavern",
+        "reason": "Wi-Fi/radio context \"#THEALEHOUSE\" matches MacDougal Street Ale House better than Minetta Tavern."
+      },
+      "evidenceValidity": 80,
+      "evidenceValidityBand": "high",
+      "enforcementReadiness": 85,
+      "enforcementReadinessBand": "high",
+      "valuationStatus": "tbd",
+      "badCaseReasons": [],
+      "enforcementBlockReason": null
+    },
+    {
+      "id": "CASE-76B5FB",
+      "isNew": true,
+      "timestamp": "2026-05-27T23:47:38.236Z",
+      "location": {
+        "name": "MacDougal Street Ale House",
+        "lat": 40.7299115,
+        "lng": -74.00043289999999,
+        "city": "New York",
+        "address": "122 MacDougal St, New York, NY 10012, USA",
+        "phone": "Not available",
+        "email": "Not available"
+      },
+      "pastOffences": 0,
+      "musicLabel": "Now! Music",
+      "videoProofUrl": "/media/raw-video/3b514c2d-e4be-47e3-a862-3624860c3c36.mov",
+      "aiExplanation": "* The visual frame shows a dimly lit interior, likely a bar or restaurant, featuring a television playing \"Access Hollywood\" with no live performers, DJ booth, or active crowd visible.\n* Music (Billy Joel's \"Piano Man\") is clearly audible and constitutes the primary audio source throughout the clip.\n* The audio quality is consistent with room playback captured on a mobile device, exhibiting moderate acoustic reverberation and faint background ambient chatter.\n* The recording is free of significant clipping, heavy low-end distortion, or intrusive noise.\n\nConclusion: Ambient room playback of background music in a quiet venue setting.",
+      "trustGates": {
+        "mediaHashKey": true,
+        "payloadSignature": false,
+        "clockSkewDetection": true,
+        "geofencingContinuity": true,
+        "deviceTrustBand": true
+      },
+      "songAssessment": {
+        "title": "Piano Man",
+        "artists": [
+          "Billy Joel"
+        ],
+        "labelOwner": "Now! Music",
+        "isrc": "USSM10413544",
+        "upc": "0886445821673",
+        "rightsAssociation": "Rights Context Pending"
+      },
+      "absoluteProof": {
+        "smallVideoUrl": "/media/raw-video/3b514c2d-e4be-47e3-a862-3624860c3c36.mov",
+        "venueImages": [
+          "/media/video-frame/98d6ce40-6b49-47ad-90c1-375c2a599714.jpg",
+          "/media/video-frame/18dba450-cfce-4e2c-adb0-76aa06b1b87c.jpg",
+          "/media/video-frame/595f08eb-097b-4e46-af90-58a6e08b32ab.jpg"
+        ],
+        "obstructionFlags": "darkness. motion_blur",
+        "performanceContext": "The video frames depict a classic pub or bar environment featuring high tables with wooden stools, brick pillars, neon signage, and multiple wall-mounted television screens. While the environment is clearly a commercial establishment (MacDougal Street Ale House), no audio playback equipment such as speakers, mixers, or amplifiers is clearly and unambiguously visible due to low lighting and motion blur. Therefore, the visual evidence remains inconclusive for verifying the playback hardware directly."
+      },
+      "locationDelta": {
+        "selectedVenueDistanceStartMeters": 14,
+        "selectedVenueDistanceEndMeters": 14,
+        "matchedVenueDistanceStartMeters": 14,
+        "matchedVenueDistanceEndMeters": 14,
+        "minVenueDistanceMeters": 14,
+        "maxVenueDistanceMeters": 14,
+        "avgVenueDistanceMeters": 14,
+        "capturePathDeltaMeters": 0,
+        "venueAnchorDeltaMeters": 0,
+        "accuracyStartMeters": 18.78970902634603,
+        "accuracyEndMeters": 19.8356367622889,
+        "averageAccuracyMeters": 19.312672894317465,
+        "accuracyEnvelopeMeters": 25,
+        "withinAccuracyEnvelope": true,
+        "geoBucket": "inside",
+        "selectedMatchedAligned": true,
+        "primaryVenueSource": "matched_venue",
+        "nearbyVenueCandidates": [
+          {
+            "id": "1b55a0b2-5ab1-4006-b08e-d99bbb616a7c",
+            "name": "Minetta Tavern",
+            "address": "113 MacDougal St, New York, NY 10012, USA",
+            "city": "New York",
+            "placeProviderId": "ChIJeQcZlpFZwokRjoemq-_w9QA",
+            "distanceMeters": 12,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": false,
+            "isMatchedVenue": false
+          },
+          {
+            "id": "e01ca023-1594-49d8-873e-09e3392d8a7e",
+            "name": "MacDougal Street Ale House",
+            "address": "122 MacDougal St, New York, NY 10012, USA",
+            "city": "New York",
+            "placeProviderId": "ChIJjbSuh5FZwokRBr-0uqQ4RLE",
+            "distanceMeters": 14,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": true,
+            "isMatchedVenue": true
+          }
+        ],
+        "closestAlternateVenueCandidate": {
+          "id": "1b55a0b2-5ab1-4006-b08e-d99bbb616a7c",
+          "name": "Minetta Tavern",
+          "address": "113 MacDougal St, New York, NY 10012, USA",
+          "city": "New York",
+          "placeProviderId": "ChIJeQcZlpFZwokRjoemq-_w9QA",
+          "distanceMeters": 12,
+          "insideAccuracyEnvelope": true,
+          "isSelectedVenue": false,
+          "isMatchedVenue": false
+        },
+        "adjacentVenueAmbiguity": true,
+        "closestAlternateDeltaMeters": 2,
+        "gpsAmbiguityThresholdMeters": 10
+      },
+      "radioContext": {
+        "collectionVersion": "radio-evidence-v1",
+        "limitations": [
+          "Wi-Fi evidence is current-network context only in this build.",
+          "Nearby BLE scanning only captures BLE advertising devices, not classic Bluetooth audio hardware."
+        ],
+        "wifi": {
+          "note": "This build captures current network context, not a nearby Wi-Fi scan.",
+          "ssid": "#THEALEHOUSE",
+          "bssid": "f0:9f:c2:6e:5b:52",
+          "status": "captured",
+          "devices": [],
+          "platform": "ios",
+          "strength": 0,
+          "frequency": 0,
+          "capturedAt": "2026-05-27T23:45:41.626Z",
+          "captureMode": "current_network_context_only",
+          "deviceCount": 0,
+          "isConnected": true,
+          "supportLevel": "current_connection_only",
+          "supportsNearbyScan": false,
+          "isInternetReachable": true,
+          "executionEnvironment": "bare",
+          "isConnectionExpensive": false,
+          "observedTransportType": "wifi",
+          "summary": "#THEALEHOUSE"
+        },
+        "bluetooth": {
+          "note": "Captured 12 nearby BLE advertising devices. Nearby BLE scanning is limited to BLE advertising devices and does not detect classic Bluetooth audio hardware.",
+          "ssid": null,
+          "bssid": null,
+          "status": "captured",
+          "devices": [
+            {
+              "id": "39CB651A-F8B0-C455-D50B-2CFAF8B7ABB0",
+              "name": null,
+              "rssi": -57,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "B8D8D62C-7538-BD05-CE48-1E64CCD72CEF",
+              "name": null,
+              "rssi": -60,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "9C91A813-D266-13B0-29F9-C019761300E9",
+              "name": "Madhav’s MacBook Pro",
+              "rssi": -62,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "B443ADAE-658C-0E08-3381-F6545C3FEC69",
+              "name": null,
+              "rssi": -65,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "0B7D1568-940C-3F6C-61C8-0DCF521175E4",
+              "name": null,
+              "rssi": -68,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "1D63F48C-62DD-B690-B48E-D84D0B0031E8",
+              "name": null,
+              "rssi": -71,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 12,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "23FFD7C5-CC17-8B2B-D76C-BB8CF3FE400E",
+              "name": null,
+              "rssi": -71,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "ADD6A1E0-33EA-E507-FD37-88E3FD6A726B",
+              "name": null,
+              "rssi": -73,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 12,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "3237E35D-8C32-F6D0-1F9B-0FBA904852C2",
+              "name": "43\" Crystal UHD",
+              "rssi": -73,
+              "localName": "43\" Crystal UHD",
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": true
+            },
+            {
+              "id": "739F4A84-5A05-EE10-28A5-6ABF73E6A623",
+              "name": null,
+              "rssi": -74,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": false
+            },
+            {
+              "id": "CDF1516F-7A14-F0BF-7B69-AA1E5024F5ED",
+              "name": "50\" Crystal UHD",
+              "rssi": -75,
+              "localName": "50\" Crystal UHD",
+              "serviceUUIDs": [],
+              "txPowerLevel": 0,
+              "manufacturerDataPresent": true
+            },
+            {
+              "id": "2A4AAFC4-08C8-65B5-09DC-058C40BCEAAF",
+              "name": null,
+              "rssi": -76,
+              "localName": null,
+              "serviceUUIDs": [],
+              "txPowerLevel": 12,
+              "manufacturerDataPresent": false
+            }
+          ],
+          "platform": "ios",
+          "strength": 0,
+          "frequency": 0,
+          "capturedAt": "2026-05-27T23:45:41.626Z",
+          "captureMode": "nearby_ble_scan",
+          "deviceCount": 12,
+          "isConnected": true,
+          "supportLevel": "nearby_ble_devices",
+          "supportsNearbyScan": true,
+          "isInternetReachable": true,
+          "executionEnvironment": "bare",
+          "isConnectionExpensive": null,
+          "observedTransportType": "wifi",
+          "summary": "12 BLE devices nearby"
+        }
+      },
+      "venueAttribution": {
+        "status": "radio_confirmed_selected_venue",
+        "actualSource": "Office, co-working, or private space",
+        "targetVenue": "MacDougal Street Ale House",
+        "matchedVenue": "MacDougal Street Ale House",
+        "visualSource": null,
+        "selectedVenueDistanceStartMeters": 14,
+        "selectedVenueDistanceEndMeters": 14,
+        "matchedVenueDistanceStartMeters": 14,
+        "matchedVenueDistanceEndMeters": 14,
+        "minVenueDistanceMeters": 14,
+        "venueAnchorDeltaMeters": 0,
+        "accuracyEnvelopeMeters": 25,
+        "withinAccuracyEnvelope": true,
+        "selectedMatchedAligned": true,
+        "nearbyVenueCandidates": [
+          {
+            "id": "1b55a0b2-5ab1-4006-b08e-d99bbb616a7c",
+            "name": "Minetta Tavern",
+            "address": "113 MacDougal St, New York, NY 10012, USA",
+            "city": "New York",
+            "placeProviderId": "ChIJeQcZlpFZwokRjoemq-_w9QA",
+            "distanceMeters": 12,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": false,
+            "isMatchedVenue": false
+          },
+          {
+            "id": "e01ca023-1594-49d8-873e-09e3392d8a7e",
+            "name": "MacDougal Street Ale House",
+            "address": "122 MacDougal St, New York, NY 10012, USA",
+            "city": "New York",
+            "placeProviderId": "ChIJjbSuh5FZwokRBr-0uqQ4RLE",
+            "distanceMeters": 14,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": true,
+            "isMatchedVenue": true
+          }
+        ],
+        "closestAlternateVenueCandidate": {
+          "id": "1b55a0b2-5ab1-4006-b08e-d99bbb616a7c",
+          "name": "Minetta Tavern",
+          "address": "113 MacDougal St, New York, NY 10012, USA",
+          "city": "New York",
+          "placeProviderId": "ChIJeQcZlpFZwokRjoemq-_w9QA",
+          "distanceMeters": 12,
+          "insideAccuracyEnvelope": true,
+          "isSelectedVenue": false,
+          "isMatchedVenue": false
+        },
+        "adjacentVenueAmbiguity": true,
+        "closestAlternateDeltaMeters": 2,
+        "gpsAmbiguityThresholdMeters": 10,
+        "score": 30,
+        "unitAmbiguityRisk": "high",
+        "adjacentCaptureRisk": "medium",
+        "legalBlock": false,
+        "recommendedDisposition": "case_candidate",
+        "note": "Wi-Fi/radio context \"#THEALEHOUSE\" matches the selected venue MacDougal Street Ale House, clearing the GPS-only ambiguity.",
+        "previousStatus": "wrong_venue_or_unit"
+      },
+      "scoring": {
+        "modelVersion": "venue-evidence-scoring-v1",
+        "venueIdentityScore": {
+          "modelVersion": "venue-evidence-scoring-v1",
+          "score": 54,
+          "confidence": 0.54,
+          "status": "ambiguous",
+          "factors": [
+            {
+              "signal": "GPS proximity",
+              "effect": 18,
+              "reason": "Capture is 14 m from the primary venue anchor inside a 25 m envelope.",
+              "evidence": {
+                "minDistance": 14,
+                "envelope": 25
+              }
+            },
+            {
+              "signal": "Selected/matched alignment",
+              "effect": 10,
+              "reason": "Selected venue and matched venue names align.",
+              "evidence": {}
+            },
+            {
+              "signal": "Adjacent venue ambiguity",
+              "effect": -30,
+              "reason": "Minetta Tavern is also inside the GPS accuracy envelope; closest-pin attribution is not decisive.",
+              "evidence": {
+                "alternateVenue": {
+                  "id": "1b55a0b2-5ab1-4006-b08e-d99bbb616a7c",
+                  "name": "Minetta Tavern",
+                  "address": "113 MacDougal St, New York, NY 10012, USA",
+                  "city": "New York",
+                  "placeProviderId": "ChIJeQcZlpFZwokRjoemq-_w9QA",
+                  "distanceMeters": 12,
+                  "insideAccuracyEnvelope": true,
+                  "isSelectedVenue": false,
+                  "isMatchedVenue": false
+                },
+                "closestAlternateDeltaMeters": 2
+              }
+            },
+            {
+              "signal": "Venue-specific visual identity",
+              "effect": 18,
+              "reason": "Visual analysis found venue identity cues.",
+              "evidence": {
+                "cueCount": 8
+              }
+            },
+            {
+              "signal": "Radio context captured",
+              "effect": 3,
+              "reason": "Wi-Fi context was captured, but it is corroborating only.",
+              "evidence": {
+                "wifiSummary": "#THEALEHOUSE"
+              }
+            }
+          ]
+        },
+        "evidenceStrengthScore": {
+          "modelVersion": "venue-evidence-scoring-v1",
+          "score": 51,
+          "confidence": 0.51,
+          "status": "limited",
+          "factors": [
+            {
+              "signal": "Media hash",
+              "effect": 12,
+              "reason": "Raw media has a stored hash.",
+              "evidence": {}
+            },
+            {
+              "signal": "Payload signature missing",
+              "effect": -8,
+              "reason": "Capture payload is unsigned or unverified.",
+              "evidence": {}
+            },
+            {
+              "signal": "Clock skew",
+              "effect": 6,
+              "reason": "Capture clock skew status is clear.",
+              "evidence": {}
+            },
+            {
+              "signal": "Song identification",
+              "effect": 4,
+              "reason": "Audio identification produced a track candidate.",
+              "evidence": {
+                "title": "Piano Man",
+                "confidence": 0.25
+              }
+            },
+            {
+              "signal": "Playback source",
+              "effect": 14,
+              "reason": "Source assessment supports venue-scale playback.",
+              "evidence": {
+                "sourceClass": "likely_pa_system",
+                "confidence": 0.89
+              }
+            },
+            {
+              "signal": "Peak-aligned frames",
+              "effect": 8,
+              "reason": "Visual frame evidence is available.",
+              "evidence": {
+                "frameCount": 3
+              }
+            },
+            {
+              "signal": "Visual obstruction",
+              "effect": -6,
+              "reason": "Visual evidence has obstruction or quality flags.",
+              "evidence": {
+                "obstructionFlags": [
+                  "darkness",
+                  "motion_blur"
+                ]
+              }
+            },
+            {
+              "signal": "Audio deconstruction failed",
+              "effect": -4,
+              "reason": "Stem deconstruction was unavailable; raw audio was used.",
+              "evidence": {}
+            }
+          ]
+        },
+        "legalReadinessScore": {
+          "modelVersion": "venue-evidence-scoring-v1",
+          "score": 12,
+          "status": "manual_review",
+          "factors": [
+            {
+              "signal": "Venue identity score",
+              "effect": 24,
+              "reason": "Weighted venue identity contribution.",
+              "evidence": {}
+            },
+            {
+              "signal": "Evidence strength score",
+              "effect": 23,
+              "reason": "Weighted evidence strength contribution.",
+              "evidence": {}
+            },
+            {
+              "signal": "Legal block",
+              "effect": -35,
+              "reason": "Venue attribution is blocked: wrong_venue_or_unit.",
+              "evidence": {}
+            }
+          ]
+        }
+      },
+      "historicalEvidence": {
+        "modelVersion": "venue-evidence-scoring-v1",
+        "sameVenueReportCount": 0,
+        "sameVenueReports30d": 0,
+        "sameVenueReports90d": 0,
+        "confirmedVenueReportCount": 0,
+        "weakVenueReportCount": 0,
+        "sameVenueCaseCount": 0,
+        "sameInstallSubmissionCount30d": 6,
+        "sameInstallDistinctVenueCount30d": 4,
+        "favorableReviewCount": 0,
+        "adverseReviewCount": 0,
+        "lastVenueReportAt": null,
+        "lastVenueReportAgeDays": null
+      },
+      "venueContext": {
+        "selectedVenue": {
+          "city": "New York",
+          "name": "MacDougal Street Ale House",
+          "address": "122 MacDougal St, New York, NY 10012, USA",
+          "latitude": 40.7299115,
+          "provider": "google_maps",
+          "longitude": -74.00043289999999,
+          "placeProviderId": "ChIJjbSuh5FZwokRBr-0uqQ4RLE"
+        },
+        "matchedVenue": {
+          "id": "e01ca023-1594-49d8-873e-09e3392d8a7e",
+          "name": "MacDougal Street Ale House",
+          "address": "122 MacDougal St, New York, NY 10012, USA",
+          "city": "New York",
+          "latitude": 40.7299115,
+          "longitude": -74.00043289999999,
+          "placeProviderId": "ChIJjbSuh5FZwokRBr-0uqQ4RLE",
+          "placeProvider": "google_maps"
+        }
+      },
+      "audioDeconstruction": {
+        "status": "failed",
+        "provider": "demucs",
+        "model": null,
+        "device": null,
+        "jobId": null,
+        "preferredStem": null,
+        "peakSelectionStem": null,
+        "fingerprintStem": null,
+        "usedForPeakSelection": false,
+        "usedForFingerprinting": false,
+        "summary": "Audio deconstruction was attempted but unavailable. Raw extracted audio was used instead. request to http://127.0.0.1:5002/api/isolate failed, reason: connect ECONNREFUSED 127.0.0.1:5002",
+        "error": "request to http://127.0.0.1:5002/api/isolate failed, reason: connect ECONNREFUSED 127.0.0.1:5002",
+        "artifacts": []
+      },
+      "sourceAssessment": {
+        "score": 100,
+        "signals": {
+          "overallRms": 0.0987,
+          "crestFactor": 4.596,
+          "reverbScore": 1,
+          "dynamicRange": 2.197,
+          "silenceRatio": 0.244,
+          "reverbDecayMs": 1490,
+          "subToMidRatio": 0.312,
+          "bassToMidRatio": 6.6,
+          "highToMidRatio": 0.209,
+          "ambientContinuity": 0.569,
+          "nearFieldBloomSuspicion": 0,
+          "analysisWindowStartSeconds": 3.75,
+          "analysisWindowDurationSeconds": 3
+        },
+        "confidence": 0.89,
+        "explanation": [
+          "Low-end energy is strong relative to mids, which is more consistent with larger playback hardware.",
+          "Energy remains present between louder moments, which suggests room playback rather than close direct playback.",
+          "High-frequency extension is reasonably preserved, which is less typical of tiny device speakers.",
+          "Deterministic source score: 100/100 (likely pa system)."
+        ],
+        "sourceClass": "likely_pa_system",
+        "modelVersion": "source-v1",
+        "classifierMode": "source-v1",
+        "requestedMode": "source-v1",
+        "analystNote": "Low-end energy is strong relative to mids, which is more consistent with larger playback hardware.",
+        "reviewedSource": null
+      },
+      "evidenceVaults": [
+        {
+          "id": "CASE-76B5FB-VAULT-1",
+          "name": "Evidence Vault 1",
+          "timestamp": "2026-05-27T23:47:38.236Z",
+          "videoUrl": "/media/raw-video/3b514c2d-e4be-47e3-a862-3624860c3c36.mov",
+          "images": [
+            "/media/video-frame/98d6ce40-6b49-47ad-90c1-375c2a599714.jpg",
+            "/media/video-frame/18dba450-cfce-4e2c-adb0-76aa06b1b87c.jpg",
+            "/media/video-frame/595f08eb-097b-4e46-af90-58a6e08b32ab.jpg"
+          ],
+          "notes": "The video frames depict a classic pub or bar environment featuring high tables with wooden stools, brick pillars, neon signage, and multiple wall-mounted television screens. While the environment is clearly a commercial establishment (MacDougal Street Ale House), no audio playback equipment such as speakers, mixers, or amplifiers is clearly and unambiguously visible due to low lighting and motion blur. Therefore, the visual evidence remains inconclusive for verifying the playback hardware directly.",
+          "moreProofRequested": false
+        }
+      ],
+      "selectedVaultIds": [
+        "CASE-76B5FB-VAULT-1"
+      ],
+      "chainOfCustody": [
+        {
+          "timestamp": "2026-05-27T23:45:21.382Z",
+          "event": "Initial Capture",
+          "actor": "snitchv1_mobile_pilot",
+          "hash": "6cb8e9578851385ce4be0b45a2b1c1001c5496d30429084e1d573b48c4cb41b1",
+          "deviceId": "af3e25d7-9c6b-461e-b8ca-bd2eaa8aebb9",
+          "status": "Verified"
+        },
+        {
+          "timestamp": "2026-05-27T23:46:46.446Z",
+          "event": "Payload Finalized",
+          "actor": "Finalize Service",
+          "hash": "unsigned_or_unverified",
+          "deviceId": "af3e25d7-9c6b-461e-b8ca-bd2eaa8aebb9",
+          "status": "Pending"
+        },
+        {
+          "timestamp": "2026-05-27T23:47:48.439Z",
+          "event": "Evidence Processing Completed",
+          "actor": "Media Pipeline",
+          "hash": "6cb8e9578851385ce4be0b45a2b1c1001c5496d30429084e1d573b48c4cb41b1",
+          "deviceId": "PIPELINE",
+          "status": "Verified"
+        }
+      ],
+      "stage": "New",
+      "recoverableValue": 75000,
+      "hasBeenSentToAgent": false,
+      "auditTrail": [
+        {
+          "id": "AUD-INIT-246cbea3-b42e-4cbe-bebf-5f6a796d96c4",
+          "timestamp": "2026-05-27T23:47:38.236Z",
+          "action": "Case Created",
+          "actor": "System",
+          "newStage": "New",
+          "details": "Imported from the capture evidence pipeline."
+        }
+      ],
+      "comments": [],
+      "unreadComments": false,
+      "unreadMajorChanges": true,
+      "licenseResolution": {
+        "license_status": "UNKNOWN",
+        "license_source": "unmatched-venue-or-org",
+        "license_checked_at": null,
+        "license_checked_by": null,
+        "manual_attestation": null,
+        "registry_lookup_id": null,
+        "registry_response_snapshot": null
+      },
+      "venueResolution": {
+        "venue_status": "RESOLVED",
+        "coordinates": {
+          "lat": 40.7299115,
+          "lng": -74.00043289999999
+        },
+        "candidate_venues": [
+          {
+            "id": "1b55a0b2-5ab1-4006-b08e-d99bbb616a7c",
+            "name": "Minetta Tavern",
+            "address": "113 MacDougal St, New York, NY 10012, USA",
+            "city": "New York",
+            "placeProviderId": "ChIJeQcZlpFZwokRjoemq-_w9QA",
+            "distanceMeters": 12,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": false,
+            "isMatchedVenue": false
+          },
+          {
+            "id": "e01ca023-1594-49d8-873e-09e3392d8a7e",
+            "name": "MacDougal Street Ale House",
+            "address": "122 MacDougal St, New York, NY 10012, USA",
+            "city": "New York",
+            "placeProviderId": "ChIJjbSuh5FZwokRBr-0uqQ4RLE",
+            "distanceMeters": 14,
+            "insideAccuracyEnvelope": true,
+            "isSelectedVenue": true,
+            "isMatchedVenue": true
+          }
+        ],
+        "candidate_match_confidence": 0.54,
+        "resolution_status": "RESOLVED",
+        "resolution_notes": "AI-assisted visual enrichment conflicts with the named venue or indicates a non-venue/private capture. Device proximity is not enough to attribute playback to the venue."
+      },
+      "scoreRecomputedAt": "2026-06-04T04:59:04.800Z",
+      "importedFrom": "/Users/madhavpatel/cases.json",
+      "importedAt": "2026-06-04T04:59:04.800Z",
+      "signalSummary": {
+        "sourceClass": "likely_pa_system",
+        "operationalLabel": "Venue PA",
+        "supportsVenuePlayback": true,
+        "sourceScore": 100,
+        "sourceConfidence": 0.89,
+        "classifierMode": "source-v1"
+      },
+      "radioVenueResolution": {
+        "type": "confirmed",
+        "confirmedVenueName": "MacDougal Street Ale House",
+        "evidence": "wifi_radio_context",
+        "wifiSummary": "#THEALEHOUSE",
+        "reason": "Wi-Fi/radio context \"#THEALEHOUSE\" matches the selected venue MacDougal Street Ale House, clearing the GPS-only ambiguity."
+      },
+      "evidenceValidity": 81,
+      "evidenceValidityBand": "high",
+      "enforcementReadiness": 86,
+      "enforcementReadinessBand": "high",
+      "valuationStatus": "tbd",
+      "badCaseReasons": [],
+      "enforcementBlockReason": null
+    }
+  ]
+}

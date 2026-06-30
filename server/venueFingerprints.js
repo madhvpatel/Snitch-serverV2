@@ -81,11 +81,20 @@ export const canonicalVenueKey = ({ placeProviderId, name } = {}) => {
     return normalized ? `name:${normalized}` : null;
 };
 
-const emptyObservation = () => ({ caseIds: [], firstObservedAt: null, lastObservedAt: null });
+// A single bad actor can script up many distinct "cases" from one device/
+// install far more cheaply than they can stand up multiple independent
+// installs. Gating trust on distinct installIds (not just distinct caseIds)
+// is what makes poisoning the registry expensive rather than free.
+export const MIN_INDEPENDENT_INSTALLS_TO_TRUST = 2;
+
+const emptyObservation = () => ({ caseIds: [], installIds: [], firstObservedAt: null, lastObservedAt: null });
 
 // Record one (bssid -> venue) observation from a trusted case. Mutates and
 // returns the registry array. De-duplicates by caseId so re-running the backfill
-// is idempotent and does not inflate corroboration counts.
+// is idempotent and does not inflate corroboration counts. `installId` is
+// required: an observation with no known install can never become part of an
+// "independent installs" count, so it is recorded for visibility but can only
+// ever contribute alongside other identifiable installs (see lookupVenueByBssid).
 export const upsertVenueFingerprint = (registry, {
     placeProviderId = null,
     venueName = null,
@@ -94,6 +103,7 @@ export const upsertVenueFingerprint = (registry, {
     bssid,
     ssid = null,
     caseId,
+    installId = null,
     observedAt = null,
 } = {}) => {
     const list = Array.isArray(registry) ? registry : [];
@@ -117,6 +127,9 @@ export const upsertVenueFingerprint = (registry, {
         };
         list.push(record);
     }
+    if (!Array.isArray(record.installIds)) {
+        record.installIds = [];
+    }
 
     // Refresh best-known venue metadata (later trusted observations win).
     if (placeProviderId) record.placeProviderId = placeProviderId;
@@ -128,6 +141,9 @@ export const upsertVenueFingerprint = (registry, {
     if (!record.caseIds.includes(caseId)) {
         record.caseIds.push(caseId);
     }
+    if (installId && !record.installIds.includes(installId)) {
+        record.installIds.push(installId);
+    }
     const ts = observedAt || new Date().toISOString();
     if (!record.firstObservedAt || ts < record.firstObservedAt) record.firstObservedAt = ts;
     if (!record.lastObservedAt || ts > record.lastObservedAt) record.lastObservedAt = ts;
@@ -135,11 +151,13 @@ export const upsertVenueFingerprint = (registry, {
     return list;
 };
 
-// Look up which venue(s) a BSSID has been fingerprinted to. `excludeCaseId`
-// drops the calling case's own observation so a case cannot self-confirm; only
-// *independent* corroborating cases count. Returns the matching records (with
-// their independent corroboration count), strongest first, or [] if none.
-export const lookupVenueByBssid = (registry, bssid, { excludeCaseId = null } = {}) => {
+// Look up which venue(s) a BSSID has been fingerprinted to. `excludeInstallId`
+// drops the calling install's own observations so an install cannot self-confirm
+// its own link; only *independent* corroborating installs count. A record is
+// only returned once at least MIN_INDEPENDENT_INSTALLS_TO_TRUST distinct,
+// unrelated installs have corroborated it — this is the Sybil-resistance gate:
+// one (or even several) observations from a single install never trust a link.
+export const lookupVenueByBssid = (registry, bssid, { excludeCaseId = null, excludeInstallId = null } = {}) => {
     const list = Array.isArray(registry) ? registry : [];
     const normBssid = normalizeBssid(bssid);
     if (!normBssid) return [];
@@ -148,19 +166,28 @@ export const lookupVenueByBssid = (registry, bssid, { excludeCaseId = null } = {
         .filter((entry) => entry.bssid === normBssid)
         .map((entry) => {
             const corroboratingCaseIds = entry.caseIds.filter((id) => id !== excludeCaseId);
-            return { ...entry, corroboratingCount: corroboratingCaseIds.length, corroboratingCaseIds };
+            const corroboratingInstallIds = (entry.installIds || []).filter((id) => id !== excludeInstallId);
+            return {
+                ...entry,
+                corroboratingCount: corroboratingCaseIds.length,
+                corroboratingCaseIds,
+                corroboratingInstallCount: corroboratingInstallIds.length,
+                corroboratingInstallIds,
+            };
         })
-        .filter((entry) => entry.corroboratingCount >= 1)
-        .sort((a, b) => b.corroboratingCount - a.corroboratingCount);
+        .filter((entry) => entry.corroboratingInstallCount >= MIN_INDEPENDENT_INSTALLS_TO_TRUST)
+        .sort((a, b) => b.corroboratingInstallCount - a.corroboratingInstallCount);
 };
 
 // Score how strongly the BSSID fingerprint history supports a given candidate
-// venue, from the perspective of a specific case (self-excluded). Returns:
-//   0 -> no independent fingerprint match for this candidate
-//   2 -> one independent corroborating case
-//   3 -> two or more independent corroborating cases (strong)
-export const scoreBssidVenueMatch = (registry, bssid, candidate, { excludeCaseId = null } = {}) => {
-    const matches = lookupVenueByBssid(registry, bssid, { excludeCaseId });
+// venue, from the perspective of a specific case/install (self-excluded).
+// Returns:
+//   0 -> no fingerprint match for this candidate, or it has not yet cleared
+//        MIN_INDEPENDENT_INSTALLS_TO_TRUST independent installs
+//   3 -> trusted match (>= MIN_INDEPENDENT_INSTALLS_TO_TRUST independent installs)
+//   4 -> strongly trusted match (3+ independent installs)
+export const scoreBssidVenueMatch = (registry, bssid, candidate, { excludeCaseId = null, excludeInstallId = null } = {}) => {
+    const matches = lookupVenueByBssid(registry, bssid, { excludeCaseId, excludeInstallId });
     if (!matches.length) {
         return { score: 0, corroboratingCount: 0, matchedVenue: null };
     }
@@ -172,10 +199,10 @@ export const scoreBssidVenueMatch = (registry, bssid, candidate, { excludeCaseId
     if (!hit) {
         return { score: 0, corroboratingCount: 0, matchedVenue: null };
     }
-    const score = hit.corroboratingCount >= 2 ? 3 : 2;
+    const score = hit.corroboratingInstallCount >= 3 ? 4 : 3;
     return {
         score,
-        corroboratingCount: hit.corroboratingCount,
+        corroboratingCount: hit.corroboratingInstallCount,
         matchedVenue: hit.venueName || candidate?.name || null,
     };
 };

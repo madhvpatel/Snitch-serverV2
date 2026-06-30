@@ -60,7 +60,7 @@ import { scoreBssidVenueMatch, scoreVenueCueMatch, normalizeBssid, canonicalVenu
 import { stageToLabel, labelToStage, makeCaseEvent, CASE_EVENT_TYPE, ACTOR_TYPE } from './schema.js';
 import {
     mirrorMobileUser,
-    mirrorDeviceInstall,
+    upsertDeviceInstall as prodUpsertDeviceInstall,
     upsertCaptureSession as prodUpsertCaptureSession,
     upsertVenue as prodUpsertVenue,
     insertSubmission as prodInsertSubmission,
@@ -75,10 +75,20 @@ import {
     findDeviceInstall as prodFindDeviceInstall,
     getSubmissionById as prodGetSubmissionById,
 } from './productionStore.js';
+import {
+    makeResolution,
+    RESOLUTION_OWNER,
+    RESOLUTION_STATUS,
+    defaultMatchedTrackResolution,
+    defaultVenueResolution,
+    defaultRightsOwnerResolution,
+    defaultMerchantResolution,
+    buildCrmReadiness,
+    recomputeCrmReadiness,
+    deriveResolutionsFromFks,
+} from './reportContract.js';
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
-const frontendDistDir = path.resolve(serverDir, '..', 'dist');
-const frontendIndexFile = path.join(frontendDistDir, 'index.html');
 const currentModuleFile = fileURLToPath(import.meta.url);
 
 // Load environment variables explicitly from server/.env first, then root .env as fallback.
@@ -566,6 +576,26 @@ Return strict JSON with this shape:
   "frameObservations": [
     { "timestampSeconds": 0, "observation": "..." }
   ]
+}
+`.trim();
+
+// Deliberately blind to any claimed/matched venue name — this is the one
+// signal genuinely hard to spoof without being there, but only if the model
+// never sees what venue it's "supposed" to confirm. Pure verbatim
+// transcription, no speculation about identity.
+const buildSignageOcrPrompt = () => `
+You are transcribing visible text from still frames of a short video clip.
+
+Important:
+- Transcribe ONLY text that is clearly, legibly visible in the frames — signage, menus, branded walls, receipts, posters, screens, price boards, etc.
+- Do not guess, infer, or complete partially-obscured or blurry text. If it is not clearly legible, omit it.
+- Do not speculate about what business, brand, or venue this might be. You have no other context — report only the literal characters you can read.
+- If no legible text is visible in any frame, return an empty array.
+
+Return strict JSON with this shape:
+{
+  "detectedText": ["...verbatim transcribed snippet...", "..."],
+  "confidence": 0.0
 }
 `.trim();
 
@@ -1475,7 +1505,7 @@ const saveStemAssetsFromDeconstruction = async ({
 }) => Object.fromEntries(await Promise.all(
     Object.entries(deconstructionResult.stems).map(async ([stem, artifact]) => ([
         stem,
-        await saveAsset({
+        await saveProductionAsset({
             buffer: artifact.buffer,
             fileName: `${reference}-${stem}.wav`,
             mimeType: artifact.mimeType || 'audio/wav',
@@ -1492,6 +1522,27 @@ const saveStemAssetsFromDeconstruction = async ({
         }),
     ]))
 ));
+
+// Persists an asset's bytes + the legacy on-disk ledger row (saveAsset) AND a
+// production.assets row, so production records reference production asset ids
+// exclusively (no reach-back into legacy data.assets). Returns the legacy
+// record augmented with { productionId } — callers store productionId on the
+// production report/submission. data.assets remains the physical byte ledger.
+const saveProductionAsset = async ({ buffer, fileName, mimeType, kind, metadata = {}, sha256 = null }) => {
+    const asset = await saveAsset({ buffer, fileName, mimeType, kind, metadata });
+    const prodAsset = await mutatePlatformData((draft) => prodInsertAsset(draft, {
+        kind,
+        storage_provider: 'local',
+        bucket: null,
+        object_key: asset.relativePath,
+        file_name: asset.fileName,
+        mime_type: asset.mimeType,
+        size_bytes: asset.sizeBytes,
+        sha256,
+        metadata: { ...metadata, submission_id: metadata.submissionId ?? metadata.submission_id ?? null },
+    }));
+    return { ...asset, productionId: prodAsset.id };
+};
 
 const evaluateFingerprintRun = async ({
     audioBuffer,
@@ -1707,6 +1758,29 @@ async function generateVisualEvidenceAssessment({ frames = [], peakWindows = [],
     return sanitizeVisualAnalysis(parseModelJson(text), peakWindows);
 }
 
+// Separate model call from generateVisualEvidenceAssessment above: that one is
+// told the matched venue name (needed for its own playback-context reasoning)
+// which makes its venueIdentitySignals circular as a corroboration signal —
+// the model just echoes back what it was told. This call gets ONLY the
+// frames, no venue/song context, so a real venue-name match in the
+// transcribed text is actual independent evidence.
+async function generateSignageOcrAssessment({ frames = [] }) {
+    if (!frames.length) {
+        return null;
+    }
+
+    const prompt = buildSignageOcrPrompt();
+    const parts = [];
+    frames.forEach((frame, index) => {
+        parts.push({ text: `Frame ${index + 1}.` });
+        parts.push({ inlineData: { data: frame.buffer.toString('base64'), mimeType: frame.mimeType || 'image/jpeg' } });
+    });
+    parts.push({ text: prompt });
+
+    const text = await generateAIText({ parts, label: 'signage OCR assessment', jsonMode: true });
+    return sanitizeSignageOcr(parseModelJson(text));
+}
+
 // Health check endpoint
 app.get('/health', async (req, res) => {
     try {
@@ -1909,7 +1983,7 @@ const buildAudioDeconstructionRecord = ({
         fingerprintAttempts: summarizeSongIdentityAttempts(fingerprintAttempts),
         stems: Object.entries(savedStemAssets).map(([stem, asset]) => ({
             stem,
-            assetId: asset.id,
+            assetId: asset.productionId || asset.id,
         })),
     };
 };
@@ -2254,7 +2328,7 @@ const findGoogleNearbyVenues = async ({ ll, hacc }) => {
             'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.primaryTypeDisplayName,places.types,places.addressComponents'
         },
         body: JSON.stringify({
-            maxResultCount: 15,
+            maxResultCount: 20,
             includedTypes: ['restaurant', 'bar', 'night_club', 'cafe', 'hotel', 'shopping_mall'],
             rankPreference: 'DISTANCE',
             locationRestriction: {
@@ -2307,8 +2381,6 @@ app.get('/api/nearby-venues', async (req, res) => {
     try {
         const { ll, hacc, altitude } = req.query;
         const availableProviders = getAvailableVenueProviders();
-        const requestedProvider = normalizeVenueProvider(req.query.provider);
-        const provider = requestedProvider || availableProviders[0] || PROVIDER_KEYS.foursquare;
 
         if (!ll) {
             return res.status(400).json({ error: 'Latitude and longitude are required (ll=lat,lon)' });
@@ -2318,17 +2390,41 @@ app.get('/api/nearby-venues', async (req, res) => {
             return res.status(503).json({ error: 'No venue lookup providers are configured on the server' });
         }
 
-        if (requestedProvider && !availableProviders.includes(requestedProvider)) {
-            return res.status(503).json({ error: `${getVenueProviderLabel(requestedProvider)} is not configured on the server` });
+        // Google Maps is the primary venue provider. Foursquare is kept only as
+        // a secondary fallback — it never breaks the request: if the primary
+        // provider errors or returns nothing, we try the next available one.
+        // Ordered try-list: Google first (when configured), then the rest.
+        const orderedProviders = [];
+        if (availableProviders.includes(PROVIDER_KEYS.googleMaps)) {
+            orderedProviders.push(PROVIDER_KEYS.googleMaps);
+        }
+        for (const candidate of availableProviders) {
+            if (!orderedProviders.includes(candidate)) orderedProviders.push(candidate);
         }
 
-        const suggestions = provider === PROVIDER_KEYS.googleMaps
-            ? await findGoogleNearbyVenues({ ll, hacc })
-            : await findFoursquareNearbyVenues({ ll, hacc, altitude });
+        const fetchByProvider = (key) => (key === PROVIDER_KEYS.googleMaps
+            ? findGoogleNearbyVenues({ ll, hacc })
+            : findFoursquareNearbyVenues({ ll, hacc, altitude }));
+
+        let suggestions = [];
+        let usedProvider = orderedProviders[0];
+        for (const candidate of orderedProviders) {
+            try {
+                const result = await fetchByProvider(candidate);
+                usedProvider = candidate;
+                if (result && result.length) {
+                    suggestions = result;
+                    break;
+                }
+            } catch (providerError) {
+                console.error(`Nearby venue lookup via ${candidate} failed:`, providerError.message);
+                // fall through to the next provider rather than failing the request
+            }
+        }
 
         res.json({
-            provider,
-            providerLabel: getVenueProviderLabel(provider),
+            provider: usedProvider,
+            providerLabel: getVenueProviderLabel(usedProvider),
             availableProviders,
             bestMatch: suggestions[0]?.name || null,
             suggestions
@@ -2442,36 +2538,31 @@ const buildSignedSessionPayload = (payload) => ({
     deviceSnapshot: payload.deviceSnapshot
 });
 
-const buildSignedFinalizePayload = (payload) => ({
-    captureSessionId: payload.captureSessionId,
-    submissionId: payload.submissionId,
-    installId: payload.installId,
-    mediaSha256: payload.mediaSha256,
-    localEndTime: payload.localEndTime,
-    measuredEndOffsetMs: payload.measuredEndOffsetMs,
-    durationSeconds: payload.durationSeconds,
-    geolocationEnd: payload.geolocationEnd
-});
-
-// Canonical payload the SnitchV1 mobile client signs at finalize. Every value is
-// a string (or null) so client and server canonicalize byte-for-byte identically
-// without float→string ambiguity. sessionNonce is server-issued per session and
-// binds the signature to this capture session (replay protection). Key set MUST
-// match the client's `signed` object in upload-progress.tsx.
-const buildMobileSignedFinalizePayload = (payload) => ({
-    installId: payload.installId ?? null,
-    deviceKeyId: payload.deviceKeyId ?? null,
-    sessionId: payload.sessionId ?? null,
-    sessionNonce: payload.sessionNonce ?? null,
-    mediaSha256: payload.mediaSha256 ?? null,
-    localStartTime: payload.localStartTime ?? null,
-    localEndTime: payload.localEndTime ?? null,
-    durationSeconds: payload.durationSeconds ?? null,
-    startLat: payload.startLat ?? null,
-    startLng: payload.startLng ?? null,
-    endLat: payload.endLat ?? null,
-    endLng: payload.endLng ?? null,
-});
+const buildMobileSignedFinalizePayload = (payload) => {
+    const canonical = {
+        installId: payload.installId ?? null,
+        deviceKeyId: payload.deviceKeyId ?? null,
+        sessionId: payload.sessionId ?? null,
+        sessionNonce: payload.sessionNonce ?? null,
+        mediaSha256: payload.mediaSha256 ?? null,
+        localStartTime: payload.localStartTime ?? null,
+        localEndTime: payload.localEndTime ?? null,
+        durationSeconds: payload.durationSeconds ?? null,
+        startLat: payload.startLat ?? null,
+        startLng: payload.startLng ?? null,
+        endLat: payload.endLat ?? null,
+        endLng: payload.endLng ?? null,
+    };
+    // Newer signed fields: include ONLY when the client actually sent the key,
+    // so signatures from older clients (which never had these keys) still verify
+    // under the sorted-key canonicalization. New clients always send both keys
+    // (possibly null), so signature verification and the downstream gpsTrackSha256
+    // / venue-commitment checks remain fully enforced for them. This keeps the
+    // server backward-compatible across a staggered mobile rollout.
+    if ('gpsTrackSha256' in payload) canonical.gpsTrackSha256 = payload.gpsTrackSha256 ?? null;
+    if ('selectedVenuePlaceProviderId' in payload) canonical.selectedVenuePlaceProviderId = payload.selectedVenuePlaceProviderId ?? null;
+    return canonical;
+};
 
 const cleanString = (value) => (value || '').trim().toLowerCase();
 const normalizeMimeType = (mimeType) => String(mimeType || '')
@@ -2528,24 +2619,6 @@ const getPresentationSignatureStatus = (submission) => {
     }
 
     return submission?.hasValidSignature ? 'signed_and_verified' : 'unsigned_or_unverified';
-};
-
-const scoreInstallAbuse = (install, submissions) => {
-    const recentHour = submissions.filter((submission) => submission.installId === install.installId && Date.now() - new Date(submission.createdAt).getTime() < 60 * 60 * 1000).length;
-    const recentDay = submissions.filter((submission) => submission.installId === install.installId && Date.now() - new Date(submission.createdAt).getTime() < 24 * 60 * 60 * 1000).length;
-    let score = 0;
-
-    if (recentHour > 3) {
-        score += 25;
-    }
-    if (recentDay > 10) {
-        score += 40;
-    }
-    if (install.submissionCount > 30) {
-        score += 10;
-    }
-
-    return score;
 };
 
 const formatMatchedSong = (song) => {
@@ -2684,6 +2757,28 @@ const sanitizeVisualAnalysis = (analysis, peakWindows = []) => {
     };
 };
 
+const sanitizeSignageOcr = (analysis) => {
+    if (!analysis || typeof analysis !== 'object') {
+        return null;
+    }
+    const snippets = Array.isArray(analysis.detectedText)
+        ? analysis.detectedText.map((entry) => String(entry).trim()).filter(Boolean).slice(0, 12)
+        : [];
+    return {
+        detectedSignageText: snippets.join(' '),
+        rawTextSnippets: snippets,
+        confidence: Math.max(0, Math.min(1, Number(analysis.confidence || 0))),
+        modelVersion: 'signage-ocr-v1',
+    };
+};
+
+const buildFallbackSignageOcr = () => ({
+    detectedSignageText: '',
+    rawTextSnippets: [],
+    confidence: 0,
+    modelVersion: 'signage-ocr-v1-fallback',
+});
+
 const buildFallbackVisualAnalysis = ({ peakWindows = [], sourceAnalysis, frames }) => ({
     playbackContext: 'inconclusive',
     confidence: 0.3,
@@ -2777,106 +2872,6 @@ const loadStoredSubmissionFrames = async (data, submission) => {
     };
 };
 
-const findGoogleNearbyVenue = async (geolocation) => {
-    if (!config.google_places_key || !geolocation?.lat || !geolocation?.lon) {
-        return null;
-    }
-
-    const suggestions = await findGoogleNearbyVenues({
-        ll: `${Number(geolocation.lat)},${Number(geolocation.lon)}`,
-        hacc: geolocation.accuracy
-    });
-    const place = suggestions[0];
-    if (!place) {
-        return null;
-    }
-
-    return {
-        placeProviderId: place.place_provider_id,
-        placeProvider: place.provider,
-        name: place.name || 'Matched Venue',
-        address: place.address || 'Unknown address',
-        city: place.city || null,
-        latitude: place.latitude ?? Number(geolocation.lat),
-        longitude: place.longitude ?? Number(geolocation.lon)
-    };
-};
-
-const upsertVenue = async (geolocation, selectedVenue = null) => mutatePlatformData(async (data) => {
-    let nextVenue = null;
-
-    if (selectedVenue?.name) {
-        nextVenue = {
-            placeProviderId: selectedVenue.placeProviderId || null,
-            placeProvider: selectedVenue.provider || null,
-            name: selectedVenue.name,
-            address: selectedVenue.address || '',
-            city: selectedVenue.city || null,
-            latitude: selectedVenue.latitude != null ? Number(selectedVenue.latitude) : Number(geolocation?.lat ?? 0),
-            longitude: selectedVenue.longitude != null ? Number(selectedVenue.longitude) : Number(geolocation?.lon ?? 0),
-            fallbackKey: stableHash(`${cleanString(selectedVenue.name)}:${cleanString(selectedVenue.address || '')}`).slice(0, 12)
-        };
-    } else {
-        try {
-            nextVenue = await findGoogleNearbyVenue(geolocation);
-        } catch (error) {
-            console.warn('Google Places lookup failed:', error.message);
-        }
-    }
-
-    if (!nextVenue && geolocation?.lat && geolocation?.lon) {
-        const rounded = `${Number(geolocation.lat).toFixed(4)},${Number(geolocation.lon).toFixed(4)}`;
-        const fallbackKey = stableHash(rounded).slice(0, 12);
-        nextVenue = {
-            placeProviderId: null,
-            name: `Approx. Venue ${Number(geolocation.lat).toFixed(3)}, ${Number(geolocation.lon).toFixed(3)}`,
-            address: rounded,
-            city: null,
-            latitude: Number(geolocation.lat),
-            longitude: Number(geolocation.lon),
-            fallbackKey
-        };
-    }
-
-    if (!nextVenue) {
-        return null;
-    }
-
-    const existing = data.venues.find((venue) => (
-        nextVenue.placeProviderId
-            ? venue.placeProviderId === nextVenue.placeProviderId
-            : venue.fallbackKey === nextVenue.fallbackKey
-    ));
-
-    if (existing) {
-        existing.name = nextVenue.name;
-        existing.address = nextVenue.address;
-        existing.city = nextVenue.city;
-        existing.latitude = nextVenue.latitude;
-        existing.longitude = nextVenue.longitude;
-        existing.placeProvider = existing.placeProvider || nextVenue.placeProvider || null;
-        existing.lastSeenAt = new Date().toISOString();
-        return existing;
-    }
-
-    const venue = {
-        id: crypto.randomUUID(),
-        placeProviderId: nextVenue.placeProviderId,
-        placeProvider: nextVenue.placeProvider || null,
-        fallbackKey: nextVenue.fallbackKey || null,
-        name: nextVenue.name,
-        address: nextVenue.address,
-        city: nextVenue.city,
-        latitude: nextVenue.latitude,
-        longitude: nextVenue.longitude,
-        createdAt: new Date().toISOString(),
-        lastSeenAt: new Date().toISOString()
-    };
-
-    data.venues.push(venue);
-    return venue;
-});
-
 const isSameCalendarMonth = (left, right) => {
     const leftDate = new Date(left);
     const rightDate = new Date(right);
@@ -2928,11 +2923,11 @@ const findContributorByInviteCode = (data, inviteCode) => {
 };
 
 const getContributorByInstall = (data, installId) => {
-    const install = data.anonymousInstalls.find((item) => item.installId === installId);
-    if (!install?.contributorId) {
+    const install = (data.production?.device_installs || []).find((item) => item.install_id === installId);
+    if (!install?.contributor_id) {
         return null;
     }
-    return data.contributors.find((item) => item.id === install.contributorId) || null;
+    return data.contributors.find((item) => item.id === install.contributor_id) || null;
 };
 
 const getContributorMonthRewardTotal = (data, contributorId, referenceDate = new Date().toISOString()) => data.rewardLedger
@@ -3541,7 +3536,7 @@ const runEvidencePipeline = async ({
         ? bufferToDataUrl(extractedFrames[0].buffer, extractedFrames[0].mimeType)
         : null;
 
-    const audioAsset = await saveAsset({
+    const audioAsset = await saveProductionAsset({
         buffer: audioBuffer,
         fileName: `${reference}.wav`,
         mimeType: 'audio/wav',
@@ -3549,7 +3544,7 @@ const runEvidencePipeline = async ({
         metadata: { submissionId },
     });
 
-    const frameAssets = await Promise.all(extractedFrames.map((frame) => saveAsset({
+    const frameAssets = await Promise.all(extractedFrames.map((frame) => saveProductionAsset({
         buffer: frame.buffer,
         fileName: `${reference}-peak-${frame.rank}.jpg`,
         mimeType: frame.mimeType,
@@ -3667,6 +3662,10 @@ const runEvidencePipeline = async ({
         }).catch(() => buildFallbackVisualAnalysis({ peakWindows, sourceAnalysis, frames: extractedFrames }))
         : buildFallbackVisualAnalysis({ peakWindows, sourceAnalysis, frames: extractedFrames });
 
+    const signageOcr = config.groq_key
+        ? await generateSignageOcrAssessment({ frames: extractedFrames }).catch(() => buildFallbackSignageOcr())
+        : buildFallbackSignageOcr();
+
     return {
         song,
         audioBuffer,
@@ -3679,9 +3678,63 @@ const runEvidencePipeline = async ({
         peakWindows,
         forensicSummary,
         visualAnalysis,
+        signageOcr,
         bestSongIdentityRecord,
         songIdentityAttempts,
     };
+};
+
+// ─── MusicBrainz ISRC lookup ───
+// Free, no API key, no account. Called after ACRCloud identifies a song title +
+// artist to resolve an ISRC and MusicBrainz recording ID. Respects the MB rate
+// limit via a 1-second gap (handled by callers). Returns null on any error so
+// the pipeline degrades gracefully to "ISRC unresolved".
+const lookupMusicBrainzIsrc = async (title, artist) => {
+    if (!title || title === 'Unknown Track' || !artist || artist === 'Unknown Artist') {
+        return null;
+    }
+    // MB rate limit: 1 req/sec. We do two steps:
+    // 1. Search for recording MBIDs by title+artist (search API doesn't return ISRCs)
+    // 2. Direct-lookup each candidate MBID with inc=isrcs until one has ISRCs
+    try {
+        const params = new URLSearchParams({
+            query: `recording:"${title}" AND artist:"${artist}"`,
+            fmt: 'json',
+            limit: '25',
+        });
+        const searchRes = await fetch(`https://musicbrainz.org/ws/2/recording/?${params}`, {
+            headers: { 'User-Agent': 'SnitchPlatform/1.0 (maadhav1208@gmail.com)' },
+            signal: AbortSignal.timeout(8000),
+        });
+        if (!searchRes.ok) return null;
+        const searchData = await searchRes.json();
+        const candidates = (searchData.recordings || []).map((r) => ({ id: r.id, score: r.score || 0 }));
+        if (!candidates.length) return null;
+
+        for (const candidate of candidates) {
+            await new Promise((resolve) => setTimeout(resolve, 1100)); // MB rate limit
+            const detailRes = await fetch(
+                `https://musicbrainz.org/ws/2/recording/${candidate.id}?inc=isrcs&fmt=json`,
+                {
+                    headers: { 'User-Agent': 'SnitchPlatform/1.0 (maadhav1208@gmail.com)' },
+                    signal: AbortSignal.timeout(8000),
+                },
+            );
+            if (!detailRes.ok) continue;
+            const detail = await detailRes.json();
+            if (Array.isArray(detail.isrcs) && detail.isrcs.length) {
+                return {
+                    mbid: candidate.id,
+                    isrc: detail.isrcs[0],
+                    allIsrcs: detail.isrcs,
+                    mbScore: candidate.score,
+                };
+            }
+        }
+        return null;
+    } catch (_err) {
+        return null;
+    }
 };
 
 // ─── Phase 1: Quick ID (runs at submit, light) ───
@@ -3747,6 +3800,28 @@ const quickIdentifySubmission = async (submissionId) => {
             : { ok: false, error: 'ACRCloud not configured' };
         const song = songResult.ok ? songResult.data : null;
 
+        // ISRC resolution: prefer ACRCloud's own external_ids (free, instant), fall
+        // back to MusicBrainz if not present. Both are pipeline-owned per D3.
+        let isrcResult = null;
+        if (song) {
+            const acrIsrc = song.external_ids?.isrc || null;
+            if (acrIsrc) {
+                isrcResult = { isrc: acrIsrc, mbid: null, source: 'acrcloud' };
+            } else {
+                const mb = await lookupMusicBrainzIsrc(song.title, song.artist);
+                if (mb) isrcResult = { isrc: mb.isrc, mbid: mb.mbid, source: 'musicbrainz' };
+            }
+        }
+        const matchedTrackResolution = isrcResult
+            ? makeResolution({
+                owner: RESOLUTION_OWNER.PIPELINE,
+                status: RESOLUTION_STATUS.RESOLVED,
+                reason: `isrc_resolved_via_${isrcResult.source}`,
+                value: isrcResult.mbid || isrcResult.isrc,
+                resolvedAt: new Date().toISOString(),
+            })
+            : defaultMatchedTrackResolution();
+
         await mutatePlatformData((draft) => {
             const reportCreatedAt = new Date().toISOString();
             const reportRow = prodInsertReport(draft, {
@@ -3758,6 +3833,10 @@ const quickIdentifySubmission = async (submissionId) => {
                 artist: song?.artist || 'Unknown Artist',
                 label: song?.label || 'Unknown Label',
                 rights_org: song?.rights_org || null,
+                isrc: isrcResult?.isrc || null,
+                musicbrainz_id: isrcResult?.mbid || null,
+                matched_track_id: isrcResult?.mbid || null,
+                matched_track_resolution: matchedTrackResolution,
                 created_at: reportCreatedAt,
                 updated_at: reportCreatedAt,
             });
@@ -3797,11 +3876,33 @@ const quickIdentifySubmission = async (submissionId) => {
     }
 };
 
+// AUTO_ADVANCED closes the capture→enrichment loop: when on (default), every
+// finalized capture flows finalize → Phase 1 → Phase 2 automatically. Turn it
+// off (AUTO_ADVANCED=false) to make Phase 2 manual-only — each auto-run fires a
+// paid Demucs/Groq pass, so it's a per-capture cost knob, not free.
+const AUTO_ADVANCED = String(process.env.AUTO_ADVANCED ?? 'true').toLowerCase() !== 'false';
+
 const queueQuickIdentify = (submissionId) => {
     setTimeout(() => {
-        quickIdentifySubmission(submissionId).catch((error) => {
-            console.error('Queued quick-ID failed:', error);
-        });
+        quickIdentifySubmission(submissionId)
+            .then(async () => {
+                // Chain Phase 2 only after quick-ID has fully resolved — its
+                // `finally` has already released the shared processingSubmissions
+                // guard, so runAdvancedProcessing's re-entrancy check passes
+                // cleanly. Flow on only from a clean quick-ID result; a 'failed'
+                // (e.g. hash mismatch) must not be re-run. Minimal durability: a
+                // server restart between Phase 1 and this drops the in-flight
+                // chain — recover via POST /api/admin/v2/process-advanced/batch.
+                if (!AUTO_ADVANCED) return;
+                const data = await readPlatformData();
+                const sub = prodFindSubmission(data, submissionId);
+                if (sub && (sub.status === 'identified' || sub.status === 'needs_advanced')) {
+                    queueAdvancedProcessing(submissionId);
+                }
+            })
+            .catch((error) => {
+                console.error('Queued quick-ID failed:', error);
+            });
     }, 0);
 };
 
@@ -3907,7 +4008,37 @@ const runAdvancedProcessing = async (submissionId) => {
             peakWindows,
             forensicSummary,
             visualAnalysis,
+            signageOcr,
         } = pipeline;
+
+        // Recommend-only venue corroboration (ported from the legacy case
+        // pipeline). Re-fetches the same nearby-venues list the picker uses —
+        // not just the snitcher's single selection — so an adjacent venue that
+        // the picker under-surfaced is still scored against Wi-Fi/visual/BSSID
+        // signals. Never overwrites venue_id/place_provider_id below; best
+        // effort only, so a lookup failure must not fail the whole pipeline.
+        let venueResolutionReview = null;
+        try {
+            const corroborationPoint = submission.geolocation_start || submission.geolocation_end;
+            const availableProviders = getAvailableVenueProviders();
+            if (corroborationPoint?.lat != null && corroborationPoint?.lng != null && availableProviders.length) {
+                const provider = availableProviders[0];
+                const ll = `${corroborationPoint.lat},${corroborationPoint.lng}`;
+                const hacc = submission.geolocation_start_raw?.accuracy ?? submission.geolocation_end_raw?.accuracy ?? null;
+                const nearbyCandidates = provider === PROVIDER_KEYS.googleMaps
+                    ? await findGoogleNearbyVenues({ ll, hacc })
+                    : await findFoursquareNearbyVenues({ ll, hacc });
+                venueResolutionReview = buildVenueResolutionReviewV2({
+                    submission,
+                    venue: venue ? { ...venue, location: prodVenueRow?.location || null } : null,
+                    nearbyCandidates,
+                    visualSignageText: signageOcr?.detectedSignageText || '',
+                    fingerprintRegistry: data.venueFingerprints || [],
+                });
+            }
+        } catch (corroborationError) {
+            console.warn('Venue resolution review skipped:', corroborationError.message);
+        }
 
         // Build applicationAssessment with reduced context — no merchant/case/contributor
         // (those are Slice 3). buildApplicationAssessmentContext handles null gracefully
@@ -3926,6 +4057,8 @@ const runAdvancedProcessing = async (submissionId) => {
                 geolocationStart: submission.geolocation_start,
                 geolocationEnd: submission.geolocation_end,
                 selectedVenue: submission.selected_venue_context,
+                gpsTrack: submission.gps_track || null,
+                gpsTrackAnalysis: submission.gps_track_analysis || null,
             },
             venue,
             merchant: null,
@@ -3972,6 +4105,50 @@ const runAdvancedProcessing = async (submissionId) => {
             };
         }
 
+        // AI review brief — runs over the structured signals just assembled
+        // (no raw media). It explains and flags coherence/conflicts for the
+        // human analyst; it never decides. unresolvedFields mirrors the
+        // contract's D3 ownership so the brief surfaces the right human actions.
+        const unresolvedFields = [
+            { field: 'matched_track_id', owner: 'pipeline' },
+            ...(prodVenueRow ? [] : [{ field: 'venue_id', owner: 'pipeline' }]),
+            { field: 'rights_owner_org_id', owner: 'analyst' },
+            { field: 'merchant_master_id', owner: 'analyst' },
+        ];
+        const aiReviewBrief = config.groq_key
+            ? await generateAiReviewBrief({
+                context: buildReviewBriefContext({
+                    song,
+                    declared: submission.capture_context?.declared,
+                    sourceAnalysis,
+                    visualAnalysis,
+                    signageOcr,
+                    venueResolutionReview,
+                    reconciliation,
+                    selectedVenue: submission.selected_venue_context,
+                    unresolvedFields,
+                }),
+            }).catch((error) => {
+                console.error('AI review brief failed:', error);
+                return buildFallbackReviewBrief();
+            })
+            : buildFallbackReviewBrief();
+
+        // ISRC resolution for Phase 2 — same logic as Phase 1 but we may now have a
+        // stronger song candidate from Demucs-separated audio. If Phase 1 already
+        // resolved the ISRC it will be on the existing report; we only re-lookup if
+        // the song identity changed (different title/artist from the heavier pass).
+        let p2IsrcResult = null;
+        if (song) {
+            const acrIsrc = song.external_ids?.isrc || null;
+            if (acrIsrc) {
+                p2IsrcResult = { isrc: acrIsrc, mbid: null, source: 'acrcloud' };
+            } else {
+                const mb = await lookupMusicBrainzIsrc(song.title, song.artist);
+                if (mb) p2IsrcResult = { isrc: mb.isrc, mbid: mb.mbid, source: 'musicbrainz' };
+            }
+        }
+
         await mutatePlatformData((draft) => {
             const reportCreatedAt = new Date().toISOString();
             // Enrich the Phase 1 quick-ID report in place; insert only if none
@@ -3979,6 +4156,11 @@ const runAdvancedProcessing = async (submissionId) => {
             const existingReport = (prodFindSubmission(draft, submissionId)?.report_ids || [])
                 .map((rid) => draft.production?.reports?.find((r) => r.id === rid))
                 .find(Boolean) || null;
+
+            // Use ISRC from Phase 2 if found, fall back to what Phase 1 stored.
+            const resolvedIsrc = p2IsrcResult?.isrc || existingReport?.isrc || null;
+            const resolvedMbid = p2IsrcResult?.mbid || existingReport?.musicbrainz_id || null;
+            const resolvedIsrcSource = p2IsrcResult ? `isrc_resolved_via_${p2IsrcResult.source}` : (existingReport?.isrc ? 'isrc_from_phase1' : null);
 
             // Song: prefer the heavy multi-pass result; otherwise keep whatever
             // Phase 1's quick pass already found on the report.
@@ -3988,11 +4170,51 @@ const runAdvancedProcessing = async (submissionId) => {
                 artist: song.artist || 'Unknown Artist',
                 label: song.label || 'Unknown Label',
                 rights_org: song.rights_org || null,
+                isrc: resolvedIsrc,
+                upc: song.external_ids?.upc || existingReport?.upc || null,
+                musicbrainz_id: resolvedMbid,
+                matched_track_id: resolvedMbid || null,
             } : (existingReport && existingReport.title !== 'Unknown Track' ? {} : {
                 matched_track_confidence: 0,
                 title: 'Unknown Track',
                 artist: 'Unknown Artist',
                 label: 'Unknown Label',
+            });
+
+            // CRM evidence contract (see reportContract.js). D3 ownership:
+            // venue_id is pipeline-owned; matched_track_id is resolved if ISRC
+            // lookup succeeded (MusicBrainz / ACRCloud); rights_owner + merchant
+            // remain analyst-owned for the pilot.
+            const venueResolution = prodVenueRow
+                ? makeResolution({
+                    owner: RESOLUTION_OWNER.PIPELINE,
+                    status: RESOLUTION_STATUS.RESOLVED,
+                    reason: 'selected_venue_matched_registry',
+                    value: prodVenueRow.id,
+                    resolvedAt: new Date().toISOString(),
+                })
+                : makeResolution({
+                    owner: RESOLUTION_OWNER.PIPELINE,
+                    status: RESOLUTION_STATUS.UNRESOLVED,
+                    reason: 'no_registry_match_for_selected_venue',
+                });
+            const matchedTrackResolution = resolvedIsrc
+                ? makeResolution({
+                    owner: RESOLUTION_OWNER.PIPELINE,
+                    status: RESOLUTION_STATUS.RESOLVED,
+                    reason: resolvedIsrcSource,
+                    value: resolvedMbid || resolvedIsrc,
+                    resolvedAt: new Date().toISOString(),
+                })
+                : defaultMatchedTrackResolution();
+            const rightsOwnerResolution = defaultRightsOwnerResolution();
+            const merchantResolution = defaultMerchantResolution();
+            const crmReadiness = buildCrmReadiness({
+                submissionId,
+                matchedTrackResolution,
+                venueResolution,
+                rightsOwnerResolution,
+                merchantResolution,
             });
 
             const fullFields = {
@@ -4001,11 +4223,29 @@ const runAdvancedProcessing = async (submissionId) => {
                 processing_stage: 'full',
                 forensic_summary: forensicSummary,
                 source_analysis: sourceAnalysis,
-                visual_analysis: { ...visualAnalysis, peakWindows },
+                visual_analysis: { ...visualAnalysis, peakWindows, signageOcr },
                 application_assessment: finalApplicationAssessment,
+                // Deprecated: kept for legacy readers. license_verdict is the
+                // honest contract field — never "infringement", only assessed/
+                // not_assessed/unknown with a reason.
                 license_assessment: { status: 'unknown', source: 'pending' },
+                license_verdict: { status: 'not_assessed', reason: 'license_registry_not_connected' },
                 space_class: reconciliation.spaceClass,
                 context_reconciliation: reconciliation,
+                venue_resolution_review: venueResolutionReview,
+                matched_track_resolution: matchedTrackResolution,
+                venue_resolution: venueResolution,
+                rights_owner_resolution: rightsOwnerResolution,
+                merchant_resolution: merchantResolution,
+                case_grouping_key: submissionId,
+                crm_readiness: crmReadiness,
+                ai_review_brief: aiReviewBrief,
+                // Persist the Demucs result + peak-frame asset ids onto the
+                // report (not just the job log) so the CRM can resolve stems and
+                // frames to /media URLs. audioDeconstruction.stems carries the
+                // {stem, assetId} linkage built in buildAudioDeconstructionRecord.
+                audio_deconstruction: audioDeconstruction,
+                frame_asset_ids: frameAssets.map((a) => a.productionId),
                 ...songFields,
             };
 
@@ -4034,14 +4274,14 @@ const runAdvancedProcessing = async (submissionId) => {
 
             prodUpdateSubmissionFields(draft, submissionId, {
                 status: 'ready',
-                derived_audio_asset_id: audioAsset.id,
+                derived_audio_asset_id: audioAsset.productionId,
                 report_ids: [reportRow.id],
             });
 
             if (jobId) {
                 prodUpdateProcessingJob(draft, jobId, {
                     report_id: reportRow.id,
-                    output_asset_ids: [audioAsset.id, ...frameAssets.map((a) => a.id)],
+                    output_asset_ids: [audioAsset.productionId, ...frameAssets.map((a) => a.productionId)],
                     response_payload: {
                         song_identified: Boolean(song),
                         song_title: song?.title || null,
@@ -5036,6 +5276,138 @@ async function generateApplicationAssessment({ context, frames = [] }) {
     return sanitizeApplicationAssessment(parseModelJson(text), context, 'application-v1');
 }
 
+// AI review brief — a coherence-and-summary assistant for the human analyst.
+// It runs over the STRUCTURED signals only (no raw media), and its job is to
+// explain and flag, never to decide. See the assist/adjudicate boundary:
+// it must not recommend a disposition, fill an unresolved field, call anything
+// infringement, or treat the snitcher's declaration as fact. Its output is a
+// clearly machine-generated artifact that mirrors the contract's discipline —
+// every statement cites the signals it rests on.
+const buildReviewBriefPrompt = (context) => `
+You are a review-support assistant for a music-rights analyst. A human makes every decision. Your only job is to help them read the evidence faster.
+
+You are given STRUCTURED signals from a single capture (no raw media). Reason ONLY about how these signals relate to one another.
+
+Hard rules:
+- "declared_context" is the reporter's CLAIM. Test it against the evidence; never treat it as a confirmed fact.
+- Do NOT recommend a disposition, verdict, or action, and do NOT decide whether this is a public performance.
+- Never write "infringement" or assert any licensing outcome.
+- Do NOT invent or fill any value listed in "unresolved_fields". Name unknowns as unknown.
+- Cite the signal key(s) in each note (e.g. "source_analysis", "signage_ocr").
+- Keep every note to one short sentence.
+- If "venue_discrepancy" is present, you MUST include a conflict naming BOTH venues explicitly — the one the reporter selected (userSelectedVenue) and the one the identity signals point to (systemRecommendedVenue) — and reflect this disagreement in "one_line". Cite "venue_resolution".
+
+Signals:
+${JSON.stringify(context, null, 2)}
+
+Return ONLY this JSON object. Every value is a string or an array of strings — no nested objects, no booleans:
+{
+  "one_line": "one plain status sentence, no verdict",
+  "agreements": ["note where two or more signals corroborate, citing their keys"],
+  "conflicts": ["note where signals disagree, citing their keys"],
+  "unresolved": ["field name from unresolved_fields"],
+  "cited_signals": ["signal key"]
+}
+
+Example of a valid response:
+{
+  "one_line": "Song identified, but venue and ownership are unconfirmed.",
+  "agreements": ["source_analysis and visual_playback both indicate small-speaker playback"],
+  "conflicts": ["declared_context says cafe but visual_playback looks like a private home"],
+  "unresolved": ["matched_track_id", "rights_owner_org_id", "merchant_master_id"],
+  "cited_signals": ["source_analysis", "visual_playback", "declared_context"]
+}
+`.trim();
+
+// Assemble the structured, media-free context the brief reasons over. Keys are
+// stable and human-meaningful so the model's citations are auditable.
+// recommendedDisposition is deliberately EXCLUDED so the brief can't echo a
+// disposition back as if it were its own.
+const buildReviewBriefContext = ({
+    song, declared, sourceAnalysis, visualAnalysis, signageOcr,
+    venueResolutionReview, reconciliation, selectedVenue, unresolvedFields,
+}) => ({
+    declared_context: declared || null,
+    song_match: song ? {
+        title: song.title || null,
+        artist: song.artist || null,
+        label: song.label || null,
+        confidence: Number(song.matchScore ?? 0),
+    } : null,
+    source_analysis: sourceAnalysis ? {
+        sourceClass: sourceAnalysis.sourceClass,
+        operationalLabel: sourceAnalysis.operationalLabel,
+        supportsVenuePlayback: sourceAnalysis.supportsVenuePlayback,
+        confidence: sourceAnalysis.confidence,
+    } : null,
+    visual_playback: visualAnalysis ? {
+        playbackContext: visualAnalysis.playbackContext,
+        confidence: visualAnalysis.confidence,
+        visibleEquipment: visualAnalysis.visibleEquipment || [],
+    } : null,
+    signage_ocr: signageOcr ? { detectedSignageText: signageOcr.detectedSignageText || '' } : null,
+    venue_resolution: venueResolutionReview ? {
+        recommendation: venueResolutionReview.recommendation,
+        agreement: venueResolutionReview.agreement,
+        signalsAvailable: venueResolutionReview.signalsAvailable,
+    } : null,
+    // The actual venue delta — both names + reason — so the model can name the
+    // disagreement instead of only seeing the abstract "disagrees_with_user".
+    // Null unless the engine flagged a selected-vs-identified discrepancy.
+    venue_discrepancy: venueResolutionReview?.discrepancy?.flagged ? {
+        userSelectedVenue: venueResolutionReview.discrepancy.userSelectedVenue
+            || venueResolutionReview.userSelectedVenue || null,
+        systemRecommendedVenue: venueResolutionReview.discrepancy.systemRecommendedVenue
+            || venueResolutionReview.systemRecommendedVenue || null,
+        severity: venueResolutionReview.discrepancy.severity || null,
+        note: venueResolutionReview.discrepancy.note || null,
+    } : null,
+    declared_venue: selectedVenue?.name || null,
+    context_reconciliation: reconciliation ? {
+        spaceClass: reconciliation.spaceClass,
+        agreement: reconciliation.agreement,
+        mismatchFlags: reconciliation.mismatchFlags || [],
+    } : null,
+    unresolved_fields: unresolvedFields || [],
+});
+
+const sanitizeReviewBrief = (parsed) => {
+    if (!parsed || typeof parsed !== 'object') {
+        return buildFallbackReviewBrief();
+    }
+    const strList = (value, max) => (Array.isArray(value)
+        ? value.map((entry) => String(entry).trim().slice(0, 300)).filter(Boolean).slice(0, max)
+        : []);
+    return {
+        one_line: String(parsed.one_line || '').slice(0, 400),
+        agreements: strList(parsed.agreements, 8),
+        conflicts: strList(parsed.conflicts, 8),
+        unresolved: strList(parsed.unresolved, 12),
+        cited_signals: strList(parsed.cited_signals, 12),
+        // Fixed, non-model fields keep the artifact honest about what it is.
+        caveat: 'machine-generated assistance; not a disposition',
+        model: GROQ_MODEL,
+        modelVersion: 'review-brief-v1',
+    };
+};
+
+const buildFallbackReviewBrief = () => ({
+    one_line: 'AI review brief unavailable — review the structured signals directly.',
+    agreements: [],
+    conflicts: [],
+    unresolved: [],
+    cited_signals: [],
+    caveat: 'machine-generated assistance; not a disposition',
+    model: GROQ_MODEL,
+    modelVersion: 'review-brief-v1-fallback',
+});
+
+async function generateAiReviewBrief({ context }) {
+    const parts = [{ text: buildReviewBriefPrompt(context) }];
+    const text = await generateAIText({ parts, label: 'AI review brief', jsonMode: true });
+    return sanitizeReviewBrief(parseModelJson(text));
+}
+
 const toIdentifierList = (value) => (Array.isArray(value) ? value : [value])
     .map((entry) => String(entry || '').trim())
     .filter(Boolean);
@@ -5948,25 +6320,23 @@ const getImportedCaseVisualSignageText = (caseData) => cleanString(
 // a usable SSID cue.
 const isUsableWifiCue = (text) => Boolean(text) && !/^connected context|^not connected|context captured/i.test(text);
 
-// Review-only venue resolver. POLICY: never rewrite the snitcher's selected
-// venue. It scores every nearby candidate against all available identity signals
-// (Wi-Fi SSID, visual signage) and reports what the system *thinks* vs. what the
-// user *chose*, plus a discrepancy flag for fraud review when they disagree. A
-// human confirms; nothing is auto-corrected.
-const buildVenueResolutionReview = (caseData, fingerprintRegistry = []) => {
-    const attribution = caseData?.venueAttribution || null;
-    const status = String(attribution?.status || '').toLowerCase();
-    const selectedName = attribution?.targetVenue || caseData?.location?.name || '';
-    const rawCandidates = attribution?.nearbyVenueCandidates
-        || caseData?.locationDelta?.nearbyVenueCandidates
-        || [];
-
-    const wifiText = getImportedCaseWifiSummary(caseData);
-    const usableWifi = isUsableWifiCue(wifiText) ? wifiText : '';
-    const wifiBssid = caseData?.radioContext?.wifi?.bssid || null;
-    const visualText = getImportedCaseVisualSignageText(caseData);
-    const caseId = caseData?.id || caseData?.reference || null;
-
+// Shared scoring core behind the "venue resolution review" feature. Scores
+// every nearby candidate against all available identity signals (Wi-Fi SSID,
+// visual signage, BSSID hardware fingerprint) and reports what the system
+// *thinks* vs. what the user *chose*, plus a discrepancy flag for review when
+// they disagree. Used by both the legacy prototype-case import path
+// (buildVenueResolutionReview) and the live v2 pipeline
+// (buildVenueResolutionReviewV2) so the logic only exists once.
+const scoreVenueResolutionCandidates = ({
+    selectedName,
+    rawCandidates = [],
+    usableWifi = '',
+    wifiBssid = null,
+    visualText = '',
+    fingerprintRegistry = [],
+    caseId = null,
+    installId = null,
+}) => {
     // Candidate universe = nearby candidates plus the selected venue itself.
     const byName = new Map();
     for (const cand of rawCandidates) {
@@ -5985,7 +6355,7 @@ const buildVenueResolutionReview = (caseData, fingerprintRegistry = []) => {
             ? scoreBssidVenueMatch(fingerprintRegistry, wifiBssid, {
                 placeProviderId: cand?.placeProviderId,
                 name: cand.name,
-            }, { excludeCaseId: caseId })
+            }, { excludeCaseId: caseId, excludeInstallId: installId })
             : { score: 0, corroboratingCount: 0, matchedVenue: null };
         const distanceMeters = Number.isFinite(cand?.distanceMeters) ? Number(cand.distanceMeters) : null;
         const signals = [];
@@ -5994,6 +6364,7 @@ const buildVenueResolutionReview = (caseData, fingerprintRegistry = []) => {
         if (bssid.score > 0) signals.push({ signal: 'wifi_bssid', score: bssid.score, corroboratingCases: bssid.corroboratingCount });
         return {
             name: cand.name,
+            placeProviderId: cand?.placeProviderId || null,
             isUserSelected: cand.name === selectedName,
             distanceMeters,
             support: Number((wifi.score + visual.score + bssid.score).toFixed(2)),
@@ -6055,14 +6426,44 @@ const buildVenueResolutionReview = (caseData, fingerprintRegistry = []) => {
         ? Number(Math.max(0.3, Math.min(0.95, 0.3 + lead.support * 0.18 + (lead.signalCount - 1) * 0.12)).toFixed(2))
         : 0;
 
+    return { candidates, recommendation, systemRecommendedVenue, agreement, confidence, discrepancy };
+};
+
+// Review-only venue resolver for imported prototype cases. POLICY: never
+// rewrite the snitcher's selected venue; recommend only. See
+// scoreVenueResolutionCandidates for the shared scoring logic.
+const buildVenueResolutionReview = (caseData, fingerprintRegistry = []) => {
+    const attribution = caseData?.venueAttribution || null;
+    const status = String(attribution?.status || '').toLowerCase();
+    const selectedName = attribution?.targetVenue || caseData?.location?.name || '';
+    const rawCandidates = attribution?.nearbyVenueCandidates
+        || caseData?.locationDelta?.nearbyVenueCandidates
+        || [];
+
+    const wifiText = getImportedCaseWifiSummary(caseData);
+    const usableWifi = isUsableWifiCue(wifiText) ? wifiText : '';
+    const wifiBssid = caseData?.radioContext?.wifi?.bssid || null;
+    const visualText = getImportedCaseVisualSignageText(caseData);
+    const caseId = caseData?.id || caseData?.reference || null;
+
+    const scored = scoreVenueResolutionCandidates({
+        selectedName,
+        rawCandidates,
+        usableWifi,
+        wifiBssid,
+        visualText,
+        fingerprintRegistry,
+        caseId,
+    });
+
     return {
         evaluatedAt: new Date().toISOString(),
         policy: 'recommend_only_never_autocorrect',
         userSelectedVenue: selectedName || null,
-        systemRecommendedVenue,
-        recommendation,
-        agreement,
-        confidence,
+        systemRecommendedVenue: scored.systemRecommendedVenue,
+        recommendation: scored.recommendation,
+        agreement: scored.agreement,
+        confidence: scored.confidence,
         gpsVerdict: status || null,
         signalsAvailable: {
             wifiSsid: usableWifi || null,
@@ -6075,8 +6476,138 @@ const buildVenueResolutionReview = (caseData, fingerprintRegistry = []) => {
             'AI visual narrative is excluded as circular (it echoes the claimed venue name); independent signage OCR is not yet captured.',
             'BSSID corroboration requires at least one independent prior trusted case; a first-seen access point contributes no fingerprint signal until the registry is built.',
         ],
-        candidates,
-        discrepancy,
+        candidates: scored.candidates,
+        discrepancy: scored.discrepancy,
+    };
+};
+
+// Live v2 equivalent of buildVenueResolutionReview: instead of reading a
+// pre-computed nearbyVenueCandidates list off an imported case, it takes a
+// freshly fetched nearby-venues list (same provider call the picker uses) and
+// the submission's own GPS/radio evidence. Adds adjacent-venue-ambiguity
+// detection (is there another venue within the GPS accuracy envelope of the
+// selected one?) on top of the shared Wi-Fi/visual/BSSID scoring. POLICY:
+// recommend only — never writes back to submission.selected_venue_context or
+// report.venue_id/place_provider_id.
+const buildVenueResolutionReviewV2 = ({
+    submission,
+    venue,
+    nearbyCandidates = [],
+    visualSignageText = '',
+    fingerprintRegistry = [],
+}) => {
+    const selectedName = venue?.name || submission?.selected_venue_context?.name || '';
+    const selectedPlaceProviderId = venue?.placeProviderId
+        || submission?.selected_venue_context?.place_provider_id
+        || null;
+
+    // v2 geo points are stored as {lat, lng} (see geoPoint() at submission
+    // ingest), while toLatLonPoint/haversineDistanceMeters expect {lat, lon} —
+    // normalize here rather than touching the shared legacy helper.
+    const toCapturePoint = (point) => {
+        const lat = Number(point?.lat);
+        const lon = Number(point?.lng ?? point?.lon ?? point?.longitude);
+        return Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
+    };
+    const capturePoint = toCapturePoint(submission?.geolocation_start)
+        || toCapturePoint(submission?.geolocation_end);
+    const accuracyMeters = averageFiniteNumbers([
+        submission?.geolocation_start_raw?.accuracy,
+        submission?.geolocation_end_raw?.accuracy,
+    ]);
+    const accuracyEnvelopeMeters = Number.isFinite(accuracyMeters)
+        ? Math.max(25, Math.round(accuracyMeters * 1.25))
+        : null;
+
+    const rawCandidates = (nearbyCandidates || []).map((cand) => ({
+        name: cand.name,
+        placeProviderId: cand.place_provider_id || null,
+        distanceMeters: Number.isFinite(cand.distance) ? cand.distance : null,
+        isSelectedVenue: Boolean(selectedPlaceProviderId) && cand.place_provider_id === selectedPlaceProviderId,
+    }));
+    if (selectedName && !rawCandidates.some((c) => c.isSelectedVenue || c.name === selectedName)) {
+        rawCandidates.push({
+            name: selectedName,
+            placeProviderId: selectedPlaceProviderId,
+            distanceMeters: haversineDistanceMeters(capturePoint, toCapturePoint(venue?.location)),
+            isSelectedVenue: true,
+        });
+    }
+
+    const radioEntry = getLatestRadioEntry(submission?.radio_context, 'wifi');
+    const wifiText = radioEntry?.ssid || '';
+    const usableWifi = isUsableWifiCue(wifiText) ? wifiText : '';
+    const wifiBssid = radioEntry?.bssid || null;
+    const visualText = cleanString(visualSignageText || '');
+
+    const scored = scoreVenueResolutionCandidates({
+        selectedName,
+        rawCandidates,
+        usableWifi,
+        wifiBssid,
+        visualText,
+        fingerprintRegistry,
+        caseId: submission?.id || null,
+        installId: submission?.install_id || null,
+    });
+
+    const selectedCandidate = scored.candidates.find((c) => c.isUserSelected) || null;
+    const closestAlternateVenueCandidate = scored.candidates
+        .filter((c) => !c.isUserSelected && Number.isFinite(c.distanceMeters))
+        .sort((a, b) => a.distanceMeters - b.distanceMeters)[0] || null;
+    const closestAlternateDeltaMeters = closestAlternateVenueCandidate && Number.isFinite(selectedCandidate?.distanceMeters)
+        ? Math.abs(closestAlternateVenueCandidate.distanceMeters - selectedCandidate.distanceMeters)
+        : null;
+    // Ambiguous only when an alternate venue sits inside the same GPS accuracy
+    // envelope as the selected one — distinguishes a genuinely adjacent venue
+    // from "just another place somewhere in the search radius."
+    const adjacentVenueAmbiguity = Boolean(
+        closestAlternateVenueCandidate
+        && Number.isFinite(accuracyEnvelopeMeters)
+        && closestAlternateVenueCandidate.distanceMeters <= accuracyEnvelopeMeters,
+    );
+
+    return {
+        evaluatedAt: new Date().toISOString(),
+        policy: 'recommend_only_never_autocorrect',
+        userSelectedVenue: selectedName || null,
+        systemRecommendedVenue: scored.systemRecommendedVenue,
+        recommendation: scored.recommendation,
+        agreement: scored.agreement,
+        confidence: scored.confidence,
+        locationDelta: {
+            selectedVenueDistanceMeters: selectedCandidate?.distanceMeters ?? null,
+            accuracyMeters: Number.isFinite(accuracyMeters) ? Math.round(accuracyMeters) : null,
+            accuracyEnvelopeMeters,
+            closestAlternateVenueCandidate: closestAlternateVenueCandidate
+                ? {
+                    name: closestAlternateVenueCandidate.name,
+                    placeProviderId: closestAlternateVenueCandidate.placeProviderId,
+                    distanceMeters: closestAlternateVenueCandidate.distanceMeters,
+                }
+                : null,
+            closestAlternateDeltaMeters,
+            adjacentVenueAmbiguity,
+            gpsTrackSummary: submission?.gps_track_analysis ? {
+                pointCount: submission.gps_track_analysis.pointCount,
+                totalPathMeters: submission.gps_track_analysis.totalPathMeters,
+                isStationary: submission.gps_track_analysis.isStationary,
+                velocityCategory: submission.gps_track_analysis.velocityCategory,
+            } : null,
+        },
+        signalsAvailable: {
+            wifiSsid: usableWifi || null,
+            wifiBssid,
+            visualSignage: Boolean(visualText),
+            bssidFingerprint: Boolean(wifiBssid) && Array.isArray(fingerprintRegistry) && fingerprintRegistry.length > 0,
+        },
+        limitations: [
+            'Venue identity is scored from the connected Wi-Fi SSID, the BSSID hardware fingerprint history, and blind signage OCR.',
+            'AI visual narrative (playbackContext/venueIdentitySignals) is excluded as circular — it is told the claimed venue name. Signage OCR is a separate model call that never sees the claimed venue and only transcribes literal visible text.',
+            'BSSID corroboration requires at least two independently-verified prior cases linking that BSSID to the venue; an unverified or single-case link contributes no fingerprint signal.',
+        ],
+        nearbyVenueCandidates: scored.candidates,
+        discrepancy: scored.discrepancy,
     };
 };
 
@@ -6287,7 +6818,483 @@ const normalizeCanonicalCase = (caseRec, data, fingerprintRegistry) => {
     return view;
 };
 
+// Map a production report (+ its submission/venue/asset) into the CRM's Case
+// shape. Honesty rule (see ReportContract.md): never fabricate certainty.
+// Monetary fields are 0 (no model exists), trust gates reflect only what the
+// pipeline actually computes, aiExplanation is the disposition-free AI brief
+// one-liner (never a synthesized verdict), and unresolved FKs surface as
+// "pending analyst review" rather than invented ISRC/UPC/rights values.
+const PROD_STATUS_TO_STAGE = {
+    unreviewed: 'New',
+    reviewing: 'Under Review',
+    in_review: 'Under Review',
+    confirmed: 'Ready For Legal',
+    rejected: 'Closed',
+    closed: 'Closed',
+};
+
+// Reverse map for the disposition write-path. The CRM speaks CaseStage labels;
+// we persist the exact label on report.analyst_stage (lossless round-trip) AND
+// the coarse analyst_status (so the contract and other consumers stay coherent).
+const STAGE_TO_PROD_STATUS = {
+    'New': 'unreviewed',
+    'Under Review': 'reviewing',
+    'Agent Assignment': 'reviewing',
+    'Ready For Legal': 'confirmed',
+    'Recovery In Progress': 'confirmed',
+    'Closed': 'closed',
+};
+
+// The venue-selection delta is a deterministic, structured fact: when the
+// corroboration engine's identity signals point at a DIFFERENT venue than the
+// reporter selected, venue_resolution_review.discrepancy records both names +
+// the reason. Surface it from there — never depend on the LLM brief to have
+// mentioned it (it may not; see buildReviewBriefContext).
+const buildVenueDelta = (vrr) => {
+    const disc = vrr?.discrepancy || null;
+    const selected = disc?.userSelectedVenue || vrr?.userSelectedVenue || null;
+    const system = disc?.systemRecommendedVenue || vrr?.systemRecommendedVenue || null;
+    if (!disc?.flagged || !system || system === selected) return null;
+    return {
+        flagged: true,
+        userSelectedVenue: selected,
+        systemRecommendedVenue: system,
+        severity: disc.severity || null,
+        basis: vrr?.signalsAvailable?.visualSignage ? 'visual_signage' : 'location_signals',
+        note: disc.note || null,
+    };
+};
+
+// "AI summary filter": deterministically relay the venue delta into the brief so
+// it appears wherever the brief is shown — reflected in one_line (the prominent
+// surface) AND as a cited conflict AND as a structured venue_delta field. If the
+// LLM already named it, we still normalize a single canonical line.
+const injectVenueDeltaIntoBrief = (brief, venueDelta) => {
+    if (!venueDelta) return brief;
+    const base = brief || buildFallbackReviewBrief();
+    const deltaLine = `Reporter selected ${venueDelta.userSelectedVenue || 'a venue'}, but identity signals point to ${venueDelta.systemRecommendedVenue} (venue_resolution${venueDelta.basis === 'visual_signage' ? ', signage_ocr' : ''}).`;
+    const priorConflicts = (Array.isArray(base.conflicts) ? base.conflicts : [])
+        .filter((c) => !/identity signals point to|selected .* but/i.test(String(c)));
+    const disputePrefix = `Venue disputed — ${venueDelta.userSelectedVenue} selected vs ${venueDelta.systemRecommendedVenue} identified. `;
+    const priorOneLine = String(base.one_line || '');
+    return {
+        ...base,
+        one_line: priorOneLine.startsWith('Venue disputed') ? priorOneLine : `${disputePrefix}${priorOneLine}`.trim(),
+        conflicts: [deltaLine, ...priorConflicts],
+        cited_signals: Array.from(new Set([...(base.cited_signals || []), 'venue_resolution'])),
+        venue_delta: venueDelta,
+    };
+};
+
+const joinWithAnd = (items) => (items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')}${items.length > 2 ? ',' : ''} and ${items[items.length - 1]}`);
+
+// Deterministic, templated narrative — every line reads a real structured
+// field, never an LLM call. A templated sentence is auditable and can't drift
+// from the underlying facts the way asking a model to "narrate the case"
+// could. Order matches the fixed story: integrity -> song -> source -> visual
+// -> venue -> reviewable -> export.
+const buildCaseNarrative = ({ submission, report, venueDelta, venueAttrStatus }) => {
+    const lines = [];
+
+    const integrityOk = Boolean(submission?.media_sha256) && submission?.signature_status === 'signed_and_verified';
+    lines.push(integrityOk
+        ? { id: 'integrity', tone: 'green', label: 'Trusted', text: 'This capture passed integrity checks.' }
+        : { id: 'integrity', tone: 'red', label: 'Integrity gap', text: 'This capture has unresolved integrity gaps.' });
+
+    const songIdentified = Boolean(report.title) && report.title !== 'Unknown Track';
+    lines.push(songIdentified
+        ? { id: 'song', tone: 'green', label: 'Identified', text: 'The song was identified.' }
+        : { id: 'song', tone: 'red', label: 'Not identified', text: 'The song could not be identified.' });
+
+    // Groq vision layer — NOT source_analysis (that's a deterministic audio
+    // classifier; calling it "AI" would overclaim the same way the old
+    // fabricated scores did).
+    const playback = report.visual_analysis?.playbackContext;
+    lines.push(
+        playback === 'likely_installed_pa'
+            ? { id: 'source', tone: 'green', label: 'PA likely', text: 'Advanced AI found signs of venue PA playback.' }
+            : playback === 'likely_personal_device'
+                ? { id: 'source', tone: 'amber', label: 'Personal device', text: 'Advanced AI found signs of personal-device playback.' }
+                : playback
+                    ? { id: 'source', tone: 'amber', label: 'Unclear', text: 'Advanced AI could not confirm venue playback.' }
+                    : { id: 'source', tone: 'grey', label: 'Not run yet', text: 'Advanced playback analysis has not run yet.' }
+    );
+
+    // Visual line depends on AGREEMENT, not just presence — the same signage
+    // signal that disputes the venue (below) must not also be reported as
+    // "supporting" it. Mirrors what the venue line already concluded.
+    const hasSignage = Boolean(report.visual_analysis?.signageOcr?.detectedSignageText);
+    lines.push(
+        !hasSignage
+            ? { id: 'visual', tone: 'grey', label: 'No signage', text: 'No visual corroboration is available.' }
+            : venueDelta?.flagged
+                ? { id: 'visual', tone: 'red', label: 'Contradicts venue', text: 'Visual evidence points to a different venue than reported.' }
+                : { id: 'visual', tone: 'green', label: 'Supports venue', text: 'Visual evidence supports the reported place.' }
+    );
+
+    // Network line ALWAYS renders, including the null case — "nullable is
+    // allowed, silent null is not" (ReportContract.md). Most captures so far
+    // have null wifiSsid/wifiBssid (Expo Go gates collection); say so plainly
+    // rather than omitting the line when there's nothing to report.
+    const vrrSignals = report.venue_resolution_review?.signalsAvailable || null;
+    const selectedSignals = (report.venue_resolution_review?.nearbyVenueCandidates || [])
+        .find((c) => c.isUserSelected)?.signals || [];
+    const wifiContributed = selectedSignals.some((s) => s.signal === 'wifi_ssid' || s.signal === 'wifi_bssid');
+    const wifiCaptured = Boolean(vrrSignals?.wifiSsid || vrrSignals?.wifiBssid);
+    lines.push(
+        wifiContributed
+            ? { id: 'network', tone: 'green', label: 'Corroborates', text: 'Network signal (Wi-Fi) corroborates the venue.' }
+            : wifiCaptured
+                ? { id: 'network', tone: 'grey', label: 'No match', text: 'Network signal was captured but did not corroborate the venue.' }
+                : { id: 'network', tone: 'grey', label: 'Not captured', text: 'No network signal was available for this capture.' }
+    );
+
+    const adjacentAmbiguity = Boolean(report.venue_resolution_review?.locationDelta?.adjacentVenueAmbiguity);
+    const venueSupported = Boolean(venueAttrStatus) && venueAttrStatus.includes('supported');
+    lines.push(
+        venueDelta?.flagged
+            ? { id: 'venue', tone: 'red', label: 'Disputed', text: `The declared venue is disputed — signals point to ${venueDelta.systemRecommendedVenue} instead.` }
+            : venueSupported && adjacentAmbiguity
+                ? { id: 'venue', tone: 'amber', label: 'Ambiguous', text: 'The declared venue is supported, but there is nearby-venue ambiguity.' }
+                : venueSupported
+                    ? { id: 'venue', tone: 'green', label: 'Supported', text: 'The declared venue is supported.' }
+                    : { id: 'venue', tone: 'amber', label: 'Unresolved', text: 'Venue identity is unresolved.' }
+    );
+
+    lines.push(report.crm_readiness?.is_case_ready
+        ? { id: 'reviewable', tone: 'green', label: 'Reviewable', text: 'The case is reviewable.' }
+        : { id: 'reviewable', tone: 'red', label: 'Blocked', text: 'The case is not yet reviewable.' });
+
+    // Export gate: analyst-owned gaps + license ONLY — deliberately excludes
+    // matched_track_id (pipeline-owned per D3, not an analyst export blocker).
+    const gateLabels = { resolve_rights_owner: 'ownership', resolve_merchant: 'merchant' };
+    const blockers = (report.crm_readiness?.analyst_required_actions || [])
+        .map((action) => gateLabels[action]).filter(Boolean);
+    if (report.license_verdict?.status !== 'assessed') blockers.push('license');
+    lines.push(blockers.length
+        ? { id: 'export', tone: 'amber', label: 'Not ready', text: `It is not export-ready because ${joinWithAnd(blockers)} checks are unresolved.`, blockers }
+        : { id: 'export', tone: 'green', label: 'Ready', text: 'It is export-ready.', blockers: [] });
+
+    return lines;
+};
+
+const buildProductionAuthorityCase = (req, data, report) => {
+    const prod = data.production || {};
+    const submission = (prod.submissions || []).find((s) => s.id === report.submission_id) || null;
+    const venue = report.venue_id ? (prod.venues || []).find((v) => v.id === report.venue_id) || null : null;
+    const rawAsset = submission?.raw_video_asset_id
+        ? (prod.assets || []).find((a) => a.id === submission.raw_video_asset_id) || null
+        : null;
+    // Relative /media URL — resolves same-origin in the CRM and through the tunnel.
+    const videoUrl = rawAsset?.object_key ? `/media/${rawAsset.object_key}` : '';
+
+    // Resolve any production asset id to its /media URL + metadata.
+    const assetById = new Map((prod.assets || []).map((a) => [a.id, a]));
+    const mediaUrlFor = (assetId) => {
+        const a = assetId ? assetById.get(assetId) : null;
+        return a?.object_key ? `/media/${a.object_key}` : '';
+    };
+
+    // ── Demucs: stem assets → CRM artifacts (resolve ids to playable URLs) ──
+    // Persisted on the report as audio_deconstruction.stems [{stem, assetId}].
+    const deconstruction = report.audio_deconstruction || null;
+    const stemArtifacts = (deconstruction?.stems || [])
+        .map((s) => {
+            const a = assetById.get(s.assetId);
+            if (!a?.object_key) return null;
+            return {
+                stem: s.stem,
+                assetId: s.assetId,
+                mimeType: a.mime_type || 'audio/wav',
+                sizeBytes: a.size_bytes ?? null,
+                url: `/media/${a.object_key}`,
+            };
+        })
+        .filter(Boolean);
+    // Expose the derived (full extracted) scene audio as a 'raw' lane so the CRM
+    // can draw real raw-vs-isolated waveforms, not a synthetic one.
+    const derivedAudioAsset = submission?.derived_audio_asset_id
+        ? assetById.get(submission.derived_audio_asset_id) || null
+        : null;
+    if (derivedAudioAsset?.object_key) {
+        stemArtifacts.unshift({
+            stem: 'raw',
+            assetId: derivedAudioAsset.id,
+            mimeType: derivedAudioAsset.mime_type || 'audio/wav',
+            sizeBytes: derivedAudioAsset.size_bytes ?? null,
+            url: `/media/${derivedAudioAsset.object_key}`,
+        });
+    }
+    const audioDeconstruction = deconstruction ? {
+        status: deconstruction.status || 'unknown',
+        provider: deconstruction.provider || 'demucs',
+        model: deconstruction.model || null,
+        device: deconstruction.device || null,
+        jobId: deconstruction.jobId || null,
+        preferredStem: deconstruction.preferredStem || null,
+        peakSelectionStem: deconstruction.peakSelectionStem || null,
+        fingerprintStem: deconstruction.fingerprintStem || null,
+        usedForPeakSelection: Boolean(deconstruction.usedForPeakSelection),
+        usedForFingerprinting: Boolean(deconstruction.usedForFingerprinting),
+        summary: deconstruction.summary || '',
+        error: deconstruction.error || null,
+        artifacts: stemArtifacts,
+    } : null;
+
+    // ── Peak video frames → venueImages (CRM visual-enrichment surface) ──
+    const frameUrls = (report.frame_asset_ids || []).map(mediaUrlFor).filter(Boolean);
+
+    // ── Venue corroboration → flat locationDelta + venueAttribution gate ──
+    const vrr = report.venue_resolution_review || null;
+    const ld = vrr?.locationDelta || null;
+    const selDist = ld?.selectedVenueDistanceMeters ?? null;
+    const envelope = ld?.accuracyEnvelopeMeters ?? null;
+    const withinEnvelope = (selDist != null && envelope != null) ? selDist <= envelope : null;
+    const locationDelta = ld ? {
+        selectedVenueDistanceStartMeters: selDist,
+        selectedVenueDistanceEndMeters: selDist,
+        accuracyStartMeters: ld.accuracyMeters ?? null,
+        accuracyEndMeters: ld.accuracyMeters ?? null,
+        accuracyEnvelopeMeters: envelope,
+        withinAccuracyEnvelope: withinEnvelope,
+        geoBucket: vrr?.recommendation || null,
+    } : null;
+    // Map the corroboration engine's recommendation to a status the CRM gate
+    // reads. confirms_selected backed by a visual/signage signal is an honest
+    // 'supported'; an alternate recommendation or discrepancy is 'adjacent
+    // mismatch'. Never invent agreement the engine didn't report.
+    const rec = String(vrr?.recommendation || '').toLowerCase();
+    const hasVisualSignage = Boolean(vrr?.signalsAvailable?.visualSignage);
+    const venueAttrStatus = !vrr ? null
+        : rec.includes('confirms') ? (hasVisualSignage ? 'supported_by_visual_signage' : 'plausible_supported')
+            : (rec.includes('alternate') || vrr?.discrepancy) ? 'adjacent_mismatch'
+                : rec.includes('insufficient') ? 'unresolved'
+                    : 'plausible';
+    // Attribution confidence. The engine's raw confidence is GPS-geometry only;
+    // when an independent visual/signage signal confirms the same venue, credit
+    // it with a simple complement-product combination (never a fabricated 100%).
+    // The GPS uncertainty stays visible via the deltas + adjacentCaptureRisk.
+    const vrrConfidence = Number(vrr?.confidence);
+    let attrConfidence = Number.isFinite(vrrConfidence) ? vrrConfidence : null;
+    if (hasVisualSignage && rec.includes('confirms')) {
+        const base = attrConfidence ?? 0.4;
+        attrConfidence = 1 - (1 - base) * 0.5; // signage corroboration lifts it
+    }
+    const vrrDisc = vrr?.discrepancy || null;
+    const vrrSelectedName = vrrDisc?.userSelectedVenue || vrr?.userSelectedVenue || submission?.selected_venue_context?.name || null;
+    const vrrSystemName = vrrDisc?.systemRecommendedVenue || vrr?.systemRecommendedVenue || null;
+    const venueAttribution = vrr ? {
+        status: venueAttrStatus,
+        // targetVenue = what the reporter selected; matchedVenue = what the
+        // system's identity signals point to. When they differ (discrepancy
+        // flagged) the venue gate renders the disagreement instead of a match.
+        targetVenue: vrrSelectedName,
+        actualSource: vrrSelectedName,
+        matchedVenue: vrrSystemName,
+        visualSource: hasVisualSignage
+            ? (report.visual_analysis?.signageOcr?.detectedSignageText || 'visual signage')
+            : null,
+        selectedVenueDistanceStartMeters: selDist,
+        selectedVenueDistanceEndMeters: selDist,
+        accuracyEnvelopeMeters: envelope,
+        withinAccuracyEnvelope: withinEnvelope,
+        score: attrConfidence != null ? Math.round(attrConfidence * 100) : null,
+        adjacentCaptureRisk: ld?.adjacentVenueAmbiguity
+            ? `adjacent venue ~${Math.round(ld?.closestAlternateDeltaMeters ?? 0)}m away`
+            : null,
+        // Prefer the discrepancy note (names both venues + the reason) when the
+        // reporter's selection is contradicted; else the engine's limitations.
+        note: (vrrDisc?.flagged && vrrDisc?.note)
+            ? vrrDisc.note
+            : (typeof vrr?.limitations === 'string' ? vrr.limitations : null),
+    } : null;
+
+    const declaredVenue = submission?.selected_venue_context || null;
+    const geo = submission?.geolocation_start || null;
+    const locationName = venue?.name
+        || declaredVenue?.name
+        || submission?.capture_context?.business_name
+        || 'Unverified location';
+
+    const songResolved = Boolean(report.title) && report.title !== 'Unknown Track';
+    const labelResolved = Boolean(report.label) && report.label !== 'Unknown Label';
+    const rightsResolved = report.rights_owner_resolution?.status === 'resolved';
+    const sigVerified = submission?.signature_status === 'signed_and_verified';
+    const trackHasGps = Number(submission?.gps_track_analysis?.pointCount || 0) >= 2;
+    // Compute the venue delta + AI-summary enrichment ONCE so every brief
+    // surface (aiExplanation, contract.ai_review_brief, analysis.ai_review_brief)
+    // tells the same story.
+    const venueDelta = buildVenueDelta(vrr);
+    const brief = injectVenueDeltaIntoBrief(report.ai_review_brief || null, venueDelta);
+    const narrative = buildCaseNarrative({ submission, report, venueDelta, venueAttrStatus });
+    // Persisted analyst stage round-trips losslessly; fall back to the coarse
+    // analyst_status mapping for reports never touched by a reviewer.
+    const stage = report.analyst_stage || PROD_STATUS_TO_STAGE[report.analyst_status || 'unreviewed'] || 'New';
+
+    const chainOfCustody = [];
+    if (submission) {
+        chainOfCustody.push({
+            timestamp: submission.created_at,
+            event: 'Capture finalized & signed',
+            actor: `Install ${String(submission.install_id || '').slice(0, 8)}`,
+            hash: submission.media_sha256 ? `sha256:${submission.media_sha256.slice(0, 12)}…` : '—',
+            deviceId: submission.install_id || '—',
+            status: submission.has_valid_signature ? 'Verified' : 'Failed',
+        });
+    }
+    chainOfCustody.push({
+        timestamp: report.created_at,
+        event: 'Phase 1 quick ID',
+        actor: 'ACRCloud',
+        hash: `match:${report.matched_track_confidence ?? 0}`,
+        deviceId: 'pipeline',
+        status: songResolved ? 'Verified' : 'Pending',
+    });
+    if (report.processing_stage === 'full') {
+        chainOfCustody.push({
+            timestamp: report.updated_at,
+            event: 'Phase 2 analysis',
+            actor: 'pipeline',
+            hash: '—',
+            deviceId: 'pipeline',
+            status: 'Verified',
+        });
+    }
+
+    return {
+        id: report.id, // production report id — round-trips to the write path
+        isNew: stage === 'New',
+        timestamp: report.created_at,
+        location: {
+            name: locationName,
+            lat: Number(venue?.location?.lat ?? geo?.lat ?? 0),
+            lng: Number(venue?.location?.lng ?? geo?.lng ?? 0),
+            city: venue?.city || '',
+            address: venue?.address || declaredVenue?.address || '',
+            phone: '',
+            email: '',
+        },
+        pastOffences: 0,  // no corroboration/history model yet (single_report)
+        expectedFine: 0,  // no monetary model — not assessed
+        musicLabel: labelResolved ? report.label : '',
+        videoProofUrl: videoUrl,
+        aiExplanation: brief?.one_line || '', // disposition-free by construction
+        trustGates: {
+            mediaHashKey: Boolean(submission?.media_sha256),
+            payloadSignature: sigVerified,
+            clockSkewDetection: false,          // not computed in the pipeline
+            geofencingContinuity: trackHasGps,  // real: continuous GPS track captured
+            deviceTrustBand: false,             // device_trust_band is 'unscored' by design
+            gpsTrackSigned: Boolean(submission?.gps_track_signed),      // GPS track hash was in the signed payload and verified at finalize
+            venueCommitted: Boolean(submission?.venue_committed),      // venue was locked pre-capture and verified at finalize
+        },
+        songAssessment: {
+            title: report.title || 'Unknown Track',
+            artists: songResolved && report.artist !== 'Unknown Artist' ? [report.artist] : [],
+            labelOwner: labelResolved ? report.label : '',
+            isrc: report.isrc || '',
+            upc: report.upc || '',
+            rightsAssociation: rightsResolved ? (report.rights_org || 'Resolved') : 'Pending analyst review',
+        },
+        absoluteProof: {
+            smallVideoUrl: videoUrl,
+            venueImages: frameUrls,
+            obstructionFlags: (report.visual_analysis?.obstructionFlags || []).join(', '),
+            performanceContext: report.application_assessment?.locationContext || report.space_class || '',
+        },
+        // Phase 2 stem separation + venue corroboration, mapped into the flat
+        // Case fields the detailed-evidence component reads (audioDeconstruction,
+        // locationDelta, venueAttribution). Null until advanced processing ran.
+        audioDeconstruction,
+        locationDelta,
+        venueAttribution,
+        evidenceVaults: [{
+            id: 'VAULT-1',
+            name: 'Capture evidence',
+            timestamp: report.created_at,
+            videoUrl,
+            images: [],
+            notes: submission?.capture_context?.note || '',
+        }],
+        chainOfCustody,
+        stage,
+        qualityScore: 0,      // no quality model — not scored
+        recoverableValue: 0,  // no monetary model — not assessed
+        auditTrail: [
+            {
+                id: `AUD-${String(report.id).slice(0, 8)}`,
+                timestamp: report.created_at,
+                action: 'Case created from capture',
+                actor: 'System',
+                newStage: 'New',
+            },
+            ...(report.analyst_audit || []).map((entry) => ({
+                id: entry.id,
+                timestamp: entry.timestamp,
+                action: entry.action,
+                actor: entry.actor,
+                previousStage: entry.previousStage,
+                newStage: entry.newStage,
+                details: entry.details || undefined,
+            })),
+        ],
+        comments: [],
+        // New contract surface — additive, consumed by the CRM UI in pass 2.
+        contract: {
+            processing_stage: report.processing_stage,
+            space_class: report.space_class,
+            license_verdict: report.license_verdict || null,
+            crm_readiness: report.crm_readiness || null,
+            ai_review_brief: brief,
+            venue_delta: venueDelta,
+            narrative,
+            resolutions: {
+                matched_track: report.matched_track_resolution || null,
+                venue: report.venue_resolution || null,
+                rights_owner: report.rights_owner_resolution || null,
+                merchant: report.merchant_resolution || null,
+            },
+        },
+        // Full Phase 2 analysis passthrough — every AI/forensic output the
+        // pipeline produces, raw and unflattened. The flattened summaries above
+        // (aiExplanation, absoluteProof.obstructionFlags/performanceContext) are
+        // kept for back-compat; this block is the complete source so the CRM can
+        // surface and arrange any of it. Null until Phase 2 (processing_stage
+        // 'full') has run. signageOcr + peakWindows are nested in visual_analysis.
+        analysis: {
+            processing_stage: report.processing_stage,
+            forensic_summary: report.forensic_summary || null,
+            source_analysis: report.source_analysis || null,
+            visual_analysis: report.visual_analysis || null,
+            application_assessment: report.application_assessment || null,
+            venue_resolution_review: report.venue_resolution_review || null,
+            context_reconciliation: report.context_reconciliation || null,
+            ai_review_brief: brief,
+            venue_delta: venueDelta,
+            license_verdict: report.license_verdict || null,
+            space_class: report.space_class || null,
+            audio_deconstruction: report.audio_deconstruction || null,
+            // Radio evidence as captured. On the current iOS build wifi.ssid /
+            // bssid / networks are null (Expo Go can't scan) — surfaced honestly
+            // so the CRM can show "captured; SSID/BSSID pending native build"
+            // rather than implying corroboration that isn't there.
+            radio_context: submission?.radio_context || null,
+        },
+    };
+};
+
+const buildProductionAuthorityCases = (req, data) => (data.production?.reports || [])
+    .map((report) => buildProductionAuthorityCase(req, data, report))
+    .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+
 const buildAuthorityPrototypeCases = (req, data) => {
+    // Production-first: the v2 capture pipeline writes to data.production.*.
+    // Serve those as the CRM's cases (mapped to the Case shape) whenever any
+    // exist. The legacy paths below remain only for pre-migration fixtures.
+    if (Array.isArray(data.production?.reports) && data.production.reports.length) {
+        return buildProductionAuthorityCases(req, data);
+    }
+
     // Canonical path (preferred): serve from the new cases + evidenceSubmissions
     // collections once they are populated.
     if (Array.isArray(data.cases) && data.cases.length) {
@@ -6562,12 +7569,30 @@ const buildDashboardPayload = (data, reports, portalUser) => {
 
 const getImportPayload = (req) => req.file?.buffer || req.body.csv || '';
 
-const getMobileUserInstalls = (data, mobileUserId) => data.anonymousInstalls.filter((install) => install.mobileUserId === mobileUserId);
+const getMobileUserInstalls = (data, mobileUserId) => (data.production?.device_installs || []).filter((install) => install.mobile_user_id === mobileUserId);
 
-const getMobileUserSubmissions = (data, mobileUserId) => {
-    const installIds = new Set(getMobileUserInstalls(data, mobileUserId).map((install) => install.installId));
-    return data.submissions.filter((submission) => installIds.has(submission.installId));
-};
+// Submissions live in two stores depending on which capture pipeline wrote
+// them: legacy /api/mobile/capture/submissions writes camelCase rows into
+// data.submissions; the v2 pipeline (/api/mobile/v2/capture/submissions)
+// writes snake_case rows into data.production.submissions. Every user-facing
+// read (list, trust, rewards) needs both, or v2 captures are invisible.
+const getMobileUserSubmissions = (data, mobileUserId) => (
+    (data.production?.submissions || []).filter((submission) => submission.mobile_user_id === mobileUserId)
+);
+
+// Production submission rows are snake_case and store derived fields
+// (matched song, source analysis, analyst status) on a linked report row
+// rather than on the submission itself. Legacy rows are camelCase and carry
+// all of that inline. This distinguishes them without mutating either.
+const isProductionSubmission = (submission) => Object.prototype.hasOwnProperty.call(submission, 'mobile_user_id');
+
+const getSubmissionCreatedAt = (submission) => submission.createdAt || submission.created_at;
+
+const findProductionReportForSubmission = (data, submission) => (
+    (submission.report_ids || [])
+        .map((reportId) => data.production?.reports?.find((report) => report.id === reportId))
+        .find(Boolean) || null
+);
 
 const getMobileSubmissionRewardTotals = (data, submissionId) => ({
     held: data.rewardLedger
@@ -6595,7 +7620,7 @@ const getMobileSubmissionRewardState = (data, submission) => {
     return submission.rewardState || 'pending';
 };
 
-const buildMobileSubmissionSummary = (data, submission) => {
+const buildLegacyMobileSubmissionSummary = (data, submission) => {
     const rewardTotals = getMobileSubmissionRewardTotals(data, submission.id);
     const sourceAnalysis = submission.sourceAnalysis || null;
     const radioEvidence = submission.radioEvidence || null;
@@ -6643,6 +7668,69 @@ const buildMobileSubmissionSummary = (data, submission) => {
         rejection_reason: submission.processingError || null,
     };
 };
+
+// Mirrors buildLegacyMobileSubmissionSummary's output shape so the frontend
+// (which only knows the response JSON, not which pipeline wrote it) renders
+// v2/production submissions identically to legacy ones. Derived analysis
+// fields (matched song, source class, analyst status) live on the linked
+// report row, not the submission row -- see productionSchema.js.
+const buildProductionSubmissionSummary = (data, submission) => {
+    const rewardTotals = getMobileSubmissionRewardTotals(data, submission.id);
+    const report = findProductionReportForSubmission(data, submission);
+    const sourceAnalysis = report?.source_analysis || null;
+    const radioEvidence = submission.radio_context || null;
+    const wifiEvidence = getLatestRadioEntry(radioEvidence, 'wifi');
+    const bluetoothEvidence = getLatestRadioEntry(radioEvidence, 'bluetooth');
+    const venueContext = submission.selected_venue_context || null;
+    const recognized = Boolean(report?.title && report.title !== 'Unknown Track');
+    return {
+        submission_id: submission.id,
+        reference_id: submission.reference,
+        status: submission.status,
+        created_at: submission.created_at,
+        duration_seconds: Number(submission.duration_seconds || 0),
+        file_size: Number(submission.file_size || 0),
+        media_hash: submission.media_sha256 || null,
+        start_lat: submission.geolocation_start?.lat ?? null,
+        start_lng: submission.geolocation_start?.lng ?? null,
+        start_accuracy: submission.geolocation_start_raw?.accuracy ?? null,
+        end_lat: submission.geolocation_end?.lat ?? null,
+        end_lng: submission.geolocation_end?.lng ?? null,
+        end_accuracy: submission.geolocation_end_raw?.accuracy ?? null,
+        device_model: submission.device_model || null,
+        app_version: submission.app_version || null,
+        business_name: submission.capture_context?.business_name || null,
+        gstin: submission.capture_context?.gstin || null,
+        note: submission.capture_context?.note || null,
+        selected_venue_name: venueContext?.name || null,
+        selected_venue_address: venueContext?.address || null,
+        selected_venue_place_provider_id: venueContext?.place_provider_id || null,
+        selected_venue_provider: venueContext?.place_provider || null,
+        matched_venue: venueContext?.name || null,
+        matched_song: recognized ? formatMatchedSong({ title: report.title, artist: report.artist }) : null,
+        analyst_result: report && report.analyst_status !== 'unreviewed' ? report.analyst_status : null,
+        source_classifier_mode: submission.capture_context?.source_classifier_mode || null,
+        source_model_version: sourceAnalysis?.modelVersion || null,
+        source_class: sourceAnalysis?.sourceClass || null,
+        source_confidence: sourceAnalysis?.confidence ?? null,
+        source_score: sourceAnalysis?.score ?? null,
+        source_summary: sourceAnalysis?.explanation?.[0] || null,
+        radio_evidence: radioEvidence,
+        wifi_status: wifiEvidence?.status || null,
+        wifi_summary: summarizeRadioEntry(wifiEvidence),
+        bluetooth_status: bluetoothEvidence?.status || null,
+        bluetooth_summary: summarizeRadioEntry(bluetoothEvidence),
+        reward_state: getMobileSubmissionRewardState(data, submission),
+        reward_amount: rewardTotals.paid || rewardTotals.held || 0,
+        rejection_reason: null,
+    };
+};
+
+const buildMobileSubmissionSummary = (data, submission) => (
+    isProductionSubmission(submission)
+        ? buildProductionSubmissionSummary(data, submission)
+        : buildLegacyMobileSubmissionSummary(data, submission)
+);
 
 const buildMobileTrustPayload = (data, mobileUser) => {
     const submissions = getMobileUserSubmissions(data, mobileUser.id);
@@ -6763,7 +7851,7 @@ app.get('/api/user/profile', requireMobileAuth, async (req, res) => {
     res.json({
         ...toMobileUserPublic(req.mobileUser),
         install_count: installs.length,
-        install_ids: installs.map((install) => install.installId),
+        install_ids: installs.map((install) => install.install_id),
         submission_count: trust.submission_count,
         confirmed_count: trust.confirmed_count,
     });
@@ -6795,7 +7883,7 @@ app.get('/api/user/submissions', requireMobileAuth, async (req, res) => {
 
     res.json(
         submissions
-            .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+            .sort((a, b) => new Date(getSubmissionCreatedAt(b)).getTime() - new Date(getSubmissionCreatedAt(a)).getTime())
             .map((submission) => buildMobileSubmissionSummary(data, submission))
     );
 });
@@ -6810,44 +7898,34 @@ app.post('/api/mobile/capture/install', requireMobileAuth, async (req, res) => {
     const nextDeviceKeyId = crypto.randomUUID();
 
     const install = await mutatePlatformData((data) => {
-        const existing = data.anonymousInstalls.find((item) => item.mobileUserId === req.mobileUser.id && item.deviceModel === device_model) || null;
-        if (existing) {
-            existing.osVersion = os_version || existing.osVersion || null;
-            existing.appVersion = app_version || existing.appVersion || null;
-            existing.lastSeenAt = now;
-            existing.publicKey = public_key || existing.publicKey || null;
-            existing.deviceKeyId = existing.deviceKeyId || nextDeviceKeyId;
-            existing.mobileUserId = req.mobileUser.id;
-            existing.captureMode = existing.captureMode || 'mobile_pilot';
-            return existing;
-        }
+        // Single source of truth is production.device_installs. Preserve the
+        // "one install per (user, device model)" semantics by reusing an
+        // existing row's install_id; otherwise mint a fresh one.
+        const prod = data.production || {};
+        const existing = (prod.device_installs || []).find(
+            (item) => item.mobile_user_id === req.mobileUser.id && item.device_model === (device_model || null),
+        ) || null;
+        const installId = existing?.install_id || crypto.randomUUID();
 
-        const nextInstall = {
-            installId: crypto.randomUUID(),
-            publicKey: public_key || null,
-            deviceProfileHash: stableHash({ device_model, os_version, app_version }),
-            userAgentHash: stableHash(req.headers['user-agent'] || ''),
-            ipHash: hashIp(req.ip),
-            firstSeenAt: now,
-            lastSeenAt: now,
-            submissionCount: 0,
-            abuseScore: 0,
-            appVersion: app_version || 'unknown',
-            deviceTraits: { device_model, os_version, app_version },
-            contributorId: null,
-            mobileUserId: req.mobileUser.id,
-            deviceModel: device_model || null,
-            osVersion: os_version || null,
-            deviceKeyId: nextDeviceKeyId,
-            captureMode: 'mobile_pilot',
-        };
-        data.anonymousInstalls.push(nextInstall);
-        return nextInstall;
+        return prodUpsertDeviceInstall(data, {
+            install_id: installId,
+            mobile_user_id: req.mobileUser.id,
+            public_key: public_key || null,
+            device_key_id: existing?.device_key_id || nextDeviceKeyId,
+            device_profile_hash: stableHash({ device_model, os_version, app_version }),
+            user_agent_hash: stableHash(req.headers['user-agent'] || ''),
+            ip_hash: hashIp(req.ip),
+            device_traits: { device_model, os_version, app_version },
+            device_model: device_model || null,
+            os_version: os_version || null,
+            app_version: app_version || 'unknown',
+            capture_mode: 'mobile_pilot',
+        });
     });
 
     res.json({
-        install_id: install.installId,
-        device_key_id: install.deviceKeyId,
+        install_id: install.install_id,
+        device_key_id: install.device_key_id,
         registered_at: now,
     });
 });
@@ -6858,38 +7936,29 @@ app.post('/api/mobile/capture/session', requireMobileAuth, async (req, res) => {
     const location_lat = pickFirstDefined(payload.location_lat, payload.locationLat);
     const location_lng = pickFirstDefined(payload.location_lng, payload.locationLng);
     const data = await readPlatformData();
-    const install = data.anonymousInstalls.find((item) => item.installId === install_id && item.mobileUserId === req.mobileUser.id);
-    if (!install) {
+    const install = prodFindDeviceInstall(data, install_id);
+    if (!install || install.mobile_user_id !== req.mobileUser.id) {
         return res.status(404).json({ error: 'Install not found' });
     }
 
     const now = new Date();
-    const session = await mutatePlatformData((draft) => {
-        const nextSession = {
-            id: crypto.randomUUID(),
-            installId: install_id,
-            mobileUserId: req.mobileUser.id,
-            sessionNonce: crypto.randomBytes(12).toString('hex'),
-            issuedServerTime: now.toISOString(),
-            startServerTime: null,
-            endServerTime: null,
-            measuredStartOffsetMs: null,
-            measuredEndOffsetMs: null,
-            geolocationStart: location_lat != null && location_lng != null
-                ? { lat: Number(location_lat), lon: Number(location_lng), capturedAt: now.toISOString() }
-                : null,
-            geolocationEnd: null,
-            status: 'session_created',
-            createdAt: now.toISOString(),
-        };
-        draft.captureSessions.push(nextSession);
-        return nextSession;
-    });
+    const geoStart = location_lat != null && location_lng != null
+        ? { lat: Number(location_lat), lng: Number(location_lng), capturedAt: now.toISOString() }
+        : null;
+    const session = await mutatePlatformData((draft) => prodUpsertCaptureSession(draft, {
+        id: crypto.randomUUID(),
+        install_id,
+        mobile_user_id: req.mobileUser.id,
+        session_nonce: crypto.randomBytes(12).toString('hex'),
+        issued_server_time: now.toISOString(),
+        geolocation_start: geoStart,
+        status: 'session_created',
+    }));
 
     res.json({
         session_id: session.id,
-        session_nonce: session.sessionNonce,
-        server_time: session.issuedServerTime,
+        session_nonce: session.session_nonce,
+        server_time: session.issued_server_time,
         expires_at: new Date(now.getTime() + 10 * 60 * 1000).toISOString(),
     });
 });
@@ -6897,13 +7966,13 @@ app.post('/api/mobile/capture/session', requireMobileAuth, async (req, res) => {
 app.post('/api/mobile/capture/session/:id/start', requireMobileAuth, async (req, res) => {
     const sessionId = req.params.id;
     const result = await mutatePlatformData((data) => {
-        const session = data.captureSessions.find((item) => item.id === sessionId && item.mobileUserId === req.mobileUser.id);
-        if (!session) {
+        const session = prodFindCaptureSession(data, sessionId);
+        if (!session || session.mobile_user_id !== req.mobileUser.id) {
             throw new Error('Session not found');
         }
 
         session.status = 'recording_started';
-        session.startServerTime = new Date().toISOString();
+        session.start_server_time = new Date().toISOString();
         return session;
     }).catch((error) => ({ error }));
 
@@ -6913,317 +7982,6 @@ app.post('/api/mobile/capture/session/:id/start', requireMobileAuth, async (req,
 
     res.json({ status: 'recording', session_id: sessionId });
 });
-
-app.post('/api/mobile/capture/submissions', requireMobileAuth, async (req, res) => {
-    const body = req.body || {};
-    const payload = {
-        session_id: pickFirstDefined(body.session_id, body.sessionId),
-        install_id: pickFirstDefined(body.install_id, body.installId),
-        device_key_id: pickFirstDefined(body.device_key_id, body.deviceKeyId),
-        local_start_time: pickFirstDefined(body.local_start_time, body.localStartTime),
-        local_end_time: pickFirstDefined(body.local_end_time, body.localEndTime),
-        server_offset_start_ms: pickFirstDefined(body.server_offset_start_ms, body.serverOffsetStartMs),
-        server_offset_end_ms: pickFirstDefined(body.server_offset_end_ms, body.serverOffsetEndMs),
-        start_lat: pickFirstDefined(body.start_lat, body.startLat),
-        start_lng: pickFirstDefined(body.start_lng, body.startLng),
-        start_accuracy: pickFirstDefined(body.start_accuracy, body.startAccuracy),
-        end_lat: pickFirstDefined(body.end_lat, body.endLat),
-        end_lng: pickFirstDefined(body.end_lng, body.endLng),
-        end_accuracy: pickFirstDefined(body.end_accuracy, body.endAccuracy),
-        media_hash: pickFirstDefined(body.media_hash, body.mediaHash),
-        file_size: pickFirstDefined(body.file_size, body.fileSize),
-        mime_type: pickFirstDefined(body.mime_type, body.mimeType),
-        file_name: pickFirstDefined(body.file_name, body.fileName),
-        app_version: pickFirstDefined(body.app_version, body.appVersion),
-        os_version: pickFirstDefined(body.os_version, body.osVersion),
-        device_model: pickFirstDefined(body.device_model, body.deviceModel),
-        note: body.note,
-        business_name: pickFirstDefined(body.business_name, body.businessName),
-        gstin: body.gstin,
-        duration_seconds: pickFirstDefined(body.duration_seconds, body.durationSeconds),
-        selected_venue_name: pickFirstDefined(body.selected_venue_name, body.selectedVenueName),
-        selected_venue_address: pickFirstDefined(body.selected_venue_address, body.selectedVenueAddress),
-        selected_venue_place_provider_id: pickFirstDefined(body.selected_venue_place_provider_id, body.selectedVenuePlaceProviderId),
-        selected_venue_provider: pickFirstDefined(body.selected_venue_provider, body.selectedVenueProvider),
-        selected_venue_city: pickFirstDefined(body.selected_venue_city, body.selectedVenueCity),
-        selected_venue_latitude: pickFirstDefined(body.selected_venue_latitude, body.selectedVenueLatitude),
-        selected_venue_longitude: pickFirstDefined(body.selected_venue_longitude, body.selectedVenueLongitude),
-        radio_evidence: pickFirstDefined(body.radio_evidence, body.radioEvidence),
-        audio_level_envelope: pickFirstDefined(body.audio_level_envelope, body.audioLevelEnvelope),
-        source_classifier_mode: pickFirstDefined(body.source_classifier_mode, body.sourceClassifierMode),
-    };
-    const createdAt = new Date().toISOString();
-    const data = await readPlatformData();
-    const session = data.captureSessions.find((item) => item.id === payload.session_id && item.mobileUserId === req.mobileUser.id);
-    const install = data.anonymousInstalls.find((item) => item.installId === payload.install_id && item.mobileUserId === req.mobileUser.id);
-
-    if (!session || !install) {
-        return res.status(404).json({ error: 'Submission context is invalid' });
-    }
-
-    const submission = await mutatePlatformData((draft) => {
-        const selectedVenue = payload.selected_venue_name ? {
-            placeProviderId: payload.selected_venue_place_provider_id || null,
-            provider: normalizeVenueProvider(payload.selected_venue_provider) || null,
-            name: payload.selected_venue_name,
-            address: payload.selected_venue_address || '',
-            city: payload.selected_venue_city || null,
-            latitude: payload.selected_venue_latitude != null ? Number(payload.selected_venue_latitude) : null,
-            longitude: payload.selected_venue_longitude != null ? Number(payload.selected_venue_longitude) : null
-        } : null;
-
-        const nextSubmission = {
-            id: crypto.randomUUID(),
-            reference: createReference('SC'),
-            captureSessionId: payload.session_id,
-            installId: payload.install_id,
-            mobileUserId: req.mobileUser.id,
-            rawVideoAssetId: null,
-            derivedAudioAssetId: null,
-            audioDeconstruction: null,
-            mediaSha256: payload.media_hash || null,
-            durationSeconds: Number(payload.duration_seconds || 0),
-            geolocationStart: payload.start_lat != null && payload.start_lng != null
-                ? {
-                    lat: Number(payload.start_lat),
-                    lon: Number(payload.start_lng),
-                    accuracy: payload.start_accuracy != null ? Number(payload.start_accuracy) : null,
-                    capturedAt: payload.local_start_time || createdAt
-                }
-                : null,
-            geolocationEnd: payload.end_lat != null && payload.end_lng != null
-                ? {
-                    lat: Number(payload.end_lat),
-                    lon: Number(payload.end_lng),
-                    accuracy: payload.end_accuracy != null ? Number(payload.end_accuracy) : null,
-                    capturedAt: payload.local_end_time || createdAt
-                }
-                : null,
-            radioEvidence: normalizeRadioEvidence(payload.radio_evidence),
-            audioLevelEnvelope: Array.isArray(payload.audio_level_envelope)
-                ? payload.audio_level_envelope
-                    .filter((n) => typeof n === 'number' && Number.isFinite(n))
-                    .slice(0, 256)
-                : null,
-            consentVersion: 'snitchv1-mobile',
-            status: 'received',
-            uploadToken: crypto.randomBytes(16).toString('hex'),
-            mimeType: payload.mime_type || 'video/mp4',
-            fileName: payload.file_name || `${createReference('CAPTURE')}.mp4`,
-            fileSize: Number(payload.file_size || 0),
-            localStartTime: payload.local_start_time || null,
-            localEndTime: payload.local_end_time || null,
-            measuredStartOffsetMs: Number(payload.server_offset_start_ms || 0),
-            measuredEndOffsetMs: Number(payload.server_offset_end_ms || 0),
-            appVersion: payload.app_version || null,
-            deviceModel: payload.device_model || null,
-            osVersion: payload.os_version || null,
-            note: payload.note || null,
-            businessName: payload.business_name || null,
-            gstin: payload.gstin || null,
-            selectedVenue,
-            matchedVenue: selectedVenue?.name || payload.business_name || null,
-            sourceClassifierMode: normalizeSourceClassifierMode(payload.source_classifier_mode, DEFAULT_SOURCE_CLASSIFIER_MODE),
-            rewardState: 'pending',
-            rewardAmountInr: 0,
-            createdAt,
-            reportIds: [],
-            source: 'snitchv1_mobile_pilot',
-            hasValidSignature: false,
-        };
-        draft.submissions.push(nextSubmission);
-        install.submissionCount = Number(install.submissionCount || 0) + 1;
-        install.lastSeenAt = createdAt;
-        const mobileUser = draft.mobileUsers.find((item) => item.id === req.mobileUser.id);
-        if (mobileUser) {
-            mobileUser.submissionCount = Number(mobileUser.submissionCount || 0) + 1;
-            mobileUser.updatedAt = createdAt;
-        }
-        return nextSubmission;
-    });
-
-    res.json({
-        submission_id: submission.id,
-        reference_id: submission.reference,
-        status: submission.status,
-        created_at: submission.createdAt,
-    });
-});
-
-app.post('/api/mobile/capture/submissions/:id/upload', requireMobileAuth, upload.single('video'), async (req, res) => {
-    const submissionId = req.params.id;
-    if (!req.file) {
-        return res.status(400).json({ error: 'Video file is required' });
-    }
-    if (req.file.size > CAPTURE_POLICY.maxUploadBytes) {
-        return res.status(400).json({ error: `Video exceeds ${CAPTURE_POLICY.maxUploadBytes} byte upload limit` });
-    }
-
-    const existingData = await readPlatformData();
-    const existingSubmission = existingData.submissions.find((item) => item.id === submissionId && item.mobileUserId === req.mobileUser.id);
-    if (!existingSubmission) {
-        return res.status(404).json({ error: 'Submission not found' });
-    }
-
-    if (existingSubmission.rawVideoAssetId) {
-        const existingAsset = await ensureAssetRecord({
-            assetId: existingSubmission.rawVideoAssetId,
-            kind: 'raw-video',
-            fileName: existingSubmission.fileName,
-            mimeType: existingSubmission.uploadedMimeType || existingSubmission.mimeType,
-            metadata: { submissionId },
-        });
-        if (existingAsset) {
-            return res.json({
-                status: 'uploaded',
-                submission_id: submissionId,
-                asset_id: existingAsset.id,
-                asset_url: buildAssetUrl(req, existingAsset),
-                already_uploaded: true,
-            });
-        }
-    }
-
-    const acceptedMimeType = resolveAcceptedCaptureMimeType({
-        requestedMimeType: req.file.mimetype,
-        fallbackMimeType: existingSubmission.mimeType,
-        fileName: req.file.originalname || existingSubmission.fileName,
-    });
-    if (!acceptedMimeType) {
-        return res.status(400).json({ error: `Unsupported video type: ${req.file.mimetype}` });
-    }
-
-    const asset = await saveAsset({
-        buffer: req.file.buffer,
-        fileName: req.file.originalname || existingSubmission.fileName || `${existingSubmission.reference}.mp4`,
-        mimeType: acceptedMimeType,
-        kind: 'raw-video',
-        metadata: { submissionId, source: 'snitchv1_mobile_pilot' },
-    });
-
-    const result = await mutatePlatformData((data) => {
-        const submission = data.submissions.find((item) => item.id === submissionId && item.mobileUserId === req.mobileUser.id);
-        if (!submission) {
-            throw new Error('Submission not found');
-        }
-        submission.rawVideoAssetId = asset.id;
-        submission.uploadedMimeType = acceptedMimeType;
-        submission.fileName = req.file.originalname || submission.fileName;
-        submission.fileSize = req.file.size;
-        submission.status = 'uploaded';
-        submission.updatedAt = new Date().toISOString();
-        return submission;
-    }).catch((error) => ({ error }));
-
-    if (result.error) {
-        return res.status(404).json({ error: result.error.message });
-    }
-
-    res.json({
-        status: 'uploaded',
-        submission_id: submissionId,
-        asset_id: asset.id,
-        asset_url: buildAssetUrl(req, asset),
-        already_uploaded: false,
-    });
-});
-
-app.post('/api/mobile/capture/submissions/:id/finalize', requireMobileAuth, async (req, res) => {
-    const submissionId = req.params.id;
-    const media_hash = pickFirstDefined(req.body?.media_hash, req.body?.mediaHash);
-    const signature = req.body?.signature || null;
-    const signedPayload = pickFirstDefined(req.body?.signed_payload, req.body?.signedPayload) || null;
-
-    const result = await mutatePlatformData(async (data) => {
-        const submission = data.submissions.find((item) => item.id === submissionId && item.mobileUserId === req.mobileUser.id);
-        if (!submission) {
-            throw new Error('Submission not found');
-        }
-        if (!submission.rawVideoAssetId) {
-            throw new Error('Raw video must be uploaded before finalize');
-        }
-
-        // Verify device-key provenance when the client supplied a signature. A
-        // signature that is present but invalid is a hard rejection; absence
-        // degrades to an unsigned (untrusted) submission so the flow still works
-        // for installs that predate key enrollment.
-        let hasValidSignature = false;
-        // Only attempt verification when the client signed AND the device key is
-        // enrolled. An un-enrolled install (e.g. predates key enrollment) degrades
-        // to unsigned rather than failing — but once a key exists, a bad signature
-        // or nonce is a hard rejection.
-        if (signature && signedPayload) {
-            const install = data.anonymousInstalls.find((item) => item.installId === submission.installId && item.mobileUserId === req.mobileUser.id);
-            const session = data.captureSessions.find((item) => item.id === submission.captureSessionId && item.mobileUserId === req.mobileUser.id);
-
-            if (install?.publicKey) {
-                // Replay protection: the signed nonce must match the one the
-                // server issued for this capture session.
-                if (!session?.sessionNonce || signedPayload.sessionNonce !== session.sessionNonce) {
-                    throw new Error('Capture session nonce mismatch');
-                }
-                // Bind the signature to this submission's identity and committed hash.
-                if (signedPayload.sessionId !== submission.captureSessionId || signedPayload.installId !== submission.installId) {
-                    throw new Error('Signed payload does not match submission');
-                }
-                const committedHash = media_hash || submission.mediaSha256 || null;
-                if (signedPayload.mediaSha256 !== committedHash) {
-                    throw new Error('Signed media hash does not match finalize hash');
-                }
-
-                const valid = await verifyInstallSignature({
-                    publicKey: install.publicKey,
-                    payload: buildMobileSignedFinalizePayload(signedPayload),
-                    signature,
-                });
-                if (!valid) {
-                    throw new Error('Invalid finalize signature');
-                }
-                hasValidSignature = true;
-            }
-        }
-
-        submission.mediaSha256 = media_hash || submission.mediaSha256 || null;
-        submission.hasValidSignature = hasValidSignature;
-        submission.signatureVerifiedAt = hasValidSignature ? new Date().toISOString() : null;
-        submission.status = 'processing';
-        submission.finalizedAt = new Date().toISOString();
-        submission.processingStartedAt = new Date().toISOString();
-        submission.processingError = null;
-        return submission;
-    }).catch((error) => ({ error }));
-
-    if (result.error) {
-        const message = result.error.message || 'Finalize failed';
-        const status = /not found/i.test(message) ? 404 : 400;
-        return res.status(status).json({ error: message });
-    }
-
-    res.json({
-        submission_id: result.id,
-        reference_id: result.reference,
-        status: result.status,
-        created_at: result.createdAt,
-    });
-});
-
-app.get('/api/mobile/capture/submissions/:id/status', requireMobileAuth, async (req, res) => {
-    const data = await readPlatformData();
-    const submission = data.submissions.find((item) => item.id === req.params.id && item.mobileUserId === req.mobileUser.id);
-    if (!submission) {
-        return res.status(404).json({ error: 'Submission not found' });
-    }
-
-    res.set('Cache-Control', 'no-store');
-    res.json(buildMobileSubmissionSummary(data, submission));
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Production-shaped v2 capture path (writes data.production.* via productionStore).
-// LOSSLESS: keeps every signal the legacy path drops — device_context, GPS
-// altitude/speed/heading, wifi.networks[], BLE enrichment, audio envelope. This
-// path does not run analysis yet (status terminates at 'stored').
-// ─────────────────────────────────────────────────────────────────────────────
 
 const numOrNull = (value) => {
     const n = Number(value);
@@ -7297,9 +8055,10 @@ app.post('/api/mobile/v2/capture/submissions', requireMobileAuth, async (req, re
     const installId = p('install_id', 'installId');
 
     const data = await readPlatformData();
-    const legacySession = data.captureSessions.find((s) => s.id === sessionId && s.mobileUserId === req.mobileUser.id);
-    const legacyInstall = data.anonymousInstalls.find((i) => i.installId === installId && i.mobileUserId === req.mobileUser.id);
-    if (!legacySession || !legacyInstall) {
+    const prodSession = prodFindCaptureSession(data, sessionId);
+    const prodInstall = prodFindDeviceInstall(data, installId);
+    if (!prodSession || prodSession.mobile_user_id !== req.mobileUser.id
+        || !prodInstall || prodInstall.mobile_user_id !== req.mobileUser.id) {
         return res.status(404).json({ error: 'Submission context is invalid' });
     }
 
@@ -7331,19 +8090,19 @@ app.post('/api/mobile/v2/capture/submissions', requireMobileAuth, async (req, re
     const audioEnvelope = cleanEnvelope(p('audio_level_envelope', 'audioLevelEnvelope'));
 
     const submission = await mutatePlatformData((draft) => {
+        // Auth still owns the canonical user in data.mobileUsers; project it into
+        // production.mobile_users for the FK. Install + session already live in
+        // production.* (written by the install/session endpoints) — no mirror.
         const legacyUser = draft.mobileUsers.find((u) => u.id === req.mobileUser.id) || req.mobileUser;
-        const draftInstall = draft.anonymousInstalls.find((i) => i.installId === installId) || legacyInstall;
-        const draftSession = draft.captureSessions.find((s) => s.id === sessionId) || legacySession;
-
         mirrorMobileUser(draft, legacyUser);
-        mirrorDeviceInstall(draft, draftInstall);
 
+        // Merge capture timing/geo/device context onto the existing production
+        // session. session_nonce / issued_server_time / start_server_time are
+        // intentionally omitted so the values set at session-create persist.
         prodUpsertCaptureSession(draft, {
             id: sessionId,
             install_id: installId,
-            session_nonce: draftSession.sessionNonce || null,
-            issued_server_time: draftSession.issuedServerTime || null,
-            start_server_time: draftSession.startServerTime || null,
+            mobile_user_id: req.mobileUser.id,
             local_start_time: p('local_start_time', 'localStartTime') || null,
             measured_start_offset_ms: numOrNull(p('server_offset_start_ms', 'serverOffsetStartMs')),
             measured_end_offset_ms: numOrNull(p('server_offset_end_ms', 'serverOffsetEndMs')),
@@ -7481,11 +8240,26 @@ app.post('/api/mobile/v2/capture/submissions/:id/upload', requireMobileAuth, upl
     });
 });
 
+// analyzeGpsTrack() expects {lat, lon}; the mobile client (like the rest of
+// v2) sends {lat, lng}. Normalize locally rather than touching the shared
+// legacy helper, which other callers still feed {lat, lon} directly.
+const normalizeGpsTrackPoint = (p) => ({
+    lat: Number(p?.lat),
+    lon: Number(pickFirstDefined(p?.lon, p?.lng)),
+    accuracy: p?.accuracy,
+    capturedAt: pickFirstDefined(p?.captured_at, p?.capturedAt) || null,
+});
+
 app.post('/api/mobile/v2/capture/submissions/:id/finalize', requireMobileAuth, async (req, res) => {
     const submissionId = req.params.id;
     const media_hash = pickFirstDefined(req.body?.media_hash, req.body?.mediaHash);
     const signature = req.body?.signature || null;
     const signedPayload = pickFirstDefined(req.body?.signed_payload, req.body?.signedPayload) || null;
+    const rawGpsTrack = pickFirstDefined(req.body?.gps_track, req.body?.gpsTrack);
+    const gpsTrack = Array.isArray(rawGpsTrack) && rawGpsTrack.length >= 2
+        ? rawGpsTrack.map(normalizeGpsTrackPoint).filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon))
+        : null;
+    const gpsTrackAnalysis = gpsTrack && gpsTrack.length >= 2 ? analyzeGpsTrack(gpsTrack) : null;
 
     const result = await mutatePlatformData(async (draft) => {
         const submission = prodFindSubmission(draft, submissionId, req.mobileUser.id);
@@ -7496,41 +8270,75 @@ app.post('/api/mobile/v2/capture/submissions/:id/finalize', requireMobileAuth, a
             throw new Error('Raw video must be uploaded before finalize');
         }
 
-        // Same provenance contract as the legacy mobile finalize: an enrolled
-        // key + present signature must verify (and the nonce must match the
-        // issued session); an un-enrolled install degrades to unsigned.
-        let hasValidSignature = false;
-        if (signature && signedPayload) {
-            const install = prodFindDeviceInstall(draft, submission.install_id);
-            const session = prodFindCaptureSession(draft, submission.capture_session_id);
-            if (install?.public_key) {
-                if (!session?.session_nonce || signedPayload.sessionNonce !== session.session_nonce) {
-                    throw new Error('Capture session nonce mismatch');
-                }
-                if (signedPayload.sessionId !== submission.capture_session_id || signedPayload.installId !== submission.install_id) {
-                    throw new Error('Signed payload does not match submission');
-                }
-                const committedHash = media_hash || submission.media_sha256 || null;
-                if (signedPayload.mediaSha256 !== committedHash) {
-                    throw new Error('Signed media hash does not match finalize hash');
-                }
-                const valid = await verifyInstallSignature({
-                    publicKey: install.public_key,
-                    payload: buildMobileSignedFinalizePayload(signedPayload),
-                    signature,
-                });
-                if (!valid) {
-                    throw new Error('Invalid finalize signature');
-                }
-                hasValidSignature = true;
+        // Signature is mandatory on v2 finalize — no silent degrade to
+        // unsigned. A capture without a verified device signature carries no
+        // provenance value, so it is rejected outright rather than stored as
+        // an unscored/unsigned report.
+        if (!signature || !signedPayload) {
+            throw new Error('Finalize requires a device signature');
+        }
+        const install = prodFindDeviceInstall(draft, submission.install_id);
+        if (!install?.public_key) {
+            throw new Error('Device install is not enrolled for signing');
+        }
+        const session = prodFindCaptureSession(draft, submission.capture_session_id);
+        if (!session?.session_nonce || signedPayload.sessionNonce !== session.session_nonce) {
+            throw new Error('Capture session nonce mismatch');
+        }
+        if (signedPayload.sessionId !== submission.capture_session_id || signedPayload.installId !== submission.install_id) {
+            throw new Error('Signed payload does not match submission');
+        }
+        const committedHash = media_hash || submission.media_sha256 || null;
+        if (signedPayload.mediaSha256 !== committedHash) {
+            throw new Error('Signed media hash does not match finalize hash');
+        }
+        const valid = await verifyInstallSignature({
+            publicKey: install.public_key,
+            payload: buildMobileSignedFinalizePayload(signedPayload),
+            signature,
+        });
+        if (!valid) {
+            throw new Error('Invalid finalize signature');
+        }
+
+        // GPS track integrity: if the client signed a track hash, the submitted track must match it.
+        if (Array.isArray(rawGpsTrack) && rawGpsTrack.length >= 2 && signedPayload.gpsTrackSha256) {
+            const canonical = rawGpsTrack
+                .map((p) => `${p.capturedAt}|${Number(p.lat).toFixed(8)}|${Number(p.lng ?? p.lon).toFixed(8)}`)
+                .join('\n');
+            const expectedHash = crypto.createHash('sha256').update(canonical, 'utf8').digest('hex');
+            if (expectedHash !== signedPayload.gpsTrackSha256) {
+                throw new Error('GPS track hash does not match signed payload');
+            }
+        }
+
+        // Venue commitment: if a venue was locked before capture (non-null in signed payload),
+        // the submitted venue must match exactly — post-capture venue switching is rejected.
+        if (signedPayload.selectedVenuePlaceProviderId) {
+            const submittedVenueId = submission.selected_venue_context?.place_provider_id ?? null;
+            if (submittedVenueId !== signedPayload.selectedVenuePlaceProviderId) {
+                throw new Error('Venue commitment mismatch: submitted venue does not match pre-capture commitment');
             }
         }
 
         submission.media_sha256 = media_hash || submission.media_sha256 || null;
-        submission.has_valid_signature = hasValidSignature;
-        submission.signature_status = hasValidSignature ? 'signed_and_verified' : 'unsigned_or_unverified';
-        submission.payload_signature = hasValidSignature;
-        submission.signature_verified_at = hasValidSignature ? new Date().toISOString() : null;
+        submission.has_valid_signature = true;
+        submission.signature_status = 'signed_and_verified';
+        submission.payload_signature = true;
+        submission.signature_verified_at = new Date().toISOString();
+        submission.gps_track = gpsTrack;
+        submission.gps_track_analysis = gpsTrackAnalysis;
+        // Fleet-auditable hardening signals — set ONLY after the checks above
+        // already passed (or were not applicable), so `true` here always means
+        // "this capture was actually protected by the mechanism," never an
+        // inferred/assumed state. `*_supported` distinguishes "client build is
+        // new enough to send this" from "client build sent a real value" (e.g.
+        // a new client at a venue Google can't see has supported=true,
+        // signed=false).
+        submission.gps_track_signed = Boolean(signedPayload.gpsTrackSha256);
+        submission.gps_track_signed_supported = 'gpsTrackSha256' in signedPayload;
+        submission.venue_committed = Boolean(signedPayload.selectedVenuePlaceProviderId);
+        submission.venue_committed_supported = 'selectedVenuePlaceProviderId' in signedPayload;
         submission.status = 'stored';
         submission.updated_at = new Date().toISOString();
         return submission;
@@ -7578,11 +8386,8 @@ app.get('/api/mobile/v2/capture/submissions/:id/status', requireMobileAuth, asyn
 
     res.set('Cache-Control', 'no-store');
     res.json({
-        submission_id: submission.id,
-        reference_id: submission.reference,
-        status: submission.status,
+        ...buildMobileSubmissionSummary(data, submission),
         has_valid_signature: submission.has_valid_signature,
-        created_at: submission.created_at,
         recognized: Boolean(song),
         song,
         processing_stage: report?.processing_stage || null,
@@ -7613,488 +8418,6 @@ app.get('/api/mobile/capture/time', async (req, res) => {
 
 app.post('/api/mobile/capture/time', async (req, res) => {
     res.json(buildTimeSyncPayload());
-});
-
-app.post('/api/capture/install', async (req, res) => {
-    const { installId, publicKey, deviceTraits, appVersion, inviteCode } = req.body;
-
-    if (!publicKey) {
-        return res.status(400).json({ error: 'Public key is required' });
-    }
-
-    const now = new Date().toISOString();
-    const finalInstallId = installId || crypto.randomUUID();
-
-    const response = await mutatePlatformData((data) => {
-        const contributor = inviteCode ? findContributorByInviteCode(data, inviteCode) : null;
-        if (inviteCode && !contributor) {
-            throw new Error('Invite code is invalid or inactive');
-        }
-
-        let install = data.anonymousInstalls.find((item) => item.installId === finalInstallId);
-        if (!install) {
-            install = {
-                installId: finalInstallId,
-                publicKey,
-                deviceProfileHash: stableHash(deviceTraits || {}),
-                userAgentHash: stableHash(req.headers['user-agent'] || ''),
-                ipHash: hashIp(req.ip),
-                firstSeenAt: now,
-                lastSeenAt: now,
-                submissionCount: 0,
-                abuseScore: 0,
-                appVersion: appVersion || 'unknown',
-                deviceTraits: deviceTraits || {},
-                contributorId: contributor?.id || null
-            };
-            data.anonymousInstalls.push(install);
-        } else {
-            install.publicKey = publicKey;
-            install.deviceProfileHash = stableHash(deviceTraits || {});
-            install.userAgentHash = stableHash(req.headers['user-agent'] || '');
-            install.ipHash = hashIp(req.ip);
-            install.lastSeenAt = now;
-            install.deviceTraits = deviceTraits || install.deviceTraits;
-            install.appVersion = appVersion || install.appVersion;
-            install.contributorId = contributor?.id || install.contributorId || null;
-        }
-
-        install.abuseScore = scoreInstallAbuse(install, data.submissions);
-        const linkedContributor = install.contributorId
-            ? data.contributors.find((item) => item.id === install.contributorId) || null
-            : null;
-
-        return {
-            installId: install.installId,
-            abuseState: {
-                status: install.abuseScore >= 60 ? 'restricted' : install.abuseScore >= 25 ? 'watch' : 'clear',
-                score: install.abuseScore
-            },
-            capturePolicy: CAPTURE_POLICY,
-            rewardsProgram: buildRewardProgramResponse(data, linkedContributor)
-        };
-    }).catch((error) => ({ error }));
-
-    if (response.error) {
-        return res.status(400).json({ error: response.error.message });
-    }
-
-    res.json(response);
-});
-
-app.post('/api/capture/session', async (req, res) => {
-    const { installId } = req.body;
-    if (!installId) {
-        return res.status(400).json({ error: 'installId is required' });
-    }
-
-    const now = new Date().toISOString();
-    const session = await mutatePlatformData((data) => {
-        const install = data.anonymousInstalls.find((item) => item.installId === installId);
-        if (!install) {
-            throw new Error('Unknown install');
-        }
-
-        const newSession = {
-            id: crypto.randomUUID(),
-            installId,
-            sessionNonce: crypto.randomBytes(12).toString('hex'),
-            issuedServerTime: now,
-            startServerTime: null,
-            endServerTime: null,
-            measuredStartOffsetMs: null,
-            measuredEndOffsetMs: null,
-            geolocationStart: null,
-            geolocationEnd: null,
-            status: 'session_created',
-            createdAt: now
-        };
-        data.captureSessions.push(newSession);
-        return newSession;
-    }).catch((error) => ({ error }));
-
-    if (session.error) {
-        return res.status(404).json({ error: session.error.message });
-    }
-
-    res.json({
-        captureSessionId: session.id,
-        sessionNonce: session.sessionNonce,
-        serverTime: session.issuedServerTime,
-        clockSkewToleranceMs: CLOCK_SKEW_TOLERANCE_MS,
-        capturePolicy: CAPTURE_POLICY,
-        uploadPolicy: {
-            maxUploadBytes: CAPTURE_POLICY.maxUploadBytes,
-            acceptedMimeTypes: CAPTURE_POLICY.acceptedMimeTypes
-        }
-    });
-});
-
-app.post('/api/capture/session/:id/start', async (req, res) => {
-    const payload = req.body;
-    const sessionId = req.params.id;
-
-    const result = await mutatePlatformData(async (data) => {
-        const session = data.captureSessions.find((item) => item.id === sessionId);
-        const install = data.anonymousInstalls.find((item) => item.installId === payload.installId);
-        if (!session || !install) {
-            throw new Error('Capture session not found');
-        }
-        if (session.installId !== payload.installId) {
-            throw new Error('Install does not own this capture session');
-        }
-
-        const isValidSignature = await verifyInstallSignature({
-            publicKey: install.publicKey,
-            payload: buildSignedSessionPayload({
-                captureSessionId: sessionId,
-                installId: payload.installId,
-                localTime: payload.localTime,
-                measuredOffsetMs: payload.measuredOffsetMs,
-                geolocation: payload.geolocation,
-                deviceSnapshot: payload.deviceSnapshot
-            }),
-            signature: payload.signature
-        });
-
-        if (!isValidSignature) {
-            throw new Error('Invalid session signature');
-        }
-
-        session.startServerTime = new Date().toISOString();
-        session.measuredStartOffsetMs = Number(payload.measuredOffsetMs || 0);
-        session.geolocationStart = payload.geolocation || null;
-        session.deviceSnapshot = payload.deviceSnapshot || null;
-        session.localStartTime = payload.localTime || null;
-        session.status = 'recording_started';
-
-        return session;
-    }).catch((error) => ({ error }));
-
-    if (result.error) {
-        return res.status(400).json({ error: result.error.message });
-    }
-
-    res.json({ ok: true, captureSessionId: result.id, startedAt: result.startServerTime });
-});
-
-app.post('/api/capture/submissions', async (req, res) => {
-    const { captureSessionId, installId, mimeType, fileName } = req.body;
-    const sourceClassifierMode = normalizeSourceClassifierMode(
-        pickFirstDefined(req.body?.sourceClassifierMode, req.body?.source_classifier_mode),
-        DEFAULT_SOURCE_CLASSIFIER_MODE
-    );
-
-    const submission = await mutatePlatformData((data) => {
-        const session = data.captureSessions.find((item) => item.id === captureSessionId);
-        const install = data.anonymousInstalls.find((item) => item.installId === installId);
-        if (!session || !install) {
-            throw new Error('Capture session not found');
-        }
-        if (session.installId !== installId) {
-            throw new Error('Install does not own this capture session');
-        }
-        if (session.status !== 'recording_started') {
-            throw new Error('Capture session must be started before creating a submission');
-        }
-        if (mimeType && !isAcceptedCaptureMimeType(mimeType)) {
-            throw new Error(`Unsupported capture MIME type: ${mimeType}`);
-        }
-
-        const newSubmission = {
-            id: crypto.randomUUID(),
-            reference: createReference('SUB'),
-            captureSessionId,
-            installId,
-            rawVideoAssetId: null,
-            derivedAudioAssetId: null,
-            audioDeconstruction: null,
-            mediaSha256: null,
-            durationSeconds: null,
-            geolocationStart: session.geolocationStart,
-            geolocationEnd: null,
-            consentVersion: '2026-03-07',
-            status: 'session_created',
-            uploadToken: crypto.randomBytes(16).toString('hex'),
-            mimeType,
-            fileName,
-            sourceClassifierMode,
-            createdAt: new Date().toISOString(),
-            reportIds: [],
-            hasValidSignature: false
-        };
-        data.submissions.push(newSubmission);
-        return newSubmission;
-    }).catch((error) => ({ error }));
-
-    if (submission.error) {
-        return res.status(400).json({ error: submission.error.message });
-    }
-
-    res.json({
-        submissionId: submission.id,
-        reference: submission.reference,
-        uploadUrl: `/api/capture/submissions/${submission.id}/upload`,
-        uploadToken: submission.uploadToken
-    });
-});
-
-app.post('/api/capture/submissions/:id/upload', upload.single('video'), async (req, res) => {
-    if (!req.file) {
-        return res.status(400).json({ error: 'Video file is required' });
-    }
-    if (req.file.size > CAPTURE_POLICY.maxUploadBytes) {
-        return res.status(400).json({ error: `Video exceeds ${CAPTURE_POLICY.maxUploadBytes} byte upload limit` });
-    }
-
-    const submissionId = req.params.id;
-    const uploadToken = req.headers['x-upload-token'];
-    if (!uploadToken) {
-        return res.status(401).json({ error: 'Upload token is required' });
-    }
-
-    const data = await readPlatformData();
-    const existingSubmission = data.submissions.find((item) => item.id === submissionId);
-    if (!existingSubmission || existingSubmission.uploadToken !== uploadToken) {
-        return res.status(400).json({ error: 'Invalid upload token' });
-    }
-
-    if (existingSubmission.rawVideoAssetId) {
-        const existingAsset = await ensureAssetRecord({
-            assetId: existingSubmission.rawVideoAssetId,
-            kind: 'raw-video',
-            fileName: existingSubmission.fileName,
-            mimeType: existingSubmission.uploadedMimeType || existingSubmission.mimeType,
-            metadata: { submissionId }
-        });
-        if (existingAsset) {
-            return res.json({
-                assetId: existingAsset.id,
-                assetUrl: buildAssetUrl(req, existingAsset),
-                submissionId: existingSubmission.id,
-                alreadyUploaded: true
-            });
-        }
-    }
-
-    const acceptedMimeType = resolveAcceptedCaptureMimeType({
-        requestedMimeType: req.file.mimetype,
-        fallbackMimeType: existingSubmission.mimeType,
-        fileName: req.file.originalname || existingSubmission.fileName
-    });
-    if (!acceptedMimeType) {
-        return res.status(400).json({ error: `Unsupported video type: ${req.file.mimetype}` });
-    }
-
-    const asset = await saveAsset({
-        buffer: req.file.buffer,
-        fileName: req.file.originalname || existingSubmission.fileName || `${existingSubmission.reference}.webm`,
-        mimeType: acceptedMimeType,
-        kind: 'raw-video',
-        metadata: { submissionId }
-    });
-
-    const submission = await mutatePlatformData(async (draft) => {
-        const submissionRecord = draft.submissions.find((item) => item.id === submissionId);
-        if (!submissionRecord || submissionRecord.uploadToken !== uploadToken) {
-            throw new Error('Invalid upload token');
-        }
-        if (submissionRecord.rawVideoAssetId) {
-            const currentAsset = draft.assets.find((existingAsset) => existingAsset.id === submissionRecord.rawVideoAssetId)
-                || (submissionRecord.rawVideoAssetId === asset.id ? asset : null);
-            if (currentAsset) {
-                return { submissionRecord, asset: currentAsset, alreadyUploaded: true };
-            }
-        }
-
-        submissionRecord.rawVideoAssetId = asset.id;
-        submissionRecord.uploadedMimeType = acceptedMimeType;
-        submissionRecord.status = 'uploaded';
-        return { submissionRecord, asset };
-    }).catch((error) => ({ error }));
-
-    if (submission.error) {
-        return res.status(400).json({ error: submission.error.message });
-    }
-
-    res.json({
-        assetId: submission.asset.id,
-        assetUrl: buildAssetUrl(req, submission.asset),
-        submissionId: submission.submissionRecord.id,
-        alreadyUploaded: Boolean(submission.alreadyUploaded)
-    });
-});
-
-app.post('/api/capture/submissions/:id/finalize', async (req, res) => {
-    const submissionId = req.params.id;
-    const payload = req.body;
-
-    const result = await mutatePlatformData(async (data) => {
-        const submission = data.submissions.find((item) => item.id === submissionId);
-        const session = data.captureSessions.find((item) => item.id === payload.captureSessionId);
-        const install = data.anonymousInstalls.find((item) => item.installId === payload.installId);
-
-        if (!submission || !session || !install) {
-            throw new Error('Submission context is invalid');
-        }
-        if (submission.captureSessionId !== payload.captureSessionId || submission.installId !== payload.installId) {
-            throw new Error('Submission does not belong to this install/session');
-        }
-        if (session.installId !== payload.installId) {
-            throw new Error('Install does not own this capture session');
-        }
-        if (!submission.rawVideoAssetId) {
-            throw new Error('Raw video must be uploaded before finalize');
-        }
-        if (session.status !== 'recording_started' && session.status !== 'uploaded') {
-            throw new Error('Capture session is not ready to finalize');
-        }
-
-        const durationSeconds = Number(payload.durationSeconds);
-        if (Number.isNaN(durationSeconds) || durationSeconds < CAPTURE_POLICY.minSeconds || durationSeconds > CAPTURE_POLICY.maxSeconds + 0.5) {
-            throw new Error(`Recording must be between ${CAPTURE_POLICY.minSeconds} and ${CAPTURE_POLICY.maxSeconds} seconds`);
-        }
-
-        const isValidSignature = await verifyInstallSignature({
-            publicKey: install.publicKey,
-            payload: buildSignedFinalizePayload({
-                captureSessionId: payload.captureSessionId,
-                submissionId,
-                installId: payload.installId,
-                mediaSha256: payload.mediaSha256,
-                localEndTime: payload.localEndTime,
-                measuredEndOffsetMs: payload.measuredEndOffsetMs,
-                durationSeconds,
-                geolocationEnd: payload.geolocationEnd
-            }),
-            signature: payload.signature
-        });
-
-        if (!isValidSignature) {
-            throw new Error('Invalid finalize signature');
-        }
-
-        session.endServerTime = new Date().toISOString();
-        session.measuredEndOffsetMs = Number(payload.measuredEndOffsetMs || 0);
-        session.geolocationEnd = payload.geolocationEnd || null;
-        session.status = 'uploaded';
-
-        install.submissionCount += 1;
-        install.lastSeenAt = new Date().toISOString();
-        install.abuseScore = scoreInstallAbuse(install, data.submissions);
-
-        submission.mediaSha256 = payload.mediaSha256;
-        submission.durationSeconds = durationSeconds;
-        submission.localStartTime = payload.localStartTime || null;
-        submission.localEndTime = payload.localEndTime;
-        submission.measuredStartOffsetMs = Number(payload.measuredStartOffsetMs || session.measuredStartOffsetMs || 0);
-        submission.measuredEndOffsetMs = Number(payload.measuredEndOffsetMs || 0);
-        submission.geolocationEnd = payload.geolocationEnd || null;
-        submission.gpsTrack = Array.isArray(payload.gpsTrack) && payload.gpsTrack.length >= 2
-            ? payload.gpsTrack
-            : null;
-        submission.gpsTrackAnalysis = submission.gpsTrack ? analyzeGpsTrack(submission.gpsTrack) : null;
-        submission.clockSkewFlag = Math.max(
-            Math.abs(Number(payload.measuredStartOffsetMs || session.measuredStartOffsetMs || 0)),
-            Math.abs(Number(payload.measuredEndOffsetMs || 0))
-        ) > CLOCK_SKEW_TOLERANCE_MS;
-        submission.status = install.abuseScore >= 80 ? 'rejected_abuse' : 'processing';
-        submission.hasValidSignature = true;
-        submission.finalizedAt = new Date().toISOString();
-
-        return {
-            submission,
-            abuseScore: install.abuseScore
-        };
-    }).catch((error) => ({ error }));
-
-    if (result.error) {
-        return res.status(400).json({ error: result.error.message });
-    }
-
-    res.json({
-        submissionId,
-        reference: result.submission.reference,
-        status: result.submission.status,
-        abuseScore: result.abuseScore
-    });
-});
-
-app.get('/api/capture/submissions/:id/status', async (req, res) => {
-    const data = await readPlatformData();
-    const submission = data.submissions.find((item) => item.id === req.params.id);
-
-    if (!submission) {
-        return res.status(404).json({ error: 'Submission not found' });
-    }
-
-    const contributor = getContributorByInstall(data, submission.installId);
-    const cases = data.caseLedger.filter((entry) => entry.primarySubmissionId === submission.id || entry.reportIds?.some((reportId) => submission.reportIds?.includes(reportId)));
-    const rewardSummary = {
-        eligibleCases: cases.filter((entry) => entry.rewardEligible).length,
-        estimatedRecoverableValueInr: cases.reduce((sum, entry) => sum + Number(entry.estimatedRecoverableValueInr || 0), 0),
-        heldAmountInr: data.rewardLedger
-            .filter((reward) => reward.submissionId === submission.id && reward.status === 'held')
-            .reduce((sum, reward) => sum + Number(reward.amountInr || 0), 0),
-        paidAmountInr: data.rewardLedger
-            .filter((reward) => reward.submissionId === submission.id && reward.status === 'paid')
-            .reduce((sum, reward) => sum + Number(reward.amountInr || 0), 0)
-    };
-
-    res.set('Cache-Control', 'no-store');
-    res.json({
-        submissionId: submission.id,
-        reference: submission.reference,
-        status: submission.status,
-        reportIds: submission.reportIds || [],
-        processingError: submission.processingError || null,
-        finalizedAt: submission.finalizedAt || null,
-        clockSkewFlag: Boolean(submission.clockSkewFlag),
-        rewardsProgram: buildRewardProgramResponse(data, contributor),
-        rewardSummary,
-        cases: cases.map((entry) => buildCaseView(data, entry))
-    });
-});
-
-app.post('/api/capture/submissions/:id/retry', async (req, res) => {
-    const submissionId = req.params.id;
-    const data = await readPlatformData();
-    const submission = data.submissions.find((item) => item.id === submissionId);
-
-    if (!submission) {
-        return res.status(404).json({ error: 'Submission not found' });
-    }
-    if (!['failed', 'uploaded'].includes(submission.status)) {
-        return res.status(400).json({ error: `Submission cannot be retried from status: ${submission.status}` });
-    }
-
-    const repairedAsset = await ensureAssetRecord({
-        assetId: submission.rawVideoAssetId,
-        kind: 'raw-video',
-        fileName: submission.fileName,
-        mimeType: submission.uploadedMimeType || submission.mimeType,
-        metadata: { submissionId }
-    });
-    if (!repairedAsset) {
-        return res.status(400).json({ error: 'Submission has no recoverable raw video asset' });
-    }
-
-    await mutatePlatformData((draft) => {
-        const submissionRecord = draft.submissions.find((item) => item.id === submissionId);
-        if (!submissionRecord) {
-            throw new Error('Submission not found');
-        }
-
-        submissionRecord.status = 'processing';
-        submissionRecord.processingError = null;
-        submissionRecord.processingStartedAt = new Date().toISOString();
-    }).catch((error) => ({ error }));
-
-    res.json({
-        submissionId: submission.id,
-        reference: submission.reference,
-        status: 'processing'
-    });
 });
 
 app.get('/api/portal/dashboard', requireAuth, async (req, res) => {
@@ -8407,6 +8730,39 @@ app.post('/api/authority-prototype/cases/:id/stage', async (req, res) => {
     }
 
     const result = await mutatePlatformData((data) => {
+        // Production-first: if the id is a production report, persist the analyst
+        // stage there. We store the exact CaseStage label (analyst_stage) for a
+        // lossless round-trip plus the coarse analyst_status for the contract.
+        // Stage changes do not touch FK resolutions, so no crm_readiness recompute
+        // is needed here (FK resolution is a separate action).
+        const prodReport = (data.production?.reports || []).find((entry) => entry.id === req.params.id);
+        if (prodReport) {
+            const currentStage = prodReport.analyst_stage
+                || PROD_STATUS_TO_STAGE[prodReport.analyst_status || 'unreviewed']
+                || 'New';
+            if (currentStage !== nextStage && !PROTOTYPE_STAGE_TRANSITIONS[currentStage]?.includes(nextStage)) {
+                throw new Error(`Invalid stage transition: ${currentStage} -> ${nextStage}`);
+            }
+            if (currentStage !== nextStage) {
+                const now = new Date().toISOString();
+                prodReport.analyst_stage = nextStage;
+                prodReport.analyst_status = STAGE_TO_PROD_STATUS[nextStage] || prodReport.analyst_status || 'unreviewed';
+                prodReport.updated_at = now;
+                if (details) prodReport.analyst_note = details;
+                if (!Array.isArray(prodReport.analyst_audit)) prodReport.analyst_audit = [];
+                prodReport.analyst_audit.push({
+                    id: crypto.randomUUID(),
+                    timestamp: now,
+                    action: 'Stage Updated',
+                    actor: actorRole,
+                    previousStage: currentStage,
+                    newStage: nextStage,
+                    details: details || null,
+                });
+            }
+            return { production: true, id: prodReport.id };
+        }
+
         // Canonical path: stage lives on cases.stage (enum). The frontend speaks
         // CRM labels; we validate the transition in label space (existing graph)
         // then persist the enum + append a caseEvent. This is the authoritative
@@ -8531,141 +8887,107 @@ app.post('/api/authority-prototype/cases/:id/stage', async (req, res) => {
     });
 });
 
-app.post('/api/authority-prototype/cases/:id/audio-deconstruction', async (req, res) => {
-    const actorRole = String(req.body?.actorRole || 'Admin').trim() || 'Admin';
+// CRM-reachable Phase 2 trigger. Mirrors the unauthenticated /stage posture
+// above (collaborative pilot threat model — same surface, no portal auth). The
+// case id IS the production report id; we resolve its submission_id and queue
+// the same advanced pass the admin endpoints use. Idempotent/re-runnable: a
+// repeat call re-enriches in place (processing_stage stays 'full'). /re-evaluate
+// is an alias matching the old CRM call name.
+const triggerAuthorityPrototypeAdvanced = async (req, res) => {
     const data = await readPlatformData();
-    const caseRecord = getPrototypeCaseRecordByIdentifier(data, req.params.id);
-    const primaryReport = getPrimaryReportForCaseRecord(data, caseRecord);
-    const submissionId = caseRecord?.primarySubmissionId || primaryReport?.submissionId || null;
+    const report = (data.production?.reports || []).find((entry) => entry.id === req.params.id) || null;
+    if (!report?.submission_id) {
+        return res.status(404).json({ error: 'Case not found or has no submission to process' });
+    }
+    queueAdvancedProcessing(report.submission_id);
+    res.json({
+        queued: true,
+        submission_id: report.submission_id,
+        auto_advanced: AUTO_ADVANCED,
+        demucs_backend: process.env.DEMUCS_BACKEND || 'local',
+    });
+};
+app.post('/api/authority-prototype/cases/:id/process-advanced', triggerAuthorityPrototypeAdvanced);
+app.post('/api/authority-prototype/cases/:id/re-evaluate', triggerAuthorityPrototypeAdvanced);
 
-    if (!caseRecord || !primaryReport || !submissionId) {
-        return res.status(404).json({ error: 'Case submission could not be resolved' });
+// Analyst FK resolution: write rights_owner_org_id or merchant_master_id onto
+// a production report, derive the resolution object, and recompute crm_readiness.
+// This closes the two analyst-owned export blockers (D3) without touching pipeline
+// fields. Returns the updated case so the CRM can apply it without a full refresh.
+app.post('/api/authority-prototype/cases/:id/resolve-field', async (req, res) => {
+    const { field, value, reason } = req.body || {};
+    const allowedFields = { rights_owner: 'rights_owner_org_id', merchant: 'merchant_master_id' };
+    const fkField = allowedFields[field];
+    if (!fkField) {
+        return res.status(400).json({ error: `field must be one of: ${Object.keys(allowedFields).join(', ')}` });
+    }
+    if (!value || typeof value !== 'string' || !value.trim()) {
+        return res.status(400).json({ error: 'value is required' });
     }
 
-    const result = await backfillSubmissionAudioDeconstruction(submissionId).catch((error) => ({
-        ok: false,
-        preservedExisting: false,
-        audioDeconstruction: null,
-        error: error.message,
-    }));
+    const data = await readPlatformData();
+    const report = (data.production?.reports || []).find((entry) => entry.id === req.params.id) || null;
+    if (!report) {
+        return res.status(404).json({ error: 'Case not found' });
+    }
 
     await mutatePlatformData((draft) => {
-        const draftCaseRecord = getPrototypeCaseRecordByIdentifier(draft, req.params.id);
-        const draftPrimaryReport = getPrimaryReportForCaseRecord(draft, draftCaseRecord);
-        if (!draftCaseRecord || !draftPrimaryReport) {
-            return;
-        }
-
-        const currentStage = derivePrototypeStageFromCase({ caseRecord: draftCaseRecord, primaryReport: draftPrimaryReport });
-        if (!Array.isArray(draftCaseRecord.authorityAuditTrail) || !draftCaseRecord.authorityAuditTrail.length) {
-            draftCaseRecord.authorityAuditTrail = buildPrototypeDefaultAuditTrail({
-                caseRecord: draftCaseRecord,
-                primaryReport: draftPrimaryReport,
-                stage: currentStage,
-            });
-        }
-
-        const timestamp = new Date().toISOString();
-        draftCaseRecord.updatedAt = timestamp;
-        draftCaseRecord.authorityAuditTrail.push({
-            id: crypto.randomUUID(),
-            timestamp,
-            action: result.ok ? 'Audio Deconstruction Refreshed' : 'Audio Deconstruction Attempted',
-            actor: actorRole,
-            previousStage: currentStage,
-            newStage: currentStage,
-            details: result.ok
-                ? (result.audioDeconstruction?.summary || 'Audio deconstruction was refreshed for this case.')
-                : result.preservedExisting
-                    ? `Demucs refresh failed, but the last completed forensic stems were preserved. ${result.error || ''}`.trim()
-                    : (result.audioDeconstruction?.summary || result.error || 'Audio deconstruction could not be completed.'),
-        });
+        const r = (draft.production?.reports || []).find((entry) => entry.id === req.params.id);
+        if (!r) return;
+        r[fkField] = value.trim();
+        // Rebuild resolution objects from the updated FK values
+        const derived = deriveResolutionsFromFks(r);
+        r.rights_owner_resolution = derived.rights_owner_resolution;
+        r.merchant_resolution = derived.merchant_resolution;
+        r.updated_at = new Date().toISOString();
+        if (reason) r.analyst_note = String(reason).trim();
+        // Recompute crm_readiness so missing_resolution_fields + analyst_required_actions
+        // are immediately accurate for the CRM's export-gate rendering.
+        r.crm_readiness = recomputeCrmReadiness(r);
     });
 
-    const updatedData = await readPlatformData();
-    const updatedCase = getPrototypeCaseRecordByIdentifier(updatedData, req.params.id);
-
-    res.json({
-        ok: Boolean(result.ok),
-        preservedExisting: Boolean(result.preservedExisting),
-        error: result.error || null,
-        case: updatedCase ? buildPrototypeCaseView(req, updatedData, updatedCase) : null,
-    });
+    const refreshed = await readPlatformData();
+    const updatedReport = (refreshed.production?.reports || []).find((entry) => entry.id === req.params.id) || null;
+    const updatedCase = updatedReport ? buildProductionAuthorityCase(req, refreshed, updatedReport) : null;
+    res.json({ ok: true, case: updatedCase });
 });
 
-app.post('/api/authority-prototype/cases/:id/re-evaluate', async (req, res) => {
-    const actorRole = String(req.body?.actorRole || 'Admin').trim() || 'Admin';
+// Backfill ISRC + MusicBrainz ID for existing reports that were written before the
+// isrc/musicbrainz_id schema fields existed. Runs MusicBrainz lookups for every
+// production report where isrc is null/undefined and a title+artist is known.
+app.post('/api/admin/v2/backfill-isrc', async (req, res) => {
     const data = await readPlatformData();
-    const caseRecord = getPrototypeCaseRecordByIdentifier(data, req.params.id);
-    const primaryReport = getPrimaryReportForCaseRecord(data, caseRecord);
-    const submissionId = caseRecord?.primarySubmissionId || primaryReport?.submissionId || null;
+    const reports = data.production?.reports || [];
+    const targets = reports.filter((r) => !r.isrc && r.title && r.title !== 'Unknown Track');
+    const results = [];
 
-    if (!caseRecord || !primaryReport || !submissionId) {
-        return res.status(404).json({ error: 'Case submission could not be resolved' });
-    }
-
-    const submission = data.submissions.find((item) => item.id === submissionId);
-    if (!submission) {
-        return res.status(404).json({ error: 'Submission not found' });
-    }
-    if (submission.status === 'processing') {
-        return res.status(400).json({ error: 'Submission is already processing' });
-    }
-
-    const repairedAsset = await ensureAssetRecord({
-        assetId: submission.rawVideoAssetId,
-        kind: 'raw-video',
-        fileName: submission.fileName,
-        mimeType: submission.uploadedMimeType || submission.mimeType,
-        metadata: { submissionId },
-    });
-    if (!repairedAsset) {
-        return res.status(400).json({ error: 'Submission has no recoverable raw video asset' });
-    }
-
-    await mutatePlatformData((draft) => {
-        const draftCaseRecord = getPrototypeCaseRecordByIdentifier(draft, req.params.id);
-        const draftPrimaryReport = getPrimaryReportForCaseRecord(draft, draftCaseRecord);
-        const submissionRecord = draft.submissions.find((item) => item.id === submissionId);
-        if (!draftCaseRecord || !draftPrimaryReport || !submissionRecord) {
-            throw new Error('Case submission could not be resolved');
+    for (const report of targets) {
+        const mb = await lookupMusicBrainzIsrc(report.title, report.artist);
+        if (!mb) {
+            results.push({ id: report.id, title: report.title, result: 'not_found' });
+            continue;
         }
-
-        const currentStage = derivePrototypeStageFromCase({ caseRecord: draftCaseRecord, primaryReport: draftPrimaryReport });
-        if (!Array.isArray(draftCaseRecord.authorityAuditTrail) || !draftCaseRecord.authorityAuditTrail.length) {
-            draftCaseRecord.authorityAuditTrail = buildPrototypeDefaultAuditTrail({
-                caseRecord: draftCaseRecord,
-                primaryReport: draftPrimaryReport,
-                stage: currentStage,
+        await mutatePlatformData((draft) => {
+            const r = (draft.production?.reports || []).find((entry) => entry.id === report.id);
+            if (!r) return;
+            r.isrc = mb.isrc;
+            r.musicbrainz_id = mb.mbid;
+            r.matched_track_id = mb.mbid;
+            r.matched_track_resolution = makeResolution({
+                status: RESOLUTION_STATUS.RESOLVED,
+                owner: RESOLUTION_OWNER.PIPELINE,
+                reason: 'isrc_resolved_via_musicbrainz_backfill',
+                resolved_at: new Date().toISOString(),
+                value: mb.mbid,
+                resolved_value: mb.isrc,
             });
-        }
-
-        const timestamp = new Date().toISOString();
-        submissionRecord.status = 'processing';
-        submissionRecord.processingError = null;
-        submissionRecord.processingStartedAt = timestamp;
-        submissionRecord.processingCompletedAt = null;
-        draftCaseRecord.updatedAt = timestamp;
-        draftCaseRecord.authorityAuditTrail.push({
-            id: crypto.randomUUID(),
-            timestamp,
-            action: 'Package Re-evaluation Queued',
-            actor: actorRole,
-            previousStage: currentStage,
-            newStage: currentStage,
-            details: `Submission ${submission.reference || submission.id} was queued for a fresh evidence re-evaluation run.`,
+            r.crm_readiness = recomputeCrmReadiness(r);
+            r.updated_at = new Date().toISOString();
         });
-    });
+        results.push({ id: report.id, title: report.title, isrc: mb.isrc, mbid: mb.mbid, result: 'resolved' });
+    }
 
-    const updatedData = await readPlatformData();
-    const updatedCase = getPrototypeCaseRecordByIdentifier(updatedData, req.params.id);
-
-    res.json({
-        ok: true,
-        submissionId,
-        status: 'processing',
-        case: updatedCase ? buildPrototypeCaseView(req, updatedData, updatedCase) : null,
-    });
+    res.json({ backfilled: results.filter((r) => r.result === 'resolved').length, total: targets.length, results });
 });
 
 app.post('/api/admin/catalog/import', requireAuth, requirePlatformAdmin, upload.single('file'), async (req, res) => {
@@ -8927,10 +9249,10 @@ app.post('/api/admin/tariffs/import', requireAuth, requirePlatformAdmin, upload.
 
 app.get('/api/admin/abuse-queue', requireAuth, requirePlatformAdmin, async (req, res) => {
     const data = await readPlatformData();
-    const abuseInstalls = data.anonymousInstalls
-        .filter((install) => install.abuseScore >= 25)
-        .sort((left, right) => right.abuseScore - left.abuseScore);
-    const rejectedSubmissions = data.submissions.filter((submission) => submission.status === 'rejected_abuse');
+    const abuseInstalls = (data.production?.device_installs || [])
+        .filter((install) => (install.abuse_score || 0) >= 25)
+        .sort((left, right) => (right.abuse_score || 0) - (left.abuse_score || 0));
+    const rejectedSubmissions = (data.production?.submissions || []).filter((submission) => submission.status === 'rejected_abuse');
 
     res.json({
         installs: abuseInstalls,
@@ -8974,6 +9296,43 @@ app.post('/api/admin/v2/process-advanced/batch', requireAuth, requirePlatformAdm
     } catch (error) {
         res.status(400).json({ error: error.message });
     }
+});
+
+// Fleet-wide adoption audit for the GPS-track-signing / venue-commitment
+// hardening: counts derived directly from what each finalize call actually
+// verified (see /api/mobile/v2/capture/submissions/:id/finalize), not
+// inferred from client version or indirect signals. `*_supported` = the
+// client build sent the key at all; the bare flag = it sent a real,
+// verified value for that capture.
+app.get('/api/admin/v2/hardening-summary', requireAuth, requirePlatformAdmin, async (req, res) => {
+    const data = await readPlatformData();
+    const finalized = (data.production?.submissions || []).filter((s) => s.has_valid_signature);
+
+    const countWhere = (pred) => finalized.filter(pred).length;
+
+    res.json({
+        total_finalized_submissions: finalized.length,
+        gps_track_signed: {
+            client_supported: countWhere((s) => s.gps_track_signed_supported),
+            verified: countWhere((s) => s.gps_track_signed),
+        },
+        venue_committed: {
+            client_supported: countWhere((s) => s.venue_committed_supported),
+            verified: countWhere((s) => s.venue_committed),
+        },
+        by_submission: finalized
+            .map((s) => ({
+                submission_id: s.id,
+                reference: s.reference,
+                install_id: s.install_id,
+                created_at: s.created_at,
+                gps_track_signed_supported: Boolean(s.gps_track_signed_supported),
+                gps_track_signed: Boolean(s.gps_track_signed),
+                venue_committed_supported: Boolean(s.venue_committed_supported),
+                venue_committed: Boolean(s.venue_committed),
+            }))
+            .sort((a, b) => new Date(b.created_at) - new Date(a.created_at)),
+    });
 });
 
 // Back-compat alias: /reprocess now means "run advanced processing in place".
@@ -9044,26 +9403,6 @@ app.get('/api/admin/client-activity', requireAuth, requirePlatformAdmin, (req, r
     });
 });
 
-app.use(express.static(frontendDistDir, { index: false }));
-
-app.get('*', async (req, res, next) => {
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-        next();
-        return;
-    }
-
-    if (req.path.startsWith('/api') || req.path.startsWith('/media') || req.path.startsWith('/python') || req.path === '/health') {
-        next();
-        return;
-    }
-
-    try {
-        await fs.access(frontendIndexFile);
-        res.sendFile(frontendIndexFile);
-    } catch {
-        next();
-    }
-});
 
 const PORT = process.env.PORT || 3001;
 
