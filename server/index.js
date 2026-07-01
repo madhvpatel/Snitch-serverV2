@@ -543,6 +543,22 @@ Output requirements:
 `.trim();
 };
 
+const summarizeSourceAnalysisSignals = (signals) => {
+    if (!signals) {
+        return null;
+    }
+
+    return [
+        `reverb decay ${signals.reverbDecayMs}ms (score ${signals.reverbScore})`,
+        `ambient continuity ${signals.ambientContinuity}`,
+        `silence ratio ${signals.silenceRatio}`,
+        `crest factor ${signals.crestFactor}`,
+        `dynamic range ${signals.dynamicRange}`,
+        `sub/mid ${signals.subToMidRatio}, bass/mid ${signals.bassToMidRatio}, high/mid ${signals.highToMidRatio}`,
+        `near-field bloom suspicion: ${signals.nearFieldBloomSuspicion ? 'yes' : 'no'}`,
+    ].join(', ');
+};
+
 const buildVisualAnalysisPrompt = ({ peakWindows = [], song, venue, sourceAnalysis }) => `
 You are reviewing still frames extracted from a short venue evidence clip.
 
@@ -558,6 +574,8 @@ Known context:
 - Matched song: ${song?.title ? `${song.title} - ${song.artist || 'Unknown Artist'}` : 'unknown'}
 - Matched venue: ${venue?.name || 'unknown'}
 - Audio source classifier: ${sourceAnalysis?.operationalLabel || toOperationalSourceLabel(sourceAnalysis?.sourceClass)} (${sourceAnalysis?.confidence != null ? `${Math.round(Number(sourceAnalysis.confidence) * 100)}% confidence` : 'n/a'})
+- Audio heuristic signals: ${summarizeSourceAnalysisSignals(sourceAnalysis?.signals) || 'unknown'}
+- Classifier reasoning: ${sourceAnalysis?.explanation?.length ? sourceAnalysis.explanation.join(' ') : 'n/a'}
 
 Look for:
 - installed PA speakers, ceiling speakers, compact wall-mounted cafe speakers, DJ booth, mixer, stage, mic setup
@@ -614,6 +632,7 @@ Important rules:
 - Do not classify a cafe/restaurant/coffeeshop as "private_home" just because an AC unit, laptop, art, tables, or chairs are visible.
 - When strong venue identity cues and aligned geo are present, a laptop by itself should not drive replay risk.
 - Small mounted cafe speakers are valid venue playback cues when visible.
+- radio.bluetooth.audioAccessoryCount counts nearby BLE devices identified as audio accessories (e.g. Fast Pair speakers/headsets). This is corroborating only — a detected accessory could be a patron's own earbuds, not installed venue equipment. Do not treat it as proof of venue playback by itself.
 
 Allowed locationContext values:
 - inside_venue
@@ -4508,6 +4527,19 @@ const normalizeRadioEvidence = (value) => {
 
 const getLatestRadioEntry = (radioEvidence, key) => radioEvidence?.end?.[key] || radioEvidence?.start?.[key] || null;
 
+// Mirrors AUDIO_ACCESSORY_TYPES in SnitchV1/frontend/src/services/radioEvidence.ts
+// (client computes inferredType from BLE service UUIDs — the server only
+// aggregates it). Keep these two lists in sync if either changes.
+const BLUETOOTH_AUDIO_ACCESSORY_TYPES = new Set([
+    'Fast Pair Audio Accessory',
+    'Headset',
+    'BT Audio Source',
+    'BT Speaker',
+    'Headset Gateway',
+    'Hands-Free',
+    'AV Remote',
+]);
+
 const summarizeRadioEntry = (entry) => {
     if (!entry) {
         return 'Not captured';
@@ -4842,6 +4874,14 @@ const buildApplicationAssessmentContext = ({
             bluetooth: {
                 status: bluetoothEvidence?.status || null,
                 deviceCount: Number(bluetoothEvidence?.deviceCount || 0),
+                audioAccessoryCount: (bluetoothEvidence?.devices || [])
+                    .filter((device) => device?.inferredType && BLUETOOTH_AUDIO_ACCESSORY_TYPES.has(device.inferredType))
+                    .length,
+                knownBrands: Array.from(new Set(
+                    (bluetoothEvidence?.devices || [])
+                        .map((device) => device?.manufacturerName)
+                        .filter(Boolean),
+                )),
             },
             limitations: radioEvidence?.limitations || [],
         },

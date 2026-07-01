@@ -33,7 +33,24 @@
       "Bash(lsof -i :3001 -sTCP:LISTEN -t)",
       "Bash(xargs -r kill)",
       "Bash(awk 'NR==5863,NR==7110' App.tsx)",
-      "mcp__Claude_Preview__preview_start"
+      "mcp__Claude_Preview__preview_start",
+      "Skill(Snitch-CRM-1:impeccable)",
+      "Skill(Snitch-CRM-1:impeccable:*)",
+      "Bash(awk -F: '$2 < 8090')",
+      "Bash(awk -F: '{if \\($1 < 8090\\) print}')",
+      "Bash(awk -F: '{if \\($1 < 3980\\) print}')",
+      "Bash(cat vite.config.ts)",
+      "Bash(cat vite.config.js)",
+      "Bash(awk -F: '{if \\($1 < 827\\) print}')",
+      "Bash(grep -n \"function AuthorityVenueEvidencePage\\\\|return \\(\\\\s*$\\\\|<div className=\\\\\"grid h-full grid-cols-\\\\[260px\" /Users/madhavpatel/Snitch_1/Snitch-CRM-1/src/App.tsx)",
+      "mcp__Claude_in_Chrome__navigate",
+      "Bash(cat \"/Users/madhavpatel/.claude/projects/-Users-madhavpatel-Snitch-1/6a5cbd74-86e8-4a21-b513-56087fa04c65/tool-results/toolu_01YEm9sBP1bKKaW3VEnyVSBw.json\" | python3 -c \" *)",
+      "WebFetch(domain:bitbucket.org)",
+      "WebFetch(domain:www.bluetooth.com)",
+      "WebSearch",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "Bash(node_modules/.bin/tsc --noEmit --project .)",
+      "Bash(echo \"exit: $?\")"
     ]
   }
 }

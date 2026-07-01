@@ -4153,6 +4153,506 @@
         "relativeIntensity": 1.37
       },
       "createdAt": "2026-06-30T14:15:04.753Z"
+    },
+    {
+      "id": "7086b945-1afc-4f62-a1ef-9e05cb4dd422",
+      "kind": "audio-stem",
+      "fileName": "SC-F9D1FE-other.wav",
+      "mimeType": "audio/wav",
+      "relativePath": "audio-stem/7086b945-1afc-4f62-a1ef-9e05cb4dd422.wav",
+      "sizeBytes": 3530574,
+      "metadata": {
+        "submissionId": "7b52fc2a-f271-43c4-b991-824edb9eb178",
+        "stem": "other",
+        "source": "demucs",
+        "model": "htdemucs",
+        "device": "replicate",
+        "pythonJobId": "8945298b"
+      },
+      "createdAt": "2026-07-01T09:11:25.324Z"
+    },
+    {
+      "id": "30571341-1054-4521-ac4e-e3a4e5d53b45",
+      "kind": "audio-stem",
+      "fileName": "SC-F9D1FE-vocals.wav",
+      "mimeType": "audio/wav",
+      "relativePath": "audio-stem/30571341-1054-4521-ac4e-e3a4e5d53b45.wav",
+      "sizeBytes": 3530574,
+      "metadata": {
+        "submissionId": "7b52fc2a-f271-43c4-b991-824edb9eb178",
+        "stem": "vocals",
+        "source": "demucs",
+        "model": "htdemucs",
+        "device": "replicate",
+        "pythonJobId": "8945298b"
+      },
+      "createdAt": "2026-07-01T09:11:25.325Z"
+    },
+    {
+      "id": "300882f0-0e20-464a-9c09-4f7ca6b2b340",
+      "kind": "audio-stem",
+      "fileName": "SC-F9D1FE-bass.wav",
+      "mimeType": "audio/wav",
+      "relativePath": "audio-stem/300882f0-0e20-464a-9c09-4f7ca6b2b340.wav",
+      "sizeBytes": 3530574,
+      "metadata": {
+        "submissionId": "7b52fc2a-f271-43c4-b991-824edb9eb178",
+        "stem": "bass",
+        "source": "demucs",
+        "model": "htdemucs",
+        "device": "replicate",
+        "pythonJobId": "8945298b"
+      },
+      "createdAt": "2026-07-01T09:11:25.537Z"
+    },
+    {
+      "id": "31ac70c1-86fc-468d-9a95-99c7dc6ac7bd",
+      "kind": "audio-stem",
+      "fileName": "SC-F9D1FE-drums.wav",
+      "mimeType": "audio/wav",
+      "relativePath": "audio-stem/31ac70c1-86fc-468d-9a95-99c7dc6ac7bd.wav",
+      "sizeBytes": 3530574,
+      "metadata": {
+        "submissionId": "7b52fc2a-f271-43c4-b991-824edb9eb178",
+        "stem": "drums",
+        "source": "demucs",
+        "model": "htdemucs",
+        "device": "replicate",
+        "pythonJobId": "8945298b"
+      },
+      "createdAt": "2026-07-01T09:11:25.537Z"
+    },
+    {
+      "id": "8c6449d5-8081-4e1e-abf8-6012dd6d1812",
+      "kind": "derived-audio",
+      "fileName": "SC-F9D1FE.wav",
+      "mimeType": "audio/wav",
+      "relativePath": "derived-audio/8c6449d5-8081-4e1e-abf8-6012dd6d1812.wav",
+      "sizeBytes": 1765326,
+      "metadata": {
+        "submissionId": "7b52fc2a-f271-43c4-b991-824edb9eb178"
+      },
+      "createdAt": "2026-07-01T09:11:27.227Z"
+    },
+    {
+      "id": "68d4cc6f-b1eb-4b70-ad40-382a56cc3f99",
+      "kind": "video-frame",
+      "fileName": "SC-F9D1FE-peak-1.jpg",
+      "mimeType": "image/jpeg",
+      "relativePath": "video-frame/68d4cc6f-b1eb-4b70-ad40-382a56cc3f99.jpg",
+      "sizeBytes": 86848,
+      "metadata": {
+        "submissionId": "7b52fc2a-f271-43c4-b991-824edb9eb178",
+        "timestampSeconds": 4.96,
+        "peakRank": 1,
+        "relativeIntensity": 2.05
+      },
+      "createdAt": "2026-07-01T09:11:27.613Z"
+    },
+    {
+      "id": "20e34636-fbc7-4bff-a838-820e5920eb4e",
+      "kind": "video-frame",
+      "fileName": "SC-F9D1FE-peak-2.jpg",
+      "mimeType": "image/jpeg",
+      "relativePath": "video-frame/20e34636-fbc7-4bff-a838-820e5920eb4e.jpg",
+      "sizeBytes": 149502,
+      "metadata": {
+        "submissionId": "7b52fc2a-f271-43c4-b991-824edb9eb178",
+        "timestampSeconds": 7.48,
+        "peakRank": 2,
+        "relativeIntensity": 1.42
+      },
+      "createdAt": "2026-07-01T09:11:27.613Z"
+    },
+    {
+      "id": "814bf60c-d32e-4567-863d-ac999cdec561",
+      "kind": "video-frame",
+      "fileName": "SC-F9D1FE-peak-3.jpg",
+      "mimeType": "image/jpeg",
+      "relativePath": "video-frame/814bf60c-d32e-4567-863d-ac999cdec561.jpg",
+      "sizeBytes": 119076,
+      "metadata": {
+        "submissionId": "7b52fc2a-f271-43c4-b991-824edb9eb178",
+        "timestampSeconds": 9.88,
+        "peakRank": 3,
+        "relativeIntensity": 2.53
+      },
+      "createdAt": "2026-07-01T09:11:27.613Z"
+    },
+    {
+      "id": "c0a1eda0-115d-4f48-b359-81c0ed551c9e",
+      "kind": "audio-stem",
+      "fileName": "SC-9AEBA2-other.wav",
+      "mimeType": "audio/wav",
+      "relativePath": "audio-stem/c0a1eda0-115d-4f48-b359-81c0ed551c9e.wav",
+      "sizeBytes": 3518286,
+      "metadata": {
+        "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+        "stem": "other",
+        "source": "demucs",
+        "model": "htdemucs",
+        "device": "replicate",
+        "pythonJobId": "8187c32f"
+      },
+      "createdAt": "2026-07-01T14:29:56.753Z"
+    },
+    {
+      "id": "bb519fe4-92c5-4888-9cd0-167895f85c92",
+      "kind": "audio-stem",
+      "fileName": "SC-9AEBA2-bass.wav",
+      "mimeType": "audio/wav",
+      "relativePath": "audio-stem/bb519fe4-92c5-4888-9cd0-167895f85c92.wav",
+      "sizeBytes": 3518286,
+      "metadata": {
+        "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+        "stem": "bass",
+        "source": "demucs",
+        "model": "htdemucs",
+        "device": "replicate",
+        "pythonJobId": "8187c32f"
+      },
+      "createdAt": "2026-07-01T14:29:56.753Z"
+    },
+    {
+      "id": "800163e7-6fb6-4b81-afb5-2383a291cfed",
+      "kind": "audio-stem",
+      "fileName": "SC-9AEBA2-vocals.wav",
+      "mimeType": "audio/wav",
+      "relativePath": "audio-stem/800163e7-6fb6-4b81-afb5-2383a291cfed.wav",
+      "sizeBytes": 3518286,
+      "metadata": {
+        "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+        "stem": "vocals",
+        "source": "demucs",
+        "model": "htdemucs",
+        "device": "replicate",
+        "pythonJobId": "8187c32f"
+      },
+      "createdAt": "2026-07-01T14:29:56.990Z"
+    },
+    {
+      "id": "178cb8d9-65e1-4d12-bdeb-60740f240a24",
+      "kind": "audio-stem",
+      "fileName": "SC-9AEBA2-drums.wav",
+      "mimeType": "audio/wav",
+      "relativePath": "audio-stem/178cb8d9-65e1-4d12-bdeb-60740f240a24.wav",
+      "sizeBytes": 3518286,
+      "metadata": {
+        "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+        "stem": "drums",
+        "source": "demucs",
+        "model": "htdemucs",
+        "device": "replicate",
+        "pythonJobId": "8187c32f"
+      },
+      "createdAt": "2026-07-01T14:29:56.990Z"
+    },
+    {
+      "id": "d5ac99dd-c9d8-4719-88f9-89ba1b03ee05",
+      "kind": "derived-audio",
+      "fileName": "SC-9AEBA2.wav",
+      "mimeType": "audio/wav",
+      "relativePath": "derived-audio/d5ac99dd-c9d8-4719-88f9-89ba1b03ee05.wav",
+      "sizeBytes": 1759182,
+      "metadata": {
+        "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0"
+      },
+      "createdAt": "2026-07-01T14:29:58.813Z"
+    },
+    {
+      "id": "0d589fa8-7629-402a-9de1-5556e6863296",
+      "kind": "video-frame",
+      "fileName": "SC-9AEBA2-peak-3.jpg",
+      "mimeType": "image/jpeg",
+      "relativePath": "video-frame/0d589fa8-7629-402a-9de1-5556e6863296.jpg",
+      "sizeBytes": 139700,
+      "metadata": {
+        "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+        "timestampSeconds": 11.56,
+        "peakRank": 3,
+        "relativeIntensity": 1.65
+      },
+      "createdAt": "2026-07-01T14:29:59.236Z"
+    },
+    {
+      "id": "47d8c064-c49f-426d-8586-ec51c7e4e997",
+      "kind": "video-frame",
+      "fileName": "SC-9AEBA2-peak-2.jpg",
+      "mimeType": "image/jpeg",
+      "relativePath": "video-frame/47d8c064-c49f-426d-8586-ec51c7e4e997.jpg",
+      "sizeBytes": 140219,
+      "metadata": {
+        "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+        "timestampSeconds": 9.16,
+        "peakRank": 2,
+        "relativeIntensity": 1.45
+      },
+      "createdAt": "2026-07-01T14:29:59.236Z"
+    },
+    {
+      "id": "0ba43590-d289-4297-898d-0fd8fa4e3e74",
+      "kind": "video-frame",
+      "fileName": "SC-9AEBA2-peak-1.jpg",
+      "mimeType": "image/jpeg",
+      "relativePath": "video-frame/0ba43590-d289-4297-898d-0fd8fa4e3e74.jpg",
+      "sizeBytes": 141122,
+      "metadata": {
+        "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+        "timestampSeconds": 1.72,
+        "peakRank": 1,
+        "relativeIntensity": 1.81
+      },
+      "createdAt": "2026-07-01T14:29:59.437Z"
+    },
+    {
+      "id": "e2aaef98-ac4f-46b2-8a55-8b47c7395bcb",
+      "kind": "audio-stem",
+      "fileName": "SC-9AEBA2-other.wav",
+      "mimeType": "audio/wav",
+      "relativePath": "audio-stem/e2aaef98-ac4f-46b2-8a55-8b47c7395bcb.wav",
+      "sizeBytes": 3518286,
+      "metadata": {
+        "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+        "stem": "other",
+        "source": "demucs",
+        "model": "htdemucs",
+        "device": "replicate",
+        "pythonJobId": "fe3c6cb6"
+      },
+      "createdAt": "2026-07-01T14:48:03.925Z"
+    },
+    {
+      "id": "d8499e36-9921-4a29-bdea-348abc20b352",
+      "kind": "audio-stem",
+      "fileName": "SC-9AEBA2-vocals.wav",
+      "mimeType": "audio/wav",
+      "relativePath": "audio-stem/d8499e36-9921-4a29-bdea-348abc20b352.wav",
+      "sizeBytes": 3518286,
+      "metadata": {
+        "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+        "stem": "vocals",
+        "source": "demucs",
+        "model": "htdemucs",
+        "device": "replicate",
+        "pythonJobId": "fe3c6cb6"
+      },
+      "createdAt": "2026-07-01T14:48:03.925Z"
+    },
+    {
+      "id": "80e38615-79cc-49c1-8118-790699bf7526",
+      "kind": "audio-stem",
+      "fileName": "SC-9AEBA2-drums.wav",
+      "mimeType": "audio/wav",
+      "relativePath": "audio-stem/80e38615-79cc-49c1-8118-790699bf7526.wav",
+      "sizeBytes": 3518286,
+      "metadata": {
+        "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+        "stem": "drums",
+        "source": "demucs",
+        "model": "htdemucs",
+        "device": "replicate",
+        "pythonJobId": "fe3c6cb6"
+      },
+      "createdAt": "2026-07-01T14:48:03.931Z"
+    },
+    {
+      "id": "215076ed-5dc3-4f61-bd7e-152bfeaed759",
+      "kind": "audio-stem",
+      "fileName": "SC-9AEBA2-bass.wav",
+      "mimeType": "audio/wav",
+      "relativePath": "audio-stem/215076ed-5dc3-4f61-bd7e-152bfeaed759.wav",
+      "sizeBytes": 3518286,
+      "metadata": {
+        "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+        "stem": "bass",
+        "source": "demucs",
+        "model": "htdemucs",
+        "device": "replicate",
+        "pythonJobId": "fe3c6cb6"
+      },
+      "createdAt": "2026-07-01T14:48:03.931Z"
+    },
+    {
+      "id": "8ad9dcc1-9acb-4bca-a8e6-8fea373095a5",
+      "kind": "derived-audio",
+      "fileName": "SC-9AEBA2.wav",
+      "mimeType": "audio/wav",
+      "relativePath": "derived-audio/8ad9dcc1-9acb-4bca-a8e6-8fea373095a5.wav",
+      "sizeBytes": 1759182,
+      "metadata": {
+        "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0"
+      },
+      "createdAt": "2026-07-01T14:48:05.941Z"
+    },
+    {
+      "id": "143882bb-534c-436d-9ab5-39530095b475",
+      "kind": "video-frame",
+      "fileName": "SC-9AEBA2-peak-1.jpg",
+      "mimeType": "image/jpeg",
+      "relativePath": "video-frame/143882bb-534c-436d-9ab5-39530095b475.jpg",
+      "sizeBytes": 141122,
+      "metadata": {
+        "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+        "timestampSeconds": 1.72,
+        "peakRank": 1,
+        "relativeIntensity": 1.69
+      },
+      "createdAt": "2026-07-01T14:48:06.347Z"
+    },
+    {
+      "id": "e526511e-b41d-4058-b6da-254118f9216b",
+      "kind": "video-frame",
+      "fileName": "SC-9AEBA2-peak-3.jpg",
+      "mimeType": "image/jpeg",
+      "relativePath": "video-frame/e526511e-b41d-4058-b6da-254118f9216b.jpg",
+      "sizeBytes": 139700,
+      "metadata": {
+        "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+        "timestampSeconds": 11.56,
+        "peakRank": 3,
+        "relativeIntensity": 1.65
+      },
+      "createdAt": "2026-07-01T14:48:06.347Z"
+    },
+    {
+      "id": "f5d6a2e8-f25c-4061-9f87-5d845bc386b9",
+      "kind": "video-frame",
+      "fileName": "SC-9AEBA2-peak-2.jpg",
+      "mimeType": "image/jpeg",
+      "relativePath": "video-frame/f5d6a2e8-f25c-4061-9f87-5d845bc386b9.jpg",
+      "sizeBytes": 137538,
+      "metadata": {
+        "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+        "timestampSeconds": 6.4,
+        "peakRank": 2,
+        "relativeIntensity": 1.43
+      },
+      "createdAt": "2026-07-01T14:48:06.347Z"
+    },
+    {
+      "id": "548296f4-0948-48f4-99b9-cc06ade55917",
+      "kind": "audio-stem",
+      "fileName": "SC-9AEBA2-bass.wav",
+      "mimeType": "audio/wav",
+      "relativePath": "audio-stem/548296f4-0948-48f4-99b9-cc06ade55917.wav",
+      "sizeBytes": 3518286,
+      "metadata": {
+        "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+        "stem": "bass",
+        "source": "demucs",
+        "model": "htdemucs",
+        "device": "replicate",
+        "pythonJobId": "d70798f4"
+      },
+      "createdAt": "2026-07-01T18:28:58.129Z"
+    },
+    {
+      "id": "faf9c97e-79d4-4da0-bd14-8832c88f21b2",
+      "kind": "audio-stem",
+      "fileName": "SC-9AEBA2-vocals.wav",
+      "mimeType": "audio/wav",
+      "relativePath": "audio-stem/faf9c97e-79d4-4da0-bd14-8832c88f21b2.wav",
+      "sizeBytes": 3518286,
+      "metadata": {
+        "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+        "stem": "vocals",
+        "source": "demucs",
+        "model": "htdemucs",
+        "device": "replicate",
+        "pythonJobId": "d70798f4"
+      },
+      "createdAt": "2026-07-01T18:28:58.129Z"
+    },
+    {
+      "id": "2d2f6b7f-45be-4589-a8fa-7e0a6f6b55ce",
+      "kind": "audio-stem",
+      "fileName": "SC-9AEBA2-drums.wav",
+      "mimeType": "audio/wav",
+      "relativePath": "audio-stem/2d2f6b7f-45be-4589-a8fa-7e0a6f6b55ce.wav",
+      "sizeBytes": 3518286,
+      "metadata": {
+        "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+        "stem": "drums",
+        "source": "demucs",
+        "model": "htdemucs",
+        "device": "replicate",
+        "pythonJobId": "d70798f4"
+      },
+      "createdAt": "2026-07-01T18:28:58.129Z"
+    },
+    {
+      "id": "86015e3c-3dcd-4d08-a238-4ce8439df18e",
+      "kind": "audio-stem",
+      "fileName": "SC-9AEBA2-other.wav",
+      "mimeType": "audio/wav",
+      "relativePath": "audio-stem/86015e3c-3dcd-4d08-a238-4ce8439df18e.wav",
+      "sizeBytes": 3518286,
+      "metadata": {
+        "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+        "stem": "other",
+        "source": "demucs",
+        "model": "htdemucs",
+        "device": "replicate",
+        "pythonJobId": "d70798f4"
+      },
+      "createdAt": "2026-07-01T18:28:58.129Z"
+    },
+    {
+      "id": "617aa09d-d22f-43f5-8d48-d4e3f358aa2f",
+      "kind": "derived-audio",
+      "fileName": "SC-9AEBA2.wav",
+      "mimeType": "audio/wav",
+      "relativePath": "derived-audio/617aa09d-d22f-43f5-8d48-d4e3f358aa2f.wav",
+      "sizeBytes": 1759182,
+      "metadata": {
+        "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0"
+      },
+      "createdAt": "2026-07-01T18:29:00.278Z"
+    },
+    {
+      "id": "6b73fe10-67e6-4981-a4bb-1b38d907d3c4",
+      "kind": "video-frame",
+      "fileName": "SC-9AEBA2-peak-1.jpg",
+      "mimeType": "image/jpeg",
+      "relativePath": "video-frame/6b73fe10-67e6-4981-a4bb-1b38d907d3c4.jpg",
+      "sizeBytes": 141122,
+      "metadata": {
+        "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+        "timestampSeconds": 1.72,
+        "peakRank": 1,
+        "relativeIntensity": 1.7
+      },
+      "createdAt": "2026-07-01T18:29:00.682Z"
+    },
+    {
+      "id": "3014ee1a-90e6-4d1d-b4bb-3ba9242ea322",
+      "kind": "video-frame",
+      "fileName": "SC-9AEBA2-peak-3.jpg",
+      "mimeType": "image/jpeg",
+      "relativePath": "video-frame/3014ee1a-90e6-4d1d-b4bb-3ba9242ea322.jpg",
+      "sizeBytes": 152319,
+      "metadata": {
+        "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+        "timestampSeconds": 11.8,
+        "peakRank": 3,
+        "relativeIntensity": 1.71
+      },
+      "createdAt": "2026-07-01T18:29:00.682Z"
+    },
+    {
+      "id": "9eb8ba6a-91cb-4da6-911c-672a3ed6495f",
+      "kind": "video-frame",
+      "fileName": "SC-9AEBA2-peak-2.jpg",
+      "mimeType": "image/jpeg",
+      "relativePath": "video-frame/9eb8ba6a-91cb-4da6-911c-672a3ed6495f.jpg",
+      "sizeBytes": 149252,
+      "metadata": {
+        "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+        "timestampSeconds": 9.28,
+        "peakRank": 2,
+        "relativeIntensity": 1.41
+      },
+      "createdAt": "2026-07-01T18:29:00.682Z"
     }
   ],
   "evidenceSubmissions": [],
@@ -5141,7 +5641,7 @@
         "install_id": "c5fd6571-69ad-48b0-ad28-1e9e58496cac",
         "mobile_user_id": "mobile_bc45b056-f729-463f-955d-448751442315",
         "raw_video_asset_id": "7c7ab771-fd85-4abb-9393-0ddf94b1ebb7",
-        "derived_audio_asset_id": "6bd221d1-216c-43b4-8fc9-b10f497d3dae",
+        "derived_audio_asset_id": "bef1799e-86ff-44f9-89d8-cef36ef08aea",
         "media_sha256": "ddf05a30b8495e966cca345eb9ef09d2f9fcccd11881c4a30965a3f6ef7c6547",
         "duration_seconds": 20,
         "mime_type": "video/quicktime",
@@ -5306,7 +5806,7 @@
         },
         "audio_level_envelope": null,
         "created_at": "2026-06-16T13:25:30.180Z",
-        "updated_at": "2026-06-22T16:35:27.921Z",
+        "updated_at": "2026-07-01T09:11:35.903Z",
         "report_ids": [
           "5c5fe232-6167-488b-b0af-3cc8a3c7c544"
         ]
@@ -7551,7 +8051,7 @@
         "install_id": "c5fd6571-69ad-48b0-ad28-1e9e58496cac",
         "mobile_user_id": "mobile_bc45b056-f729-463f-955d-448751442315",
         "raw_video_asset_id": "d1781f57-de9d-4837-a61b-8f2cd76f649f",
-        "derived_audio_asset_id": "c49be4fe-3c6c-4fe6-a7ac-7565238a6ec4",
+        "derived_audio_asset_id": "619467dc-bc29-4dee-8e93-fc6c64ced104",
         "media_sha256": "7bd1d8320759d0151e7017e9e5bf22927bff4ac988bc5c7d017d84fad5181e8a",
         "duration_seconds": 20,
         "mime_type": "video/quicktime",
@@ -8087,7 +8587,7 @@
         },
         "audio_level_envelope": null,
         "created_at": "2026-06-29T14:48:59.795Z",
-        "updated_at": "2026-06-29T14:54:30.726Z",
+        "updated_at": "2026-07-01T18:29:07.981Z",
         "gps_track_signed": true,
         "gps_track_signed_supported": true,
         "venue_committed": true,
@@ -9050,6 +9550,666 @@
           "submission_id": "c90532b0-b295-4133-a8ac-a9af20afbf57"
         },
         "created_at": "2026-06-30T14:15:05.925Z"
+      },
+      {
+        "id": "9e4c6ea2-46c5-4b2d-a6f0-b56809ea03b3",
+        "kind": "audio-stem",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "audio-stem/7086b945-1afc-4f62-a1ef-9e05cb4dd422.wav",
+        "public_url": null,
+        "file_name": "SC-F9D1FE-other.wav",
+        "mime_type": "audio/wav",
+        "size_bytes": 3530574,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "7b52fc2a-f271-43c4-b991-824edb9eb178",
+          "stem": "other",
+          "source": "demucs",
+          "model": "htdemucs",
+          "device": "replicate",
+          "pythonJobId": "8945298b",
+          "submission_id": "7b52fc2a-f271-43c4-b991-824edb9eb178"
+        },
+        "created_at": "2026-07-01T09:11:26.307Z"
+      },
+      {
+        "id": "6ce2f35c-529f-4f40-bab3-5805df9d1cb2",
+        "kind": "audio-stem",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "audio-stem/30571341-1054-4521-ac4e-e3a4e5d53b45.wav",
+        "public_url": null,
+        "file_name": "SC-F9D1FE-vocals.wav",
+        "mime_type": "audio/wav",
+        "size_bytes": 3530574,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "7b52fc2a-f271-43c4-b991-824edb9eb178",
+          "stem": "vocals",
+          "source": "demucs",
+          "model": "htdemucs",
+          "device": "replicate",
+          "pythonJobId": "8945298b",
+          "submission_id": "7b52fc2a-f271-43c4-b991-824edb9eb178"
+        },
+        "created_at": "2026-07-01T09:11:26.495Z"
+      },
+      {
+        "id": "234efa8f-2626-4052-aee8-be1eba917774",
+        "kind": "audio-stem",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "audio-stem/300882f0-0e20-464a-9c09-4f7ca6b2b340.wav",
+        "public_url": null,
+        "file_name": "SC-F9D1FE-bass.wav",
+        "mime_type": "audio/wav",
+        "size_bytes": 3530574,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "7b52fc2a-f271-43c4-b991-824edb9eb178",
+          "stem": "bass",
+          "source": "demucs",
+          "model": "htdemucs",
+          "device": "replicate",
+          "pythonJobId": "8945298b",
+          "submission_id": "7b52fc2a-f271-43c4-b991-824edb9eb178"
+        },
+        "created_at": "2026-07-01T09:11:26.682Z"
+      },
+      {
+        "id": "d70806df-544f-437b-80e2-dc19589b228c",
+        "kind": "audio-stem",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "audio-stem/31ac70c1-86fc-468d-9a95-99c7dc6ac7bd.wav",
+        "public_url": null,
+        "file_name": "SC-F9D1FE-drums.wav",
+        "mime_type": "audio/wav",
+        "size_bytes": 3530574,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "7b52fc2a-f271-43c4-b991-824edb9eb178",
+          "stem": "drums",
+          "source": "demucs",
+          "model": "htdemucs",
+          "device": "replicate",
+          "pythonJobId": "8945298b",
+          "submission_id": "7b52fc2a-f271-43c4-b991-824edb9eb178"
+        },
+        "created_at": "2026-07-01T09:11:26.870Z"
+      },
+      {
+        "id": "bef1799e-86ff-44f9-89d8-cef36ef08aea",
+        "kind": "derived-audio",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "derived-audio/8c6449d5-8081-4e1e-abf8-6012dd6d1812.wav",
+        "public_url": null,
+        "file_name": "SC-F9D1FE.wav",
+        "mime_type": "audio/wav",
+        "size_bytes": 1765326,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "7b52fc2a-f271-43c4-b991-824edb9eb178",
+          "submission_id": "7b52fc2a-f271-43c4-b991-824edb9eb178"
+        },
+        "created_at": "2026-07-01T09:11:27.606Z"
+      },
+      {
+        "id": "e73a9dd6-77ea-4b6e-a30c-28c7f0b3ef6b",
+        "kind": "video-frame",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "video-frame/68d4cc6f-b1eb-4b70-ad40-382a56cc3f99.jpg",
+        "public_url": null,
+        "file_name": "SC-F9D1FE-peak-1.jpg",
+        "mime_type": "image/jpeg",
+        "size_bytes": 86848,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "7b52fc2a-f271-43c4-b991-824edb9eb178",
+          "timestampSeconds": 4.96,
+          "peakRank": 1,
+          "relativeIntensity": 2.05,
+          "submission_id": "7b52fc2a-f271-43c4-b991-824edb9eb178"
+        },
+        "created_at": "2026-07-01T09:11:28.379Z"
+      },
+      {
+        "id": "561d56b1-d991-4358-8572-40a2f276a864",
+        "kind": "video-frame",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "video-frame/20e34636-fbc7-4bff-a838-820e5920eb4e.jpg",
+        "public_url": null,
+        "file_name": "SC-F9D1FE-peak-2.jpg",
+        "mime_type": "image/jpeg",
+        "size_bytes": 149502,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "7b52fc2a-f271-43c4-b991-824edb9eb178",
+          "timestampSeconds": 7.48,
+          "peakRank": 2,
+          "relativeIntensity": 1.42,
+          "submission_id": "7b52fc2a-f271-43c4-b991-824edb9eb178"
+        },
+        "created_at": "2026-07-01T09:11:28.567Z"
+      },
+      {
+        "id": "9089cea1-8da2-428c-a302-62c03653994c",
+        "kind": "video-frame",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "video-frame/814bf60c-d32e-4567-863d-ac999cdec561.jpg",
+        "public_url": null,
+        "file_name": "SC-F9D1FE-peak-3.jpg",
+        "mime_type": "image/jpeg",
+        "size_bytes": 119076,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "7b52fc2a-f271-43c4-b991-824edb9eb178",
+          "timestampSeconds": 9.88,
+          "peakRank": 3,
+          "relativeIntensity": 2.53,
+          "submission_id": "7b52fc2a-f271-43c4-b991-824edb9eb178"
+        },
+        "created_at": "2026-07-01T09:11:28.755Z"
+      },
+      {
+        "id": "6cd9e834-60b1-49ae-a9b7-110f853e8110",
+        "kind": "audio-stem",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "audio-stem/c0a1eda0-115d-4f48-b359-81c0ed551c9e.wav",
+        "public_url": null,
+        "file_name": "SC-9AEBA2-other.wav",
+        "mime_type": "audio/wav",
+        "size_bytes": 3518286,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+          "stem": "other",
+          "source": "demucs",
+          "model": "htdemucs",
+          "device": "replicate",
+          "pythonJobId": "8187c32f",
+          "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0"
+        },
+        "created_at": "2026-07-01T14:29:57.822Z"
+      },
+      {
+        "id": "d18bf1c0-6dbb-4fb6-80d7-67f54354518e",
+        "kind": "audio-stem",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "audio-stem/bb519fe4-92c5-4888-9cd0-167895f85c92.wav",
+        "public_url": null,
+        "file_name": "SC-9AEBA2-bass.wav",
+        "mime_type": "audio/wav",
+        "size_bytes": 3518286,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+          "stem": "bass",
+          "source": "demucs",
+          "model": "htdemucs",
+          "device": "replicate",
+          "pythonJobId": "8187c32f",
+          "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0"
+        },
+        "created_at": "2026-07-01T14:29:58.029Z"
+      },
+      {
+        "id": "2b566036-09d9-4aff-b727-c91097b349d4",
+        "kind": "audio-stem",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "audio-stem/800163e7-6fb6-4b81-afb5-2383a291cfed.wav",
+        "public_url": null,
+        "file_name": "SC-9AEBA2-vocals.wav",
+        "mime_type": "audio/wav",
+        "size_bytes": 3518286,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+          "stem": "vocals",
+          "source": "demucs",
+          "model": "htdemucs",
+          "device": "replicate",
+          "pythonJobId": "8187c32f",
+          "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0"
+        },
+        "created_at": "2026-07-01T14:29:58.236Z"
+      },
+      {
+        "id": "cb955d82-0729-40f1-bb9c-0e79e883cc57",
+        "kind": "audio-stem",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "audio-stem/178cb8d9-65e1-4d12-bdeb-60740f240a24.wav",
+        "public_url": null,
+        "file_name": "SC-9AEBA2-drums.wav",
+        "mime_type": "audio/wav",
+        "size_bytes": 3518286,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+          "stem": "drums",
+          "source": "demucs",
+          "model": "htdemucs",
+          "device": "replicate",
+          "pythonJobId": "8187c32f",
+          "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0"
+        },
+        "created_at": "2026-07-01T14:29:58.446Z"
+      },
+      {
+        "id": "aae4f08a-98e3-4604-b609-b2038a3b47d1",
+        "kind": "derived-audio",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "derived-audio/d5ac99dd-c9d8-4719-88f9-89ba1b03ee05.wav",
+        "public_url": null,
+        "file_name": "SC-9AEBA2.wav",
+        "mime_type": "audio/wav",
+        "size_bytes": 1759182,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+          "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0"
+        },
+        "created_at": "2026-07-01T14:29:59.228Z"
+      },
+      {
+        "id": "b2ad86fe-f58e-45e8-86f1-8d4f54916fba",
+        "kind": "video-frame",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "video-frame/0d589fa8-7629-402a-9de1-5556e6863296.jpg",
+        "public_url": null,
+        "file_name": "SC-9AEBA2-peak-3.jpg",
+        "mime_type": "image/jpeg",
+        "size_bytes": 139700,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+          "timestampSeconds": 11.56,
+          "peakRank": 3,
+          "relativeIntensity": 1.65,
+          "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0"
+        },
+        "created_at": "2026-07-01T14:30:00.058Z"
+      },
+      {
+        "id": "7ae7b915-fc65-4503-a7f5-2743f0ba851d",
+        "kind": "video-frame",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "video-frame/47d8c064-c49f-426d-8586-ec51c7e4e997.jpg",
+        "public_url": null,
+        "file_name": "SC-9AEBA2-peak-2.jpg",
+        "mime_type": "image/jpeg",
+        "size_bytes": 140219,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+          "timestampSeconds": 9.16,
+          "peakRank": 2,
+          "relativeIntensity": 1.45,
+          "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0"
+        },
+        "created_at": "2026-07-01T14:30:00.276Z"
+      },
+      {
+        "id": "6515b34a-150c-40fd-90d2-2a1e18fb55d1",
+        "kind": "video-frame",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "video-frame/0ba43590-d289-4297-898d-0fd8fa4e3e74.jpg",
+        "public_url": null,
+        "file_name": "SC-9AEBA2-peak-1.jpg",
+        "mime_type": "image/jpeg",
+        "size_bytes": 141122,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+          "timestampSeconds": 1.72,
+          "peakRank": 1,
+          "relativeIntensity": 1.81,
+          "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0"
+        },
+        "created_at": "2026-07-01T14:30:00.484Z"
+      },
+      {
+        "id": "2500ae7a-3d41-4b8f-8723-7eb3442c55a1",
+        "kind": "audio-stem",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "audio-stem/e2aaef98-ac4f-46b2-8a55-8b47c7395bcb.wav",
+        "public_url": null,
+        "file_name": "SC-9AEBA2-other.wav",
+        "mime_type": "audio/wav",
+        "size_bytes": 3518286,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+          "stem": "other",
+          "source": "demucs",
+          "model": "htdemucs",
+          "device": "replicate",
+          "pythonJobId": "fe3c6cb6",
+          "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0"
+        },
+        "created_at": "2026-07-01T14:48:04.968Z"
+      },
+      {
+        "id": "a727ac6a-001e-4401-a5e9-28874184f97d",
+        "kind": "audio-stem",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "audio-stem/d8499e36-9921-4a29-bdea-348abc20b352.wav",
+        "public_url": null,
+        "file_name": "SC-9AEBA2-vocals.wav",
+        "mime_type": "audio/wav",
+        "size_bytes": 3518286,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+          "stem": "vocals",
+          "source": "demucs",
+          "model": "htdemucs",
+          "device": "replicate",
+          "pythonJobId": "fe3c6cb6",
+          "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0"
+        },
+        "created_at": "2026-07-01T14:48:05.172Z"
+      },
+      {
+        "id": "17d53773-9fd2-4e3c-a24e-31012c517e21",
+        "kind": "audio-stem",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "audio-stem/80e38615-79cc-49c1-8118-790699bf7526.wav",
+        "public_url": null,
+        "file_name": "SC-9AEBA2-drums.wav",
+        "mime_type": "audio/wav",
+        "size_bytes": 3518286,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+          "stem": "drums",
+          "source": "demucs",
+          "model": "htdemucs",
+          "device": "replicate",
+          "pythonJobId": "fe3c6cb6",
+          "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0"
+        },
+        "created_at": "2026-07-01T14:48:05.368Z"
+      },
+      {
+        "id": "d5176a6c-acc5-48f8-8ef2-1541b52cbca5",
+        "kind": "audio-stem",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "audio-stem/215076ed-5dc3-4f61-bd7e-152bfeaed759.wav",
+        "public_url": null,
+        "file_name": "SC-9AEBA2-bass.wav",
+        "mime_type": "audio/wav",
+        "size_bytes": 3518286,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+          "stem": "bass",
+          "source": "demucs",
+          "model": "htdemucs",
+          "device": "replicate",
+          "pythonJobId": "fe3c6cb6",
+          "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0"
+        },
+        "created_at": "2026-07-01T14:48:05.559Z"
+      },
+      {
+        "id": "44a82a86-d88d-441c-8046-409615213496",
+        "kind": "derived-audio",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "derived-audio/8ad9dcc1-9acb-4bca-a8e6-8fea373095a5.wav",
+        "public_url": null,
+        "file_name": "SC-9AEBA2.wav",
+        "mime_type": "audio/wav",
+        "size_bytes": 1759182,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+          "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0"
+        },
+        "created_at": "2026-07-01T14:48:06.339Z"
+      },
+      {
+        "id": "f99e5334-5629-4455-82a9-824654a6b6ac",
+        "kind": "video-frame",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "video-frame/143882bb-534c-436d-9ab5-39530095b475.jpg",
+        "public_url": null,
+        "file_name": "SC-9AEBA2-peak-1.jpg",
+        "mime_type": "image/jpeg",
+        "size_bytes": 141122,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+          "timestampSeconds": 1.72,
+          "peakRank": 1,
+          "relativeIntensity": 1.69,
+          "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0"
+        },
+        "created_at": "2026-07-01T14:48:07.118Z"
+      },
+      {
+        "id": "bce2f511-6eb9-49ab-a6e8-b5f57f21b388",
+        "kind": "video-frame",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "video-frame/e526511e-b41d-4058-b6da-254118f9216b.jpg",
+        "public_url": null,
+        "file_name": "SC-9AEBA2-peak-3.jpg",
+        "mime_type": "image/jpeg",
+        "size_bytes": 139700,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+          "timestampSeconds": 11.56,
+          "peakRank": 3,
+          "relativeIntensity": 1.65,
+          "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0"
+        },
+        "created_at": "2026-07-01T14:48:07.309Z"
+      },
+      {
+        "id": "edd395b8-c2ad-47e2-b12e-1279c1778566",
+        "kind": "video-frame",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "video-frame/f5d6a2e8-f25c-4061-9f87-5d845bc386b9.jpg",
+        "public_url": null,
+        "file_name": "SC-9AEBA2-peak-2.jpg",
+        "mime_type": "image/jpeg",
+        "size_bytes": 137538,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+          "timestampSeconds": 6.4,
+          "peakRank": 2,
+          "relativeIntensity": 1.43,
+          "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0"
+        },
+        "created_at": "2026-07-01T14:48:07.502Z"
+      },
+      {
+        "id": "bd0eefda-643c-4a34-8c9a-c1a94abe91e7",
+        "kind": "audio-stem",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "audio-stem/548296f4-0948-48f4-99b9-cc06ade55917.wav",
+        "public_url": null,
+        "file_name": "SC-9AEBA2-bass.wav",
+        "mime_type": "audio/wav",
+        "size_bytes": 3518286,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+          "stem": "bass",
+          "source": "demucs",
+          "model": "htdemucs",
+          "device": "replicate",
+          "pythonJobId": "d70798f4",
+          "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0"
+        },
+        "created_at": "2026-07-01T18:28:59.318Z"
+      },
+      {
+        "id": "9833b798-1815-4c5c-bb99-55501d6c7b5c",
+        "kind": "audio-stem",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "audio-stem/faf9c97e-79d4-4da0-bd14-8832c88f21b2.wav",
+        "public_url": null,
+        "file_name": "SC-9AEBA2-vocals.wav",
+        "mime_type": "audio/wav",
+        "size_bytes": 3518286,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+          "stem": "vocals",
+          "source": "demucs",
+          "model": "htdemucs",
+          "device": "replicate",
+          "pythonJobId": "d70798f4",
+          "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0"
+        },
+        "created_at": "2026-07-01T18:28:59.522Z"
+      },
+      {
+        "id": "80bc51da-15a8-482a-9e82-5fe529f2f804",
+        "kind": "audio-stem",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "audio-stem/2d2f6b7f-45be-4589-a8fa-7e0a6f6b55ce.wav",
+        "public_url": null,
+        "file_name": "SC-9AEBA2-drums.wav",
+        "mime_type": "audio/wav",
+        "size_bytes": 3518286,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+          "stem": "drums",
+          "source": "demucs",
+          "model": "htdemucs",
+          "device": "replicate",
+          "pythonJobId": "d70798f4",
+          "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0"
+        },
+        "created_at": "2026-07-01T18:28:59.720Z"
+      },
+      {
+        "id": "35ed90ad-2470-47f8-a033-d9a6eacd92b1",
+        "kind": "audio-stem",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "audio-stem/86015e3c-3dcd-4d08-a238-4ce8439df18e.wav",
+        "public_url": null,
+        "file_name": "SC-9AEBA2-other.wav",
+        "mime_type": "audio/wav",
+        "size_bytes": 3518286,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+          "stem": "other",
+          "source": "demucs",
+          "model": "htdemucs",
+          "device": "replicate",
+          "pythonJobId": "d70798f4",
+          "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0"
+        },
+        "created_at": "2026-07-01T18:28:59.916Z"
+      },
+      {
+        "id": "619467dc-bc29-4dee-8e93-fc6c64ced104",
+        "kind": "derived-audio",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "derived-audio/617aa09d-d22f-43f5-8d48-d4e3f358aa2f.wav",
+        "public_url": null,
+        "file_name": "SC-9AEBA2.wav",
+        "mime_type": "audio/wav",
+        "size_bytes": 1759182,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+          "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0"
+        },
+        "created_at": "2026-07-01T18:29:00.672Z"
+      },
+      {
+        "id": "0918e6f4-de4c-4a9e-8bd8-37dd68fb273c",
+        "kind": "video-frame",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "video-frame/6b73fe10-67e6-4981-a4bb-1b38d907d3c4.jpg",
+        "public_url": null,
+        "file_name": "SC-9AEBA2-peak-1.jpg",
+        "mime_type": "image/jpeg",
+        "size_bytes": 141122,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+          "timestampSeconds": 1.72,
+          "peakRank": 1,
+          "relativeIntensity": 1.7,
+          "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0"
+        },
+        "created_at": "2026-07-01T18:29:01.487Z"
+      },
+      {
+        "id": "4976aded-8075-4883-88a1-4bafa44f6c0b",
+        "kind": "video-frame",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "video-frame/3014ee1a-90e6-4d1d-b4bb-3ba9242ea322.jpg",
+        "public_url": null,
+        "file_name": "SC-9AEBA2-peak-3.jpg",
+        "mime_type": "image/jpeg",
+        "size_bytes": 152319,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+          "timestampSeconds": 11.8,
+          "peakRank": 3,
+          "relativeIntensity": 1.71,
+          "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0"
+        },
+        "created_at": "2026-07-01T18:29:01.698Z"
+      },
+      {
+        "id": "388d0d22-0b38-4e4d-8c91-312744d416da",
+        "kind": "video-frame",
+        "storage_provider": "local",
+        "bucket": null,
+        "object_key": "video-frame/9eb8ba6a-91cb-4da6-911c-672a3ed6495f.jpg",
+        "public_url": null,
+        "file_name": "SC-9AEBA2-peak-2.jpg",
+        "mime_type": "image/jpeg",
+        "size_bytes": 149252,
+        "sha256": null,
+        "metadata": {
+          "submissionId": "c15510e5-fbe5-484b-b366-3294629ccee0",
+          "timestampSeconds": 9.28,
+          "peakRank": 2,
+          "relativeIntensity": 1.41,
+          "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0"
+        },
+        "created_at": "2026-07-01T18:29:01.895Z"
       }
     ],
     "venues": [
@@ -10261,7 +11421,7 @@
         "artist": "Stevie Wonder",
         "label": "Atlantic Records",
         "rights_org": "BMI",
-        "forensic_summary": "* The audio peaks at 2.92s suggest a moderate to high level of audio activity.\n* Music is clearly audible but sounds more like a direct feed or live performance rather than room playback, given the lack of strong reverberation or echo.\n* There is noticeable crowd noise and ambience, indicating a lively environment, but the audio does not sound overly compressed or clipped.\n* The low-end characteristics seem balanced, without a significant emphasis on bass that might suggest a dance or electronic music setup.\n\nConclusion: The audio likely represents a live performance or presentation in a moderately sized venue.",
+        "forensic_summary": "* The audio appears to have a moderate level of reverberation, suggesting it was recorded in a room with some echo.\n* Music is faintly audible in the background, but it is not clear or prominent.\n* The audio seems to have a significant amount of ambience and crowd noise, which could indicate that it was recorded in a public space with people present.\n* The sound does not have an overly compressed or clipped quality, but the low-end frequencies seem somewhat muffled.\n* The audio likely represents a room playback or a feed with a strong ambient component.\n\nConclusion: The audio appears to be a room playback or feed with a strong ambient component, likely recorded in a public space like a coffee shop.",
         "device_trust_band": "unscored",
         "analyst_status": "unreviewed",
         "export_status": "not_exported",
@@ -10299,66 +11459,65 @@
         "visual_analysis": {
           "playbackContext": "likely_installed_pa",
           "confidence": 0.74,
-          "summary": "The frames suggest an installed PA system in a coffee shop setting.",
+          "summary": "The video appears to show a coffee shop with a possible installed PA speaker and venue identity cues.",
           "visibleEquipment": [
-            "corner-mounted speaker",
-            "recessed lighting"
+            "possible small wall-mounted speaker"
           ],
           "venueIdentitySignals": [
-            "coffee shop tables",
-            "branded wall text"
+            "tables",
+            "crowd",
+            "service area",
+            "branded walls"
           ],
-          "obstructionFlags": [
-            "minor blur"
-          ],
+          "obstructionFlags": [],
           "frameObservations": [
             {
-              "timestampSeconds": 2.92,
-              "observation": "corner-mounted speaker, coffee shop interior"
+              "timestampSeconds": 4.96,
+              "observation": "A small speaker is mounted on a shelf."
             },
             {
-              "timestampSeconds": 5.32,
-              "observation": "corner-mounted speaker, coffee shop interior, people sitting"
+              "timestampSeconds": 7.48,
+              "observation": "People are sitting at tables with no visible personal devices playing music."
             },
             {
-              "timestampSeconds": 10,
-              "observation": "blurry image, possible exit or hallway"
+              "timestampSeconds": 9.88,
+              "observation": "The camera is blurry, making it hard to identify equipment."
             }
           ],
           "modelVersion": "visual-v1",
           "peakWindows": [
             {
               "rank": 1,
-              "startSeconds": 2.52,
-              "endSeconds": 3.32,
-              "timestampSeconds": 2.92,
-              "rms": 0.0045,
-              "relativeIntensity": 1.25,
+              "startSeconds": 4.56,
+              "endSeconds": 5.36,
+              "timestampSeconds": 4.96,
+              "rms": 0.0105,
+              "relativeIntensity": 2.05,
               "clipDurationSeconds": 20.01
             },
             {
               "rank": 2,
-              "startSeconds": 4.92,
-              "endSeconds": 5.72,
-              "timestampSeconds": 5.32,
-              "rms": 0.0094,
-              "relativeIntensity": 2.63,
+              "startSeconds": 7.08,
+              "endSeconds": 7.88,
+              "timestampSeconds": 7.48,
+              "rms": 0.0073,
+              "relativeIntensity": 1.42,
               "clipDurationSeconds": 20.01
             },
             {
               "rank": 3,
-              "startSeconds": 9.6,
-              "endSeconds": 10.4,
-              "timestampSeconds": 10,
-              "rms": 0.0109,
-              "relativeIntensity": 3.05,
+              "startSeconds": 9.48,
+              "endSeconds": 10.28,
+              "timestampSeconds": 9.88,
+              "rms": 0.013,
+              "relativeIntensity": 2.53,
               "clipDurationSeconds": 20.01
             }
           ],
           "signageOcr": {
-            "detectedSignageText": "No inspirational quotes just good coffee",
+            "detectedSignageText": "No inspirational quo just good coffee.",
             "rawTextSnippets": [
-              "No inspirational quotes just good coffee"
+              "No inspirational quo just good coffee."
             ],
             "confidence": 1,
             "modelVersion": "signage-ocr-v1"
@@ -10366,7 +11525,7 @@
         },
         "application_assessment": {
           "locationContext": "inside_venue",
-          "confidence": 0.7,
+          "confidence": 0.6,
           "venueAttributionRisk": 0.2,
           "privateSpaceRisk": 0.1,
           "replayRisk": 0.3,
@@ -10375,16 +11534,17 @@
           "attackReadiness": 0.4,
           "recommendedDisposition": "build_corroboration",
           "reasons": [
-            "matched venue name and address",
-            "visible coffee shop tables and branded wall text",
-            "corner-mounted speaker",
-            "moderate audio activity"
+            "Possible small wall-mounted speaker observed",
+            "Venue identity cues present (tables, crowd, service area, branded walls)",
+            "Audio suggests room playback or feed with strong ambient component"
           ],
           "evidenceGaps": [
-            "geo location delta is small but accuracy is unknown",
-            "limited visual context in some frames"
+            "Blurry frames make equipment identification difficult",
+            "No clear evidence of song playback"
           ],
-          "edgeCaseTags": [],
+          "edgeCaseTags": [
+            "venue_perimeter"
+          ],
           "signalSummary": {
             "geoDistanceMeters": null,
             "averageAccuracyMeters": null,
@@ -10398,7 +11558,7 @@
             "selectedVenueDistanceStartMeters": null,
             "selectedVenueDistanceEndMeters": null,
             "selectedMatchedAligned": true,
-            "venueCueCount": 4,
+            "venueCueCount": 5,
             "wifiConnected": true,
             "sourceClass": "likely_pa_system",
             "visualPlaybackContext": "likely_installed_pa",
@@ -10431,7 +11591,7 @@
           "modelVersion": "context-reconcile-v1"
         },
         "venue_resolution_review": {
-          "evaluatedAt": "2026-06-22T16:35:21.256Z",
+          "evaluatedAt": "2026-07-01T09:11:33.112Z",
           "policy": "recommend_only_never_autocorrect",
           "userSelectedVenue": "Bean Theory Coffee",
           "systemRecommendedVenue": "Bean Theory Coffee",
@@ -10580,7 +11740,7 @@
               "signals": []
             },
             {
-              "name": "hazeandcocafe",
+              "name": "Hazeandcocafe",
               "placeProviderId": "ChIJA_w4mcG55zsRAArLMTw5LqM",
               "isUserSelected": false,
               "distanceMeters": 23,
@@ -10656,20 +11816,20 @@
         },
         "merchant_master_id": null,
         "created_at": "2026-06-16T13:25:39.703Z",
-        "updated_at": "2026-06-30T15:15:33.013Z",
+        "updated_at": "2026-07-01T09:11:35.903Z",
         "matched_track_resolution": {
           "status": "resolved",
           "owner": "pipeline",
-          "reason": "isrc_resolved_via_musicbrainz_backfill",
+          "reason": "isrc_resolved_via_acrcloud",
           "resolved_value": "dc66e35d-cfff-465b-bde6-22585324d3cc",
-          "resolved_at": null
+          "resolved_at": "2026-07-01T09:11:35.903Z"
         },
         "venue_resolution": {
           "status": "resolved",
           "owner": "pipeline",
           "reason": "selected_venue_matched_registry",
           "resolved_value": "9291f3e9-fc87-4547-878a-743c05f95ab0",
-          "resolved_at": "2026-06-22T16:35:27.921Z"
+          "resolved_at": "2026-07-01T09:11:35.903Z"
         },
         "rights_owner_resolution": {
           "status": "pending_analyst_review",
@@ -10704,24 +11864,21 @@
           ]
         },
         "ai_review_brief": {
-          "one_line": "Song identified with high confidence, venue type and playback method are partially corroborated.",
+          "one_line": "Song identified, but venue details and ownership are unconfirmed.",
           "agreements": [
-            "source_analysis and visual_playback both indicate a likely PA system playback",
-            "declared_context and context_reconciliation agree on a commercial public space"
+            "source_analysis and visual_playback both indicate venue PA system playback"
           ],
-          "conflicts": [
-            "declared_context says 10_50 crowd but source_analysis and visual_playback indicate a smaller setup"
-          ],
+          "conflicts": [],
           "unresolved": [
             "matched_track_id",
             "rights_owner_org_id",
             "merchant_master_id"
           ],
           "cited_signals": [
+            "song_match",
             "source_analysis",
             "visual_playback",
-            "declared_context",
-            "context_reconciliation"
+            "declared_context"
           ],
           "caveat": "machine-generated assistance; not a disposition",
           "model": "meta-llama/llama-4-scout-17b-16e-instruct",
@@ -10732,7 +11889,7 @@
           "provider": "demucs",
           "model": "htdemucs",
           "device": "replicate",
-          "jobId": "19d50be5",
+          "jobId": "8945298b",
           "preferredStem": "other",
           "peakSelectionStem": "other",
           "fingerprintStem": null,
@@ -10747,7 +11904,7 @@
               "startSeconds": 12,
               "endSeconds": 20,
               "score": 0.0368,
-              "vocalsRms": 0.0669,
+              "vocalsRms": 0.0671,
               "sourceRms": 0.0791
             },
             {
@@ -10756,7 +11913,7 @@
               "startSeconds": 0,
               "endSeconds": 20.01,
               "score": 0.0241,
-              "vocalsRms": 0.0591,
+              "vocalsRms": 0.059,
               "sourceRms": 0.0663
             },
             {
@@ -10764,8 +11921,8 @@
               "type": "window",
               "startSeconds": 4,
               "endSeconds": 12,
-              "score": 0.0207,
-              "vocalsRms": 0.0523,
+              "score": 0.0208,
+              "vocalsRms": 0.052,
               "sourceRms": 0.0557
             },
             {
@@ -10773,27 +11930,27 @@
               "type": "window",
               "startSeconds": 4,
               "endSeconds": 12,
-              "score": 0.0071,
-              "vocalsRms": 0.0523,
-              "sourceRms": 0.0072
+              "score": 0.0084,
+              "vocalsRms": 0.052,
+              "sourceRms": 0.0086
             },
             {
               "stem": "other",
               "type": "full",
               "startSeconds": 0,
               "endSeconds": 20.01,
-              "score": 0.0038,
-              "vocalsRms": 0.0591,
-              "sourceRms": 0.0049
+              "score": 0.0046,
+              "vocalsRms": 0.059,
+              "sourceRms": 0.006
             },
             {
               "stem": "other",
               "type": "window",
               "startSeconds": 12,
               "endSeconds": 20,
-              "score": 0.0011,
-              "vocalsRms": 0.0669,
-              "sourceRms": 0.0014
+              "score": 0.0013,
+              "vocalsRms": 0.0671,
+              "sourceRms": 0.0018
             }
           ],
           "fingerprintAttempts": [
@@ -10803,11 +11960,11 @@
               "startSeconds": 12,
               "endSeconds": 20,
               "score": 0.0368,
-              "vocalsRms": 0.0669,
+              "vocalsRms": 0.0671,
               "sourceRms": 0.0791,
               "passLabel": "original",
               "sourceType": "current",
-              "jobId": "19d50be5",
+              "jobId": "8945298b",
               "ok": false,
               "error": "No music found in audio",
               "details": null,
@@ -10819,11 +11976,43 @@
               "startSeconds": 0,
               "endSeconds": 20.01,
               "score": 0.0241,
-              "vocalsRms": 0.0591,
+              "vocalsRms": 0.059,
               "sourceRms": 0.0663,
               "passLabel": "original",
               "sourceType": "current",
-              "jobId": "19d50be5",
+              "jobId": "8945298b",
+              "ok": true,
+              "error": null,
+              "details": null,
+              "code": null
+            },
+            {
+              "stem": "raw",
+              "type": "window",
+              "startSeconds": 12,
+              "endSeconds": 20,
+              "score": 0.0356,
+              "vocalsRms": 0.0777,
+              "sourceRms": 0.0791,
+              "passLabel": "leveled",
+              "sourceType": "current",
+              "jobId": "1fe73f7d",
+              "ok": false,
+              "error": "No music found in audio",
+              "details": null,
+              "code": null
+            },
+            {
+              "stem": "raw",
+              "type": "full",
+              "startSeconds": 0,
+              "endSeconds": 20.01,
+              "score": 0.0234,
+              "vocalsRms": 0.0684,
+              "sourceRms": 0.0663,
+              "passLabel": "leveled",
+              "sourceType": "current",
+              "jobId": "1fe73f7d",
               "ok": true,
               "error": null,
               "details": null,
@@ -10835,11 +12024,11 @@
               "startSeconds": 12,
               "endSeconds": 20,
               "score": 0.0349,
-              "vocalsRms": 0.0835,
+              "vocalsRms": 0.084,
               "sourceRms": 0.0791,
               "passLabel": "boosted",
               "sourceType": "current",
-              "jobId": "bf4db1cd",
+              "jobId": "63e52105",
               "ok": false,
               "error": "No music found in audio",
               "details": null,
@@ -10851,11 +12040,11 @@
               "startSeconds": 0,
               "endSeconds": 20.01,
               "score": 0.023,
-              "vocalsRms": 0.0735,
+              "vocalsRms": 0.0742,
               "sourceRms": 0.0663,
               "passLabel": "boosted",
               "sourceType": "current",
-              "jobId": "bf4db1cd",
+              "jobId": "63e52105",
               "ok": true,
               "error": null,
               "details": null,
@@ -10865,29 +12054,30 @@
           "stems": [
             {
               "stem": "bass",
-              "assetId": "72d41454-0636-4073-9d58-e422ce57cfd8"
+              "assetId": "234efa8f-2626-4052-aee8-be1eba917774"
             },
             {
               "stem": "drums",
-              "assetId": "ec5eaa45-c7bd-434c-bcc4-5528e51da0cb"
+              "assetId": "d70806df-544f-437b-80e2-dc19589b228c"
             },
             {
               "stem": "other",
-              "assetId": "d747ab41-9384-4a30-838b-60c5edda5426"
+              "assetId": "9e4c6ea2-46c5-4b2d-a6f0-b56809ea03b3"
             },
             {
               "stem": "vocals",
-              "assetId": "64ecf25a-9d40-4203-b26a-c187394ddf2e"
+              "assetId": "6ce2f35c-529f-4f40-bab3-5805df9d1cb2"
             }
           ]
         },
         "frame_asset_ids": [
-          "6a09d0f9-1608-4ecd-b36f-87244174fa6d",
-          "45a5c661-03e4-4c79-9bcd-0b3fcd18c164",
-          "03b8895e-ad1b-449c-9904-2d586724e0cd"
+          "e73a9dd6-77ea-4b6e-a30c-28c7f0b3ef6b",
+          "561d56b1-d991-4358-8572-40a2f276a864",
+          "9089cea1-8da2-428c-a302-62c03653994c"
         ],
-        "isrc": "FRZ029400710",
-        "musicbrainz_id": "dc66e35d-cfff-465b-bde6-22585324d3cc"
+        "isrc": "USRHD0900458",
+        "musicbrainz_id": "dc66e35d-cfff-465b-bde6-22585324d3cc",
+        "upc": "0075679982834"
       },
       {
         "id": "15088d03-7fd7-4d34-b64c-88c940d2efe9",
@@ -12209,7 +13399,7 @@
         "artist": "Metro Boomin, A$AP Rocky, Roisee",
         "label": "Universal Records",
         "rights_org": "ASCAP",
-        "forensic_summary": "* The audio is not clearly audible in the provided excerpt, making it difficult to determine the type of audio or its characteristics.\n* There appears to be some ambience and reverberation present, suggesting that the audio might be a room playback or a live feed with a significant amount of echo.\n* The peak timestamp of 1.72s could indicate a brief moment of loudness or emphasis, but without more context or a clearer audio signal, it's hard to say for certain.\n* No distinct crowd noise or clipping is evident in the excerpt, which might suggest a controlled environment or a low-energy atmosphere.\n* The presence of a possible DJ booth and crowd activity in the visual frame suggests that the venue is set up for a live event or performance.\n\nConclusion: inconclusive.",
+        "forensic_summary": "* The audio seems to be a mix of music and ambient noise, but the music is not clearly audible, suggesting it may be a background element.\n* The audio appears to be a room playback or a live feed with a significant amount of reverberation, given the visible space and crowd activity.\n* Crowd noise is present but not overwhelming, indicating a moderately sized or controlled environment.\n* The audio does not show clear signs of clipping or low-end issues that would suggest a direct feed or heavily amplified music.\n\nConclusion: inconclusive.",
         "device_trust_band": "unscored",
         "analyst_status": "unreviewed",
         "export_status": "not_exported",
@@ -12245,25 +13435,25 @@
         "visual_analysis": {
           "playbackContext": "inconclusive",
           "confidence": 0,
-          "summary": "The frames do not provide clear evidence of installed venue playback or personal device playback.",
+          "summary": "The frames do not provide clear evidence of installed PA speakers, ceiling speakers, compact wall-mounted cafe speakers, DJ booth, mixer, stage, or mic setup. No visible personal device playback like a phone, laptop, or tiny table speaker is seen. Venue identity cues such as signage, menu, branded walls, bar, tables, or crowd are not clearly visible.",
           "visibleEquipment": [],
           "venueIdentitySignals": [],
           "obstructionFlags": [
             "blur",
-            "darkness"
+            "floor-only framing"
           ],
           "frameObservations": [
             {
               "timestampSeconds": 1.72,
-              "observation": "A staircase and a railing are visible, with a blurry view of the outside through a window."
+              "observation": "The frame shows a staircase and a railing with a view of a glass door and lights outside. No clear evidence of playback equipment or venue identity cues."
             },
             {
               "timestampSeconds": 9.28,
-              "observation": "A staircase with black railings and a crate on the floor is visible."
+              "observation": "The frame shows a staircase with a crate on the floor. No clear evidence of playback equipment or venue identity cues."
             },
             {
               "timestampSeconds": 11.8,
-              "observation": "A close-up view of a staircase with black railings is visible."
+              "observation": "The frame shows a close-up of a staircase. No clear evidence of playback equipment or venue identity cues."
             }
           ],
           "modelVersion": "visual-v1",
@@ -12273,8 +13463,8 @@
               "startSeconds": 1.32,
               "endSeconds": 2.12,
               "timestampSeconds": 1.72,
-              "rms": 0.0299,
-              "relativeIntensity": 1.64,
+              "rms": 0.0308,
+              "relativeIntensity": 1.7,
               "clipDurationSeconds": 19.94
             },
             {
@@ -12282,8 +13472,8 @@
               "startSeconds": 8.88,
               "endSeconds": 9.68,
               "timestampSeconds": 9.28,
-              "rms": 0.0264,
-              "relativeIntensity": 1.45,
+              "rms": 0.0255,
+              "relativeIntensity": 1.41,
               "clipDurationSeconds": 19.94
             },
             {
@@ -12291,7 +13481,7 @@
               "startSeconds": 11.4,
               "endSeconds": 12.2,
               "timestampSeconds": 11.8,
-              "rms": 0.0311,
+              "rms": 0.0309,
               "relativeIntensity": 1.71,
               "clipDurationSeconds": 19.94
             }
@@ -12305,24 +13495,26 @@
         },
         "application_assessment": {
           "locationContext": "venue_perimeter",
-          "confidence": 0.5,
-          "venueAttributionRisk": 0.3,
-          "privateSpaceRisk": 0.2,
-          "replayRisk": 0.4,
-          "outletAmbiguityRisk": 0.1,
+          "confidence": 0,
+          "venueAttributionRisk": 0.66,
+          "privateSpaceRisk": 0.33,
+          "replayRisk": 0.66,
+          "outletAmbiguityRisk": 0,
           "farmingRisk": 0,
-          "attackReadiness": 0.2,
+          "attackReadiness": 0,
           "recommendedDisposition": "build_corroboration",
           "reasons": [
-            "geo proximity",
-            "venue identity cues",
-            "limited visual evidence"
+            "blur",
+            "floor-only framing",
+            "near a venue but not clearly inside"
           ],
           "evidenceGaps": [
-            "clear audio",
-            "direct venue confirmation"
+            "visibleEquipment",
+            "venueIdentitySignals"
           ],
-          "edgeCaseTags": [],
+          "edgeCaseTags": [
+            "adjacent_bleed"
+          ],
           "signalSummary": {
             "geoDistanceMeters": null,
             "averageAccuracyMeters": null,
@@ -12369,7 +13561,7 @@
           "modelVersion": "context-reconcile-v1"
         },
         "venue_resolution_review": {
-          "evaluatedAt": "2026-06-29T14:54:28.629Z",
+          "evaluatedAt": "2026-07-01T18:29:05.946Z",
           "policy": "recommend_only_never_autocorrect",
           "userSelectedVenue": "Call Me Bread",
           "systemRecommendedVenue": null,
@@ -12464,15 +13656,6 @@
               "name": "Call Me Bread",
               "placeProviderId": "ChIJcyoonEW55zsRRly0Tf31uKQ",
               "isUserSelected": true,
-              "distanceMeters": 15,
-              "support": 0,
-              "signalCount": 0,
-              "signals": []
-            },
-            {
-              "name": "Hazeandcocafe",
-              "placeProviderId": "ChIJA_w4mcG55zsRAArLMTw5LqM",
-              "isUserSelected": false,
               "distanceMeters": 15,
               "support": 0,
               "signalCount": 0,
@@ -12591,18 +13774,18 @@
         },
         "merchant_master_id": null,
         "matched_track_resolution": {
-          "status": "unresolved",
+          "status": "resolved",
           "owner": "pipeline",
-          "reason": "catalog_not_connected",
-          "resolved_value": null,
-          "resolved_at": null
+          "reason": "isrc_resolved_via_acrcloud",
+          "resolved_value": "USUM72308540",
+          "resolved_at": "2026-07-01T18:29:07.981Z"
         },
         "venue_resolution": {
           "status": "resolved",
           "owner": "pipeline",
           "reason": "selected_venue_matched_registry",
           "resolved_value": "1505964b-5e46-43b2-8317-6920c7dbeffa",
-          "resolved_at": "2026-06-29T14:54:30.726Z"
+          "resolved_at": "2026-07-01T18:29:07.981Z"
         },
         "rights_owner_resolution": {
           "status": "pending_analyst_review",
@@ -12628,7 +13811,6 @@
           "case_model": "single_report",
           "case_grouping_key": "c15510e5-fbe5-484b-b366-3294629ccee0",
           "missing_resolution_fields": [
-            "matched_track_id",
             "rights_owner_org_id",
             "merchant_master_id"
           ],
@@ -12638,12 +13820,12 @@
           ]
         },
         "ai_review_brief": {
-          "one_line": "The reported venue 'Call Me Bread' has insufficient evidence to confirm its type, and the presence of a public performance is unclear.",
+          "one_line": "Song identified as 'Am I Dreaming' by Metro Boomin, A$AP Rocky, Roisee, but venue and ownership details are unclear",
           "agreements": [
             "source_analysis indicates likely small speaker and supports venue playback"
           ],
           "conflicts": [
-            "declared_context claims event type as bar_restaurant_cafe but source_analysis suggests a small venue"
+            "no conflicts detected"
           ],
           "unresolved": [
             "matched_track_id",
@@ -12651,9 +13833,10 @@
             "merchant_master_id"
           ],
           "cited_signals": [
-            "declared_context",
+            "song_match",
             "source_analysis",
-            "venue_resolution"
+            "declared_context",
+            "unresolved_fields"
           ],
           "caveat": "machine-generated assistance; not a disposition",
           "model": "meta-llama/llama-4-scout-17b-16e-instruct",
@@ -12664,7 +13847,7 @@
           "provider": "demucs",
           "model": "htdemucs",
           "device": "replicate",
-          "jobId": "2ddf7067",
+          "jobId": "d70798f4",
           "preferredStem": "other",
           "peakSelectionStem": "other",
           "fingerprintStem": null,
@@ -12678,8 +13861,8 @@
               "type": "window",
               "startSeconds": 11.5,
               "endSeconds": 19.5,
-              "score": 0.036,
-              "vocalsRms": 0.0627,
+              "score": 0.0359,
+              "vocalsRms": 0.0638,
               "sourceRms": 0.0848
             },
             {
@@ -12687,8 +13870,8 @@
               "type": "full",
               "startSeconds": 0,
               "endSeconds": 19.94,
-              "score": 0.0268,
-              "vocalsRms": 0.058,
+              "score": 0.0267,
+              "vocalsRms": 0.0588,
               "sourceRms": 0.0734
             },
             {
@@ -12696,8 +13879,8 @@
               "type": "window",
               "startSeconds": 3.5,
               "endSeconds": 11.5,
-              "score": 0.0252,
-              "vocalsRms": 0.0597,
+              "score": 0.0251,
+              "vocalsRms": 0.0606,
               "sourceRms": 0.0693
             },
             {
@@ -12705,18 +13888,18 @@
               "type": "window",
               "startSeconds": 5,
               "endSeconds": 13,
-              "score": 0.0204,
-              "vocalsRms": 0.0608,
-              "sourceRms": 0.0236
+              "score": 0.0194,
+              "vocalsRms": 0.0617,
+              "sourceRms": 0.0228
             },
             {
               "stem": "other",
               "type": "full",
               "startSeconds": 0,
               "endSeconds": 19.94,
-              "score": 0.0153,
-              "vocalsRms": 0.058,
-              "sourceRms": 0.0199
+              "score": 0.0149,
+              "vocalsRms": 0.0588,
+              "sourceRms": 0.0194
             }
           ],
           "fingerprintAttempts": [
@@ -12725,12 +13908,12 @@
               "type": "window",
               "startSeconds": 11.5,
               "endSeconds": 19.5,
-              "score": 0.036,
-              "vocalsRms": 0.0627,
+              "score": 0.0359,
+              "vocalsRms": 0.0638,
               "sourceRms": 0.0848,
               "passLabel": "original",
               "sourceType": "current",
-              "jobId": "2ddf7067",
+              "jobId": "d70798f4",
               "ok": true,
               "error": null,
               "details": null,
@@ -12741,12 +13924,12 @@
               "type": "window",
               "startSeconds": 11.5,
               "endSeconds": 19.5,
-              "score": 0.0345,
-              "vocalsRms": 0.0766,
+              "score": 0.0344,
+              "vocalsRms": 0.0769,
               "sourceRms": 0.0848,
               "passLabel": "leveled",
               "sourceType": "current",
-              "jobId": "768fdc4f",
+              "jobId": "0a4724f3",
               "ok": true,
               "error": null,
               "details": null,
@@ -12757,12 +13940,12 @@
               "type": "window",
               "startSeconds": 11.5,
               "endSeconds": 19.5,
-              "score": 0.0338,
-              "vocalsRms": 0.083,
+              "score": 0.0339,
+              "vocalsRms": 0.0824,
               "sourceRms": 0.0848,
               "passLabel": "boosted",
               "sourceType": "current",
-              "jobId": "9dadd1ac",
+              "jobId": "17a7e717",
               "ok": true,
               "error": null,
               "details": null,
@@ -12772,29 +13955,45 @@
           "stems": [
             {
               "stem": "bass",
-              "assetId": "1357680f-3a39-462c-a01b-0913474d32c4"
+              "assetId": "bd0eefda-643c-4a34-8c9a-c1a94abe91e7"
             },
             {
               "stem": "drums",
-              "assetId": "d71ab7b1-9be8-45dc-907c-1997b0d55422"
+              "assetId": "80bc51da-15a8-482a-9e82-5fe529f2f804"
             },
             {
               "stem": "other",
-              "assetId": "fcb893de-b586-4845-a372-3c9ce2bfd537"
+              "assetId": "35ed90ad-2470-47f8-a033-d9a6eacd92b1"
             },
             {
               "stem": "vocals",
-              "assetId": "5adcb002-9529-462e-89ca-953a7df20f5e"
+              "assetId": "9833b798-1815-4c5c-bb99-55501d6c7b5c"
             }
           ]
         },
         "frame_asset_ids": [
-          "71130fb9-ba78-4aea-9942-e1ec258dc666",
-          "3b3d45b0-3404-4f08-8878-b5ec50c18814",
-          "1de78239-174b-4f3c-b5e0-bb08fb738c61"
+          "0918e6f4-de4c-4a9e-8bd8-37dd68fb273c",
+          "388d0d22-0b38-4e4d-8c91-312744d416da",
+          "4976aded-8075-4883-88a1-4bafa44f6c0b"
         ],
         "created_at": "2026-06-29T14:49:09.525Z",
-        "updated_at": "2026-06-29T14:54:30.726Z"
+        "updated_at": "2026-07-01T18:29:07.981Z",
+        "analyst_stage": "Monitor / Enrich",
+        "analyst_note": "Admin review — added to permanent case vault for monitoring.",
+        "analyst_audit": [
+          {
+            "id": "3d0c46cc-b8a8-4894-9896-e66e3015db13",
+            "timestamp": "2026-07-01T09:13:29.285Z",
+            "action": "Stage Updated",
+            "actor": "Admin",
+            "previousStage": "New",
+            "newStage": "Monitor / Enrich",
+            "details": "Admin review — added to permanent case vault for monitoring."
+          }
+        ],
+        "isrc": "USUM72308540",
+        "upc": "00602455847393",
+        "musicbrainz_id": null
       }
     ],
     "processing_jobs": [
@@ -16271,6 +17470,699 @@
         "started_at": "2026-06-30T14:12:52.983Z",
         "finished_at": "2026-06-30T14:15:26.093Z",
         "created_at": "2026-06-30T14:12:52.983Z"
+      },
+      {
+        "id": "717263de-c53b-4a26-9019-d19f4e27d9e0",
+        "submission_id": "7b52fc2a-f271-43c4-b991-824edb9eb178",
+        "report_id": "5c5fe232-6167-488b-b0af-3cc8a3c7c544",
+        "case_id": null,
+        "job_type": "full_pipeline",
+        "provider": "internal",
+        "status": "done",
+        "attempt": 1,
+        "input_asset_id": null,
+        "output_asset_ids": [
+          "bef1799e-86ff-44f9-89d8-cef36ef08aea",
+          "e73a9dd6-77ea-4b6e-a30c-28c7f0b3ef6b",
+          "561d56b1-d991-4358-8572-40a2f276a864",
+          "9089cea1-8da2-428c-a302-62c03653994c"
+        ],
+        "request_payload": null,
+        "response_payload": {
+          "song_identified": true,
+          "song_title": "Signed Sealed Delivered I'm Yours",
+          "source_class": "likely_pa_system",
+          "space_class": "COMMERCIAL_PUBLIC",
+          "declaration_agreement": "aligned",
+          "frame_count": 3,
+          "audio_deconstruction": {
+            "status": "completed",
+            "provider": "demucs",
+            "model": "htdemucs",
+            "device": "replicate",
+            "jobId": "8945298b",
+            "preferredStem": "other",
+            "peakSelectionStem": "other",
+            "fingerprintStem": null,
+            "usedForPeakSelection": true,
+            "usedForFingerprinting": false,
+            "summary": "Demucs original pass separated bass, drums, other, vocals. other was used for peak selection. No current-pass fingerprint resolved cleanly.",
+            "error": null,
+            "fingerprintCandidates": [
+              {
+                "stem": "raw",
+                "type": "window",
+                "startSeconds": 12,
+                "endSeconds": 20,
+                "score": 0.0368,
+                "vocalsRms": 0.0671,
+                "sourceRms": 0.0791
+              },
+              {
+                "stem": "raw",
+                "type": "full",
+                "startSeconds": 0,
+                "endSeconds": 20.01,
+                "score": 0.0241,
+                "vocalsRms": 0.059,
+                "sourceRms": 0.0663
+              },
+              {
+                "stem": "raw",
+                "type": "window",
+                "startSeconds": 4,
+                "endSeconds": 12,
+                "score": 0.0208,
+                "vocalsRms": 0.052,
+                "sourceRms": 0.0557
+              },
+              {
+                "stem": "other",
+                "type": "window",
+                "startSeconds": 4,
+                "endSeconds": 12,
+                "score": 0.0084,
+                "vocalsRms": 0.052,
+                "sourceRms": 0.0086
+              },
+              {
+                "stem": "other",
+                "type": "full",
+                "startSeconds": 0,
+                "endSeconds": 20.01,
+                "score": 0.0046,
+                "vocalsRms": 0.059,
+                "sourceRms": 0.006
+              },
+              {
+                "stem": "other",
+                "type": "window",
+                "startSeconds": 12,
+                "endSeconds": 20,
+                "score": 0.0013,
+                "vocalsRms": 0.0671,
+                "sourceRms": 0.0018
+              }
+            ],
+            "fingerprintAttempts": [
+              {
+                "stem": "raw",
+                "type": "window",
+                "startSeconds": 12,
+                "endSeconds": 20,
+                "score": 0.0368,
+                "vocalsRms": 0.0671,
+                "sourceRms": 0.0791,
+                "passLabel": "original",
+                "sourceType": "current",
+                "jobId": "8945298b",
+                "ok": false,
+                "error": "No music found in audio",
+                "details": null,
+                "code": null
+              },
+              {
+                "stem": "raw",
+                "type": "full",
+                "startSeconds": 0,
+                "endSeconds": 20.01,
+                "score": 0.0241,
+                "vocalsRms": 0.059,
+                "sourceRms": 0.0663,
+                "passLabel": "original",
+                "sourceType": "current",
+                "jobId": "8945298b",
+                "ok": true,
+                "error": null,
+                "details": null,
+                "code": null
+              },
+              {
+                "stem": "raw",
+                "type": "window",
+                "startSeconds": 12,
+                "endSeconds": 20,
+                "score": 0.0356,
+                "vocalsRms": 0.0777,
+                "sourceRms": 0.0791,
+                "passLabel": "leveled",
+                "sourceType": "current",
+                "jobId": "1fe73f7d",
+                "ok": false,
+                "error": "No music found in audio",
+                "details": null,
+                "code": null
+              },
+              {
+                "stem": "raw",
+                "type": "full",
+                "startSeconds": 0,
+                "endSeconds": 20.01,
+                "score": 0.0234,
+                "vocalsRms": 0.0684,
+                "sourceRms": 0.0663,
+                "passLabel": "leveled",
+                "sourceType": "current",
+                "jobId": "1fe73f7d",
+                "ok": true,
+                "error": null,
+                "details": null,
+                "code": null
+              },
+              {
+                "stem": "raw",
+                "type": "window",
+                "startSeconds": 12,
+                "endSeconds": 20,
+                "score": 0.0349,
+                "vocalsRms": 0.084,
+                "sourceRms": 0.0791,
+                "passLabel": "boosted",
+                "sourceType": "current",
+                "jobId": "63e52105",
+                "ok": false,
+                "error": "No music found in audio",
+                "details": null,
+                "code": null
+              },
+              {
+                "stem": "raw",
+                "type": "full",
+                "startSeconds": 0,
+                "endSeconds": 20.01,
+                "score": 0.023,
+                "vocalsRms": 0.0742,
+                "sourceRms": 0.0663,
+                "passLabel": "boosted",
+                "sourceType": "current",
+                "jobId": "63e52105",
+                "ok": true,
+                "error": null,
+                "details": null,
+                "code": null
+              }
+            ],
+            "stems": [
+              {
+                "stem": "bass",
+                "assetId": "234efa8f-2626-4052-aee8-be1eba917774"
+              },
+              {
+                "stem": "drums",
+                "assetId": "d70806df-544f-437b-80e2-dc19589b228c"
+              },
+              {
+                "stem": "other",
+                "assetId": "9e4c6ea2-46c5-4b2d-a6f0-b56809ea03b3"
+              },
+              {
+                "stem": "vocals",
+                "assetId": "6ce2f35c-529f-4f40-bab3-5805df9d1cb2"
+              }
+            ]
+          }
+        },
+        "error_message": null,
+        "started_at": "2026-07-01T09:09:57.301Z",
+        "finished_at": "2026-07-01T09:11:35.903Z",
+        "created_at": "2026-07-01T09:09:57.301Z"
+      },
+      {
+        "id": "169114c9-3df9-49b2-94a5-856599cd24e1",
+        "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0",
+        "report_id": "de8b994e-625e-4be7-82a1-f527fe0ea8a7",
+        "case_id": null,
+        "job_type": "full_pipeline",
+        "provider": "internal",
+        "status": "done",
+        "attempt": 1,
+        "input_asset_id": null,
+        "output_asset_ids": [
+          "aae4f08a-98e3-4604-b609-b2038a3b47d1",
+          "6515b34a-150c-40fd-90d2-2a1e18fb55d1",
+          "7ae7b915-fc65-4503-a7f5-2743f0ba851d",
+          "b2ad86fe-f58e-45e8-86f1-8d4f54916fba"
+        ],
+        "request_payload": null,
+        "response_payload": {
+          "song_identified": true,
+          "song_title": "Am I Dreaming",
+          "source_class": "likely_small_speaker",
+          "space_class": "COMMERCIAL_PUBLIC",
+          "declaration_agreement": "aligned",
+          "frame_count": 3,
+          "audio_deconstruction": {
+            "status": "completed",
+            "provider": "demucs",
+            "model": "htdemucs",
+            "device": "replicate",
+            "jobId": "8187c32f",
+            "preferredStem": "other",
+            "peakSelectionStem": "other",
+            "fingerprintStem": null,
+            "usedForPeakSelection": true,
+            "usedForFingerprinting": false,
+            "summary": "Demucs original pass separated bass, drums, other, vocals. other was used for peak selection. No current-pass fingerprint resolved cleanly.",
+            "error": null,
+            "fingerprintCandidates": [
+              {
+                "stem": "raw",
+                "type": "window",
+                "startSeconds": 11.5,
+                "endSeconds": 19.5,
+                "score": 0.0359,
+                "vocalsRms": 0.0637,
+                "sourceRms": 0.0848
+              },
+              {
+                "stem": "raw",
+                "type": "full",
+                "startSeconds": 0,
+                "endSeconds": 19.94,
+                "score": 0.0268,
+                "vocalsRms": 0.0585,
+                "sourceRms": 0.0734
+              },
+              {
+                "stem": "raw",
+                "type": "window",
+                "startSeconds": 3.5,
+                "endSeconds": 11.5,
+                "score": 0.0252,
+                "vocalsRms": 0.0598,
+                "sourceRms": 0.0693
+              },
+              {
+                "stem": "other",
+                "type": "window",
+                "startSeconds": 5,
+                "endSeconds": 13,
+                "score": 0.0193,
+                "vocalsRms": 0.0609,
+                "sourceRms": 0.0229
+              },
+              {
+                "stem": "other",
+                "type": "full",
+                "startSeconds": 0,
+                "endSeconds": 19.94,
+                "score": 0.0149,
+                "vocalsRms": 0.0585,
+                "sourceRms": 0.0193
+              }
+            ],
+            "fingerprintAttempts": [
+              {
+                "stem": "raw",
+                "type": "window",
+                "startSeconds": 11.5,
+                "endSeconds": 19.5,
+                "score": 0.0359,
+                "vocalsRms": 0.0637,
+                "sourceRms": 0.0848,
+                "passLabel": "original",
+                "sourceType": "current",
+                "jobId": "8187c32f",
+                "ok": true,
+                "error": null,
+                "details": null,
+                "code": null
+              },
+              {
+                "stem": "raw",
+                "type": "window",
+                "startSeconds": 11.5,
+                "endSeconds": 19.5,
+                "score": 0.0344,
+                "vocalsRms": 0.0774,
+                "sourceRms": 0.0848,
+                "passLabel": "leveled",
+                "sourceType": "current",
+                "jobId": "ca6b7239",
+                "ok": true,
+                "error": null,
+                "details": null,
+                "code": null
+              },
+              {
+                "stem": "raw",
+                "type": "window",
+                "startSeconds": 11.5,
+                "endSeconds": 19.5,
+                "score": 0.034,
+                "vocalsRms": 0.0813,
+                "sourceRms": 0.0848,
+                "passLabel": "boosted",
+                "sourceType": "current",
+                "jobId": "17d7d96d",
+                "ok": true,
+                "error": null,
+                "details": null,
+                "code": null
+              }
+            ],
+            "stems": [
+              {
+                "stem": "bass",
+                "assetId": "d18bf1c0-6dbb-4fb6-80d7-67f54354518e"
+              },
+              {
+                "stem": "drums",
+                "assetId": "cb955d82-0729-40f1-bb9c-0e79e883cc57"
+              },
+              {
+                "stem": "other",
+                "assetId": "6cd9e834-60b1-49ae-a9b7-110f853e8110"
+              },
+              {
+                "stem": "vocals",
+                "assetId": "2b566036-09d9-4aff-b727-c91097b349d4"
+              }
+            ]
+          }
+        },
+        "error_message": null,
+        "started_at": "2026-07-01T14:27:00.407Z",
+        "finished_at": "2026-07-01T14:30:12.215Z",
+        "created_at": "2026-07-01T14:27:00.409Z"
+      },
+      {
+        "id": "40d10352-1b19-4949-a580-eb32a7a3c2a2",
+        "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0",
+        "report_id": "de8b994e-625e-4be7-82a1-f527fe0ea8a7",
+        "case_id": null,
+        "job_type": "full_pipeline",
+        "provider": "internal",
+        "status": "done",
+        "attempt": 1,
+        "input_asset_id": null,
+        "output_asset_ids": [
+          "44a82a86-d88d-441c-8046-409615213496",
+          "f99e5334-5629-4455-82a9-824654a6b6ac",
+          "edd395b8-c2ad-47e2-b12e-1279c1778566",
+          "bce2f511-6eb9-49ab-a6e8-b5f57f21b388"
+        ],
+        "request_payload": null,
+        "response_payload": {
+          "song_identified": true,
+          "song_title": "Am I Dreaming",
+          "source_class": "likely_small_speaker",
+          "space_class": "COMMERCIAL_PUBLIC",
+          "declaration_agreement": "aligned",
+          "frame_count": 3,
+          "audio_deconstruction": {
+            "status": "completed",
+            "provider": "demucs",
+            "model": "htdemucs",
+            "device": "replicate",
+            "jobId": "fe3c6cb6",
+            "preferredStem": "other",
+            "peakSelectionStem": "other",
+            "fingerprintStem": null,
+            "usedForPeakSelection": true,
+            "usedForFingerprinting": false,
+            "summary": "Demucs original pass separated bass, drums, other, vocals. other was used for peak selection. No current-pass fingerprint resolved cleanly.",
+            "error": null,
+            "fingerprintCandidates": [
+              {
+                "stem": "raw",
+                "type": "window",
+                "startSeconds": 11.5,
+                "endSeconds": 19.5,
+                "score": 0.036,
+                "vocalsRms": 0.0629,
+                "sourceRms": 0.0848
+              },
+              {
+                "stem": "raw",
+                "type": "full",
+                "startSeconds": 0,
+                "endSeconds": 19.94,
+                "score": 0.0268,
+                "vocalsRms": 0.0579,
+                "sourceRms": 0.0734
+              },
+              {
+                "stem": "raw",
+                "type": "window",
+                "startSeconds": 3.5,
+                "endSeconds": 11.5,
+                "score": 0.0252,
+                "vocalsRms": 0.0593,
+                "sourceRms": 0.0693
+              },
+              {
+                "stem": "other",
+                "type": "window",
+                "startSeconds": 5,
+                "endSeconds": 13,
+                "score": 0.0205,
+                "vocalsRms": 0.0604,
+                "sourceRms": 0.0241
+              },
+              {
+                "stem": "other",
+                "type": "full",
+                "startSeconds": 0,
+                "endSeconds": 19.94,
+                "score": 0.0156,
+                "vocalsRms": 0.0579,
+                "sourceRms": 0.0202
+              }
+            ],
+            "fingerprintAttempts": [
+              {
+                "stem": "raw",
+                "type": "window",
+                "startSeconds": 11.5,
+                "endSeconds": 19.5,
+                "score": 0.036,
+                "vocalsRms": 0.0629,
+                "sourceRms": 0.0848,
+                "passLabel": "original",
+                "sourceType": "current",
+                "jobId": "fe3c6cb6",
+                "ok": true,
+                "error": null,
+                "details": null,
+                "code": null
+              },
+              {
+                "stem": "raw",
+                "type": "window",
+                "startSeconds": 11.5,
+                "endSeconds": 19.5,
+                "score": 0.0343,
+                "vocalsRms": 0.0785,
+                "sourceRms": 0.0848,
+                "passLabel": "leveled",
+                "sourceType": "current",
+                "jobId": "8951f39e",
+                "ok": true,
+                "error": null,
+                "details": null,
+                "code": null
+              },
+              {
+                "stem": "raw",
+                "type": "window",
+                "startSeconds": 11.5,
+                "endSeconds": 19.5,
+                "score": 0.0339,
+                "vocalsRms": 0.0823,
+                "sourceRms": 0.0848,
+                "passLabel": "boosted",
+                "sourceType": "current",
+                "jobId": "cb1a0ec6",
+                "ok": true,
+                "error": null,
+                "details": null,
+                "code": null
+              }
+            ],
+            "stems": [
+              {
+                "stem": "bass",
+                "assetId": "d5176a6c-acc5-48f8-8ef2-1541b52cbca5"
+              },
+              {
+                "stem": "drums",
+                "assetId": "17d53773-9fd2-4e3c-a24e-31012c517e21"
+              },
+              {
+                "stem": "other",
+                "assetId": "2500ae7a-3d41-4b8f-8723-7eb3442c55a1"
+              },
+              {
+                "stem": "vocals",
+                "assetId": "a727ac6a-001e-4401-a5e9-28874184f97d"
+              }
+            ]
+          }
+        },
+        "error_message": null,
+        "started_at": "2026-07-01T14:42:11.036Z",
+        "finished_at": "2026-07-01T14:48:21.370Z",
+        "created_at": "2026-07-01T14:42:11.036Z"
+      },
+      {
+        "id": "208131f2-a518-4ed8-ba55-43dc013d7bbf",
+        "submission_id": "c15510e5-fbe5-484b-b366-3294629ccee0",
+        "report_id": "de8b994e-625e-4be7-82a1-f527fe0ea8a7",
+        "case_id": null,
+        "job_type": "full_pipeline",
+        "provider": "internal",
+        "status": "done",
+        "attempt": 1,
+        "input_asset_id": null,
+        "output_asset_ids": [
+          "619467dc-bc29-4dee-8e93-fc6c64ced104",
+          "0918e6f4-de4c-4a9e-8bd8-37dd68fb273c",
+          "388d0d22-0b38-4e4d-8c91-312744d416da",
+          "4976aded-8075-4883-88a1-4bafa44f6c0b"
+        ],
+        "request_payload": null,
+        "response_payload": {
+          "song_identified": true,
+          "song_title": "Am I Dreaming",
+          "source_class": "likely_small_speaker",
+          "space_class": "COMMERCIAL_PUBLIC",
+          "declaration_agreement": "aligned",
+          "frame_count": 3,
+          "audio_deconstruction": {
+            "status": "completed",
+            "provider": "demucs",
+            "model": "htdemucs",
+            "device": "replicate",
+            "jobId": "d70798f4",
+            "preferredStem": "other",
+            "peakSelectionStem": "other",
+            "fingerprintStem": null,
+            "usedForPeakSelection": true,
+            "usedForFingerprinting": false,
+            "summary": "Demucs original pass separated bass, drums, other, vocals. other was used for peak selection. No current-pass fingerprint resolved cleanly.",
+            "error": null,
+            "fingerprintCandidates": [
+              {
+                "stem": "raw",
+                "type": "window",
+                "startSeconds": 11.5,
+                "endSeconds": 19.5,
+                "score": 0.0359,
+                "vocalsRms": 0.0638,
+                "sourceRms": 0.0848
+              },
+              {
+                "stem": "raw",
+                "type": "full",
+                "startSeconds": 0,
+                "endSeconds": 19.94,
+                "score": 0.0267,
+                "vocalsRms": 0.0588,
+                "sourceRms": 0.0734
+              },
+              {
+                "stem": "raw",
+                "type": "window",
+                "startSeconds": 3.5,
+                "endSeconds": 11.5,
+                "score": 0.0251,
+                "vocalsRms": 0.0606,
+                "sourceRms": 0.0693
+              },
+              {
+                "stem": "other",
+                "type": "window",
+                "startSeconds": 5,
+                "endSeconds": 13,
+                "score": 0.0194,
+                "vocalsRms": 0.0617,
+                "sourceRms": 0.0228
+              },
+              {
+                "stem": "other",
+                "type": "full",
+                "startSeconds": 0,
+                "endSeconds": 19.94,
+                "score": 0.0149,
+                "vocalsRms": 0.0588,
+                "sourceRms": 0.0194
+              }
+            ],
+            "fingerprintAttempts": [
+              {
+                "stem": "raw",
+                "type": "window",
+                "startSeconds": 11.5,
+                "endSeconds": 19.5,
+                "score": 0.0359,
+                "vocalsRms": 0.0638,
+                "sourceRms": 0.0848,
+                "passLabel": "original",
+                "sourceType": "current",
+                "jobId": "d70798f4",
+                "ok": true,
+                "error": null,
+                "details": null,
+                "code": null
+              },
+              {
+                "stem": "raw",
+                "type": "window",
+                "startSeconds": 11.5,
+                "endSeconds": 19.5,
+                "score": 0.0344,
+                "vocalsRms": 0.0769,
+                "sourceRms": 0.0848,
+                "passLabel": "leveled",
+                "sourceType": "current",
+                "jobId": "0a4724f3",
+                "ok": true,
+                "error": null,
+                "details": null,
+                "code": null
+              },
+              {
+                "stem": "raw",
+                "type": "window",
+                "startSeconds": 11.5,
+                "endSeconds": 19.5,
+                "score": 0.0339,
+                "vocalsRms": 0.0824,
+                "sourceRms": 0.0848,
+                "passLabel": "boosted",
+                "sourceType": "current",
+                "jobId": "17a7e717",
+                "ok": true,
+                "error": null,
+                "details": null,
+                "code": null
+              }
+            ],
+            "stems": [
+              {
+                "stem": "bass",
+                "assetId": "bd0eefda-643c-4a34-8c9a-c1a94abe91e7"
+              },
+              {
+                "stem": "drums",
+                "assetId": "80bc51da-15a8-482a-9e82-5fe529f2f804"
+              },
+              {
+                "stem": "other",
+                "assetId": "35ed90ad-2470-47f8-a033-d9a6eacd92b1"
+              },
+              {
+                "stem": "vocals",
+                "assetId": "9833b798-1815-4c5c-bb99-55501d6c7b5c"
+              }
+            ]
+          }
+        },
+        "error_message": null,
+        "started_at": "2026-07-01T18:27:43.644Z",
+        "finished_at": "2026-07-01T18:29:07.981Z",
+        "created_at": "2026-07-01T18:27:43.645Z"
       }
     ]
   }
