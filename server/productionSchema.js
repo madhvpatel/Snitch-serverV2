@@ -27,6 +27,7 @@ const now = () => new Date().toISOString();
 // submission time so the production store is self-consistent for migration.
 export const makeMobileUser = ({
     id = `mobile_${uuid()}`,
+    phone_e164 = null,               // primary identifier since 2026-07-15; null on legacy accounts
     email = null,
     display_name = null,
     referral_code = null,
@@ -42,6 +43,7 @@ export const makeMobileUser = ({
     updated_at = now(),
 } = {}) => ({
     id,
+    phone_e164,
     email,
     display_name,
     referral_code,
@@ -151,6 +153,14 @@ export const makeSubmission = ({
     derived_audio_asset_id = null,
     media_sha256 = null,
     duration_seconds = null,
+    capture_mode = 'standard',
+    capture_mode_signed_supported = false,
+    // Venue-based capture protocol: the archetype recipe the app applied for
+    // this capture (fixed_premise_background, nightlife_featured_use, …), and
+    // the evidence grade of the capturing persona. Declared by the client;
+    // validated against known keys at ingest. Neither is signed.
+    capture_protocol = 'unclassified',
+    evidence_grade = 'crowd',
     mime_type = null,
     file_name = null,
     file_size = null,
@@ -161,6 +171,11 @@ export const makeSubmission = ({
     signature_status = 'unsigned_or_unverified',
     payload_signature = false,
     signature_verified_at = null,
+    // The EXACT device_keys ledger row that verified this capture, pinned at
+    // finalize (Device Identity & Key Lifecycle v1 §6). Null on rows finalized
+    // before this column existed — those fall back to install.public_key.
+    signing_device_key_id = null,
+    signing_public_key_fp = null,
     geolocation_start = null,        // { lat, lng } — PostGIS geography later
     geolocation_end = null,
     geolocation_start_raw = null,    // full jsonb incl. altitude/speed/heading
@@ -171,6 +186,7 @@ export const makeSubmission = ({
     selected_venue_context = null,   // jsonb — chosen venue payload
     capture_context = null,          // jsonb (extension) — note/business/gstin/classifier mode
     audio_level_envelope = null,     // jsonb array (extension) — Android RMS envelope
+    client_timings = null,           // jsonb (extension) — on-device stage timings (hash/create/upload ms); latency baseline
     created_at = now(),
     updated_at = now(),
 } = {}) => ({
@@ -183,6 +199,10 @@ export const makeSubmission = ({
     derived_audio_asset_id,
     media_sha256,
     duration_seconds,
+    capture_mode,
+    capture_mode_signed_supported,
+    capture_protocol,
+    evidence_grade,
     mime_type,
     file_name,
     file_size,
@@ -193,6 +213,8 @@ export const makeSubmission = ({
     signature_status,
     payload_signature,
     signature_verified_at,
+    signing_device_key_id,
+    signing_public_key_fp,
     geolocation_start,
     geolocation_end,
     geolocation_start_raw,
@@ -203,6 +225,7 @@ export const makeSubmission = ({
     selected_venue_context,
     capture_context,
     audio_level_envelope,
+    client_timings,
     created_at,
     updated_at,
 });
@@ -261,6 +284,13 @@ export const makeReport = ({
     forensic_summary = null,
     device_trust_band = 'unscored',
     analyst_status = 'unreviewed',
+    // Analyst review state written inline by the stage-transition handler:
+    // analyst_note is the latest human note/reason; analyst_audit is the
+    // append-only stage-change history ({id,timestamp,action,actor,previous/
+    // newStage,details}) the CRM renders as the case audit trail. Both are
+    // first-class columns so pg reads (and the DR restore) never drop them.
+    analyst_note = null,
+    analyst_audit = [],
     export_status = 'not_exported',
     // Two-phase processing marker: 'quick_id' = light ACRCloud-only pass at
     // submit (song + ownership for the snitcher); 'full' = deferred advanced
@@ -328,6 +358,8 @@ export const makeReport = ({
     forensic_summary,
     device_trust_band,
     analyst_status,
+    analyst_note,
+    analyst_audit,
     export_status,
     processing_stage,
     source_analysis,
@@ -396,6 +428,123 @@ export const makeProcessingJob = ({
     created_at,
 });
 
+// device_keys — every signing key ever bound to an install, with a status
+// lifecycle (pending → active → retired | revoked). Exactly one active row per
+// install (the key finalize verifies against). Old keys are NEVER deleted:
+// historical signatures must remain verifiable against the key that was active
+// when they were made (chain-of-custody rule). A differing key presented at
+// re-registration lands here as 'pending' and only activates via the admin
+// rotation-approval endpoint — fixes the silent key-rebind vulnerability.
+export const makeDeviceKey = ({
+    id = uuid(),
+    install_id,
+    public_key,
+    status = 'active',               // pending | active | retired | revoked
+    created_at = now(),
+    activated_at = null,
+    retired_at = null,
+    approved_by = null,              // org user id for approved rotations
+} = {}) => ({
+    id,
+    install_id,
+    public_key,
+    status,
+    created_at,
+    activated_at,
+    retired_at,
+    approved_by,
+});
+
+// identity_events — append-only audit of the enrollment/identity lifecycle
+// (who/which device/which SIM a submission traces back to). Mirrors the
+// submission_events pattern in the migration plan. Event types include:
+// key_enrolled, key_rotation_requested, key_rotation_approved, key_revoked,
+// install_revoked, signup, phone_verified, sim_context_mismatch, ...
+export const makeIdentityEvent = ({
+    id = uuid(),
+    mobile_user_id = null,
+    install_id = null,
+    event_type,
+    actor_type = 'system',           // system | staff | snitcher
+    actor_id = null,
+    payload = {},
+    created_at = now(),
+} = {}) => ({
+    id,
+    mobile_user_id,
+    install_id,
+    event_type,
+    actor_type,
+    actor_id,
+    payload,
+    created_at,
+});
+
+// wifi_observations — one row per Wi-Fi access point visible during a capture
+// (the constellation the client scans on Android). Relational so venue
+// RF-profile matching can query by BSSID instead of digging through the
+// radio_context jsonb. phase = which snapshot the AP appeared in.
+export const makeWifiObservation = ({
+    id = uuid(),
+    submission_id,
+    phase = 'start',                 // start | end
+    bssid,
+    ssid = null,
+    rssi = null,
+    frequency_mhz = null,
+    capabilities = null,
+    is_connected = false,            // true for the AP the device was joined to
+    captured_at = null,
+    created_at = now(),
+} = {}) => ({
+    id,
+    submission_id,
+    phase,
+    bssid,
+    ssid,
+    rssi,
+    frequency_mhz,
+    capabilities,
+    is_connected,
+    captured_at,
+    created_at,
+});
+
+// bluetooth_observations — one row per BLE device advertising near a capture.
+// Audio accessories (Fast Pair speakers, soundbars) corroborate playback
+// hardware; the full device set doubles as a venue fingerprint signal.
+export const makeBluetoothObservation = ({
+    id = uuid(),
+    submission_id,
+    phase = 'start',                 // start | end
+    device_id,
+    display_name = null,
+    inferred_type = null,
+    manufacturer_id = null,
+    manufacturer_name = null,
+    rssi = null,
+    tx_power_level = null,
+    service_uuids = [],
+    is_audio_accessory = false,
+    captured_at = null,
+    created_at = now(),
+} = {}) => ({
+    id,
+    submission_id,
+    phase,
+    device_id,
+    display_name,
+    inferred_type,
+    manufacturer_id,
+    manufacturer_name,
+    rssi,
+    tx_power_level,
+    service_uuids,
+    is_audio_accessory,
+    captured_at,
+    created_at,
+});
+
 // venues — canonical venue records, upserted as captures arrive.
 export const makeVenue = ({
     id = uuid(),
@@ -421,17 +570,72 @@ export const makeVenue = ({
     last_seen_at,
 });
 
+// user_sims — verified phone/carrier for a mobile user; the number an OTP is
+// sent to during re-enrollment (Device Identity & Key Lifecycle v1 §D1).
+// Existing accounts have no phone at signup, so a row is created the first time
+// a phone is verified. One active row per user (prior rows → 'replaced').
+export const makeUserSim = ({
+    id = uuid(),
+    mobile_user_id,
+    phone_e164,
+    carrier_name = null,
+    mcc_mnc = null,
+    status = 'active',               // active | replaced | revoked
+    verified_at = now(),
+    last_seen_at = null,
+} = {}) => ({
+    id,
+    mobile_user_id,
+    phone_e164,
+    carrier_name,
+    mcc_mnc,
+    status,
+    verified_at,
+    last_seen_at,
+});
+
+// enrollment_challenges — single-use, expiry-bound challenge binding a
+// re-enrollment request to {install, new public key, user}. Replay protection
+// that OTP alone does not give (spec §7). Consumed atomically at OTP verify.
+export const makeEnrollmentChallenge = ({
+    id = uuid(),
+    install_id,
+    mobile_user_id,
+    new_public_key,
+    new_public_key_fp,
+    status = 'pending',              // pending | consumed | expired
+    expires_at,
+    created_at = now(),
+    consumed_at = null,
+} = {}) => ({
+    id,
+    install_id,
+    mobile_user_id,
+    new_public_key,
+    new_public_key_fp,
+    status,
+    expires_at,
+    created_at,
+    consumed_at,
+});
+
 // The set of production tables this slice writes. Used by the store to seed
 // empty arrays and by tooling/migration.
 export const PRODUCTION_TABLES = Object.freeze([
     'mobile_users',
     'device_installs',
+    'device_keys',
+    'identity_events',
     'capture_sessions',
     'submissions',
     'assets',
     'venues',
     'reports',
     'processing_jobs',
+    'wifi_observations',
+    'bluetooth_observations',
+    'user_sims',
+    'enrollment_challenges',
 ]);
 
 export const productionTableDefaults = () => Object.fromEntries(

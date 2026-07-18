@@ -1,0 +1,238 @@
+# CI for the Snitch backend + signing contract.
+#
+# Guards the two things that must never silently break:
+#   1. The device-signing payload contract (client/server halves byte-identical)
+#   2. The live v2 capture path (signup → install → session → create → upload →
+#      finalize with a real ECDSA signature), plus the write-once device-key
+#      rotation policy.
+#
+# The e2e jobs run against a scratch server with a throwaway SNITCH_DATA_DIR
+# and no external API keys — every provider integration degrades gracefully.
+#
+# Not in CI (deliberately): source-classifier regression tests — their WAV
+# fixtures live only on the dev machine (server/data/assets/, gitignored).
+# Run `npm --prefix server run test:source` locally before release.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  contract-and-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Signed-payload contract test (no deps needed)
+        run: node server/test-signed-payload-contract.mjs
+
+      - name: Install server dependencies
+        run: npm ci --prefix server
+
+      - name: Lint new/contract modules
+        run: |
+          npm ci
+          npx eslint server/signedPayloadContract.js server/productionStore.js \
+            server/productionSchema.js server/test-signed-payload-contract.mjs \
+            server/scripts/verify-key-rotation.mjs server/db.js \
+            server/scripts/migrate.mjs server/scripts/backfill-postgres.mjs \
+            server/pgMirror.js server/pgProductionSpec.js server/scripts/pg-parity.mjs \
+            server/jobQueue.js server/worker.js server/pgRead.js \
+            server/scripts/check-read-field-coverage.mjs server/scripts/verify-pg-read-path.mjs \
+            server/scripts/verify-read-resilience.mjs server/otpVerifier.js \
+            server/scripts/verify-identity-http.mjs server/scripts/verify-reenrollment.mjs \
+            server/mobileAuth.js
+
+      - name: Start scratch server
+        run: |
+          mkdir -p /tmp/snitch-ci-data
+          PORT=3017 ENABLE_THROW_TEST=1 SNITCH_DATA_DIR=/tmp/snitch-ci-data \
+            SNITCH_OTP_VERIFIER=mock SNITCH_OTP_TEST_CODE=000000 \
+            node server/index.js > /tmp/server.log 2>&1 &
+          echo $! > /tmp/server.pid
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:3017/health > /dev/null && break
+            sleep 1
+          done
+          curl -sf http://localhost:3017/health > /dev/null
+
+      - name: E2E — v2 capture path (lossless + signature verify)
+        run: BASE=http://localhost:3017 SNITCH_DATA_DIR=/tmp/snitch-ci-data node server/scripts/verify-v2-capture.mjs
+
+      - name: E2E — device-key write-once + audited rotation
+        run: BASE=http://localhost:3017 node server/scripts/verify-key-rotation.mjs
+
+      - name: E2E — identity (phone-primary signup, phone verify, OTP re-enrollment)
+        run: BASE=http://localhost:3017 OTP_CODE=000000 node server/scripts/verify-identity-http.mjs
+
+      - name: E2E — chunked/resumable upload (out-of-order, resume, tamper reject)
+        run: BASE=http://localhost:3017 SNITCH_DATA_DIR=/tmp/snitch-ci-data node server/scripts/verify-chunked-upload.mjs
+
+      - name: Read-path field coverage (every production-row field maps to the pg spec)
+        run: SNITCH_DATA_DIR=/tmp/snitch-ci-data node server/scripts/check-read-field-coverage.mjs
+
+      - name: Read resilience — a throwing route returns 500, never crashes the process
+        run: BASE=http://localhost:3017 node server/scripts/verify-read-resilience.mjs
+
+      - name: Server log on failure
+        if: failure()
+        run: tail -100 /tmp/server.log || true
+
+      - name: Stop scratch server
+        if: always()
+        run: kill "$(cat /tmp/server.pid)" 2>/dev/null || true
+
+  postgres-migration-and-dual-write:
+    # Proves, against a throwaway Postgres+PostGIS container (no secrets):
+    #   1. server/migrations/*.sql applies cleanly from scratch.
+    #   2. The live dual-write mirror keeps Postgres in row-level parity with
+    #      the JSON store through the full capture + key-rotation e2e flows.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install server dependencies
+        run: npm ci --prefix server
+      - name: Apply migrations to a throwaway Postgres
+        run: node server/scripts/migrate.mjs
+      - name: Start scratch server (dual store + durable queue, embedded worker)
+        run: |
+          mkdir -p /tmp/snitch-dual-data
+          PORT=3027 SNITCH_STORE_DRIVER=dual PIPELINE_MODE=queue AUTO_ADVANCED=false \
+            SNITCH_DATA_DIR=/tmp/snitch-dual-data \
+            SNITCH_OTP_VERIFIER=mock SNITCH_OTP_TEST_CODE=000000 \
+            node server/index.js > /tmp/dual-server.log 2>&1 &
+          echo $! > /tmp/dual-server.pid
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:3027/health > /dev/null && break
+            sleep 1
+          done
+          curl -sf http://localhost:3027/health > /dev/null
+      - name: E2E — v2 capture path (dual mode)
+        run: BASE=http://localhost:3027 SNITCH_DATA_DIR=/tmp/snitch-dual-data node server/scripts/verify-v2-capture.mjs
+      - name: E2E — device-key rotation (dual mode)
+        run: BASE=http://localhost:3027 node server/scripts/verify-key-rotation.mjs
+
+      - name: E2E — identity + OTP re-enrollment (dual mode → user_sims/enrollment_challenges mirror)
+        run: BASE=http://localhost:3027 OTP_CODE=000000 node server/scripts/verify-identity-http.mjs
+      - name: Wait for the durable queue to drain (quick-id processed)
+        run: |
+          for i in $(seq 1 30); do
+            drained=$(curl -s http://localhost:3027/health | node -e "
+              let s=''; process.stdin.on('data',d=>s+=d).on('end',()=>{
+                const p = JSON.parse(s).pipeline;
+                const busy = (p.queues||[]).reduce((n,q)=>n+q.ready+q.active+q.deferred,0);
+                process.stdout.write(p.workerStarted && busy === 0 ? 'yes' : 'no');
+              });")
+            [ "$drained" = "yes" ] && break
+            sleep 2
+          done
+          curl -s http://localhost:3027/health | node -e "
+            let s=''; process.stdin.on('data',d=>s+=d).on('end',()=>{
+              const p = JSON.parse(s).pipeline;
+              console.log('pipeline:', JSON.stringify(p.queues));
+              const busy = (p.queues||[]).reduce((n,q)=>n+q.ready+q.active+q.deferred,0);
+              if (!p.workerStarted || busy !== 0) process.exit(1);
+            });"
+      - name: Mirror flushed with zero failures
+        run: |
+          curl -s http://localhost:3027/health | node -e "
+            let s=''; process.stdin.on('data',d=>s+=d).on('end',()=>{
+              const m = JSON.parse(s).store.pg_mirror;
+              console.log('mirror:', JSON.stringify(m));
+              if (m.failedFlushes !== 0 || m.mirroredRows === 0) process.exit(1);
+            });"
+      - name: Stop server before parity (quiesce writes)
+        run: kill "$(cat /tmp/dual-server.pid)" && sleep 2
+      - name: Row-level parity (JSON store vs Postgres)
+        run: SNITCH_DATA_DIR=/tmp/snitch-dual-data node server/scripts/pg-parity.mjs
+      - name: Restore drill (pg → JSON) + parity of restored file
+        run: |
+          node server/scripts/pg-parity.mjs --restore /tmp/snitch-restored
+          SNITCH_DATA_DIR=/tmp/snitch-restored node server/scripts/pg-parity.mjs
+      # ── Read path: with driver=pg, reads must come FROM Postgres, not the
+      #    JSON file, and fail closed when pg is down. Boot a fresh pg-mode
+      #    server (inline pipeline, no queue side effects) against the same
+      #    migrated container and run the discriminator e2e.
+      - name: Field coverage on the dual-run store (spec covers every field)
+        run: SNITCH_DATA_DIR=/tmp/snitch-dual-data node server/scripts/check-read-field-coverage.mjs
+      - name: Start scratch server (pg reads — source of truth)
+        run: |
+          PORT=3037 SNITCH_STORE_DRIVER=pg PIPELINE_MODE=inline AUTO_ADVANCED=false \
+            SNITCH_DATA_DIR=/tmp/snitch-dual-data \
+            node server/index.js > /tmp/pg-server.log 2>&1 &
+          echo $! > /tmp/pg-server.pid
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:3037/health > /dev/null && break
+            sleep 1
+          done
+          curl -s http://localhost:3037/health | node -e "
+            let s=''; process.stdin.on('data',d=>s+=d).on('end',()=>{
+              const st = JSON.parse(s).store;
+              console.log('store:', JSON.stringify(st.driver), 'read_source:', JSON.stringify(st.production_read_source));
+              if (st.production_read_source !== 'pg') process.exit(1);
+            });"
+      - name: E2E — reads come from Postgres + fail-closed
+        run: BASE=http://localhost:3037 DATABASE_URL=$DATABASE_URL SNITCH_DATA_DIR=/tmp/snitch-dual-data node server/scripts/verify-pg-read-path.mjs
+      - name: Server log on failure
+        if: failure()
+        run: |
+          tail -60 /tmp/dual-server.log || true
+          tail -60 /tmp/pg-server.log || true
+      - name: Stop scratch servers
+        if: always()
+        run: |
+          kill "$(cat /tmp/dual-server.pid)" 2>/dev/null || true
+          kill "$(cat /tmp/pg-server.pid)" 2>/dev/null || true
+
+  boot-guards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install server dependencies
+        run: npm ci --prefix server
+      - name: Production boot refuses missing secrets
+        run: |
+          set +e
+          NODE_ENV=production node server/index.js > /tmp/boot1.log 2>&1
+          code=$?
+          set -e
+          grep -q "Refusing to start in production without real secrets" /tmp/boot1.log
+          test "$code" -ne 0
+      - name: Production boot refuses DEMO_FORCE_SIGNATURE_VERIFIED
+        run: |
+          set +e
+          NODE_ENV=production PORTAL_JWT_SECRET=x MOBILE_JWT_SECRET=y DEMO_FORCE_SIGNATURE_VERIFIED=true node server/index.js > /tmp/boot2.log 2>&1
+          code=$?
+          set -e
+          grep -q "DEMO_FORCE_SIGNATURE_VERIFIED must not be enabled" /tmp/boot2.log
+          test "$code" -ne 0

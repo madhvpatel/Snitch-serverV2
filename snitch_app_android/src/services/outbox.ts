@@ -1,0 +1,502 @@
+// Durable submission outbox — the D9(b) "background hand-off" from the
+// production migration plan.
+//
+// The moment the snitcher taps submit, the capture is committed LOCALLY:
+// the video moves out of the evictable cache into app document storage and
+// the full submission payload (metadata + signing inputs) persists to
+// AsyncStorage. From then on the agent is free — create → chunked upload →
+// complete → sign+finalize run in the background with retry/backoff, resume
+// after app restarts, and wait out dead venue networks (NetInfo kicks the
+// engine when connectivity returns).
+//
+// Chain of custody is UNCHANGED by this: the media hash was computed at
+// capture, the ECDSA payload is built by the shared signing contract from
+// capture-time values, and the server verifies the assembled bytes against
+// the committed hash at upload-complete AND at finalize/Phase 1. Only *when*
+// the network transfer happens moves — never what is signed.
+
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Crypto from 'expo-crypto';
+import NetInfo from '@react-native-community/netinfo';
+
+import { api, MOBILE_BACKEND_URL } from './api';
+import { signPayload } from './deviceKey';
+import { buildSignedFinalizePayload } from './signedPayloadContract';
+
+const STORAGE_KEY = 'snitch_outbox_v1';
+const OUTBOX_DIR = () => `${FileSystem.documentDirectory}outbox/`;
+const CHUNK_SIZE = 2 * 1024 * 1024; // must stay ≤ server CHUNK_MAX_BYTES (5 MiB)
+const MAX_BACKOFF_MS = 5 * 60 * 1000;
+const TICK_MS = 20 * 1000;
+const DONE_RETENTION_MS = 60 * 60 * 1000;
+
+export type OutboxState =
+  | 'queued' | 'creating' | 'uploading' | 'completing' | 'finalizing'
+  | 'done' | 'blocked';
+
+export type OutboxEntry = {
+  id: string;
+  state: OutboxState;
+  createdAt: string;
+  attempts: number;
+  nextRetryAt: number;
+  error: string | null;
+  // capture payload
+  videoUri: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  mediaHash: string;
+  hashMs: number | null;
+  subData: Record<string, unknown>;
+  gpsTrack: string; // JSON string or ''
+  signingInputs: {
+    installId: string;
+    deviceKeyId: string;
+    sessionId: string;
+    sessionNonce: string;
+    startTime: string;
+    endTime: string;
+    duration: string;
+    startLat: string;
+    startLng: string;
+    endLat: string;
+    endLng: string;
+    preVenuePlaceProviderId: string;
+    captureMode: 'standard' | 'discreet';
+  };
+  // progress
+  submissionId: string | null;
+  reference: string | null;
+  totalChunks: number;
+  uploadedChunks: number[];
+  createMs: number | null;
+  uploadMs: number;
+  doneAt: number | null;
+};
+
+type Listener = () => void;
+
+let entries: OutboxEntry[] = [];
+let loaded = false;
+let processing = false;
+let rerunRequested = false;
+let runtimeStarted = false;
+const listeners = new Set<Listener>();
+
+const emit = () => { listeners.forEach((fn) => { try { fn(); } catch {} }); };
+
+const persist = async () => {
+  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(entries)).catch(() => {});
+};
+
+const load = async () => {
+  if (loaded) return;
+  try {
+    const raw = await AsyncStorage.getItem(STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    entries = Array.isArray(parsed) ? parsed : [];
+  } catch {
+    entries = [];
+  }
+  loaded = true;
+};
+
+export const subscribeOutbox = (fn: Listener): (() => void) => {
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
+};
+
+export const getOutboxEntry = (id: string | undefined | null): OutboxEntry | null =>
+  (id ? entries.find((e) => e.id === id) || null : null);
+
+export const getOutboxEntries = (): OutboxEntry[] => [...entries];
+
+// ── Error classification ──
+// api.request attaches `status` to thrown errors. 4xx = the server understood
+// and refused (bad signature, nonce mismatch, venue commitment…) — retrying
+// the same bytes cannot succeed, so the entry blocks for human attention.
+// Everything else (network down, timeout, 5xx) is transient and retries.
+const isPermanent = (error: any): boolean => {
+  const status = Number(error?.status);
+  return Number.isInteger(status) && status >= 400 && status < 500 && status !== 408 && status !== 429;
+};
+
+const backoffMs = (attempts: number) => Math.min(5000 * 2 ** Math.min(attempts, 6), MAX_BACKOFF_MS);
+
+const parseAudioEnvelope = (value: unknown): number[] | null => {
+  if (typeof value !== 'string' || !value) return null;
+  try {
+    const parsed = JSON.parse(value);
+    if (!Array.isArray(parsed) || parsed.length === 0) return null;
+    return parsed.filter((n) => typeof n === 'number').slice(0, 256);
+  } catch { return null; }
+};
+
+const parseGpsTrackString = (value: string): Record<string, unknown>[] | null => {
+  if (!value) return null;
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) && parsed.length >= 2 ? parsed : null;
+  } catch { return null; }
+};
+
+// Canonical GPS track hash — byte-identical with the server-side computation.
+const computeGpsTrackSha256 = async (track: Record<string, unknown>[] | null): Promise<string | null> => {
+  if (!track || track.length < 2) return null;
+  const canonical = track
+    .map((p) => `${p.capturedAt}|${Number(p.lat).toFixed(8)}|${Number(p.lng).toFixed(8)}`)
+    .join('\n');
+  return Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, canonical);
+};
+
+// ── Enqueue ──
+// Builds the exact createSubmission body the old upload-progress screen built
+// (from the same review-screen route params), moves the video to durable app
+// storage, persists the entry, and kicks the engine. Returns the entry id;
+// after this resolves, the capture survives app death.
+export const enqueueFromReviewParams = async (
+  params: Record<string, any>,
+  auth: { installId: string; deviceKeyId: string },
+  platform: { os: string; version: string },
+  parsers: {
+    parseRadioEvidenceParam: (v: unknown) => unknown;
+    parseDeviceContext: (v: unknown) => unknown;
+  },
+): Promise<string> => {
+  await load();
+  if (!params.videoUri) throw new Error('Recorded video file is missing.');
+  if (!auth.installId || !auth.deviceKeyId) {
+    throw new Error('Device registration is incomplete. Sign in again before submitting this evidence.');
+  }
+
+  const id = `out_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const fileName = params.fileName || `capture-${Date.now()}.mp4`;
+
+  await FileSystem.makeDirectoryAsync(OUTBOX_DIR(), { intermediates: true }).catch(() => {});
+  const durableUri = `${OUTBOX_DIR()}${id}-${fileName}`;
+  await FileSystem.moveAsync({ from: params.videoUri, to: durableUri });
+  const info = await FileSystem.getInfoAsync(durableUri);
+  const fileSize = info.exists ? Number((info as any).size || 0) : Number(params.fileSize) || 0;
+
+  const subData = {
+    session_id: params.sessionId,
+    install_id: auth.installId,
+    device_key_id: auth.deviceKeyId,
+    local_start_time: params.startTime || new Date().toISOString(),
+    local_end_time: params.endTime || new Date().toISOString(),
+    server_offset_start_ms: 0,
+    server_offset_end_ms: 0,
+    start_lat: parseFloat(params.startLat) || null,
+    start_lng: parseFloat(params.startLng) || null,
+    start_accuracy: parseFloat(params.startAccuracy) || null,
+    start_altitude: params.startAltitude ? parseFloat(params.startAltitude) : null,
+    start_speed: params.startSpeed ? parseFloat(params.startSpeed) : null,
+    start_heading: params.startHeading ? parseFloat(params.startHeading) : null,
+    end_lat: parseFloat(params.endLat) || null,
+    end_lng: parseFloat(params.endLng) || null,
+    end_accuracy: parseFloat(params.endAccuracy) || null,
+    end_altitude: params.endAltitude ? parseFloat(params.endAltitude) : null,
+    end_speed: params.endSpeed ? parseFloat(params.endSpeed) : null,
+    end_heading: params.endHeading ? parseFloat(params.endHeading) : null,
+    media_hash: params.mediaHash,
+    file_size: fileSize,
+    mime_type: params.mimeType || 'video/mp4',
+    file_name: fileName,
+    app_version: '1.0.0',
+    os_version: `${platform.os} ${platform.version}`,
+    device_model: platform.os,
+    note: params.note || null,
+    business_name: params.businessName || params.venueName || null,
+    gstin: params.gstin || null,
+    declared_context: {
+      event_type: params.declaredEventType || 'other',
+      music_control: params.declaredMusicControl || 'unknown',
+      ticketed: params.declaredTicketed || 'unknown',
+      audience: params.declaredAudience || 'unknown',
+      crowd_band: params.declaredCrowdBand || 'unknown',
+    },
+    selected_venue_name: params.selectedVenueName || null,
+    selected_venue_address: params.selectedVenueAddress || null,
+    selected_venue_place_provider_id: params.selectedVenuePlaceProviderId || null,
+    selected_venue_provider: params.selectedVenueProvider || null,
+    selected_venue_city: params.selectedVenueCity || null,
+    selected_venue_latitude: params.selectedVenueLatitude ? parseFloat(params.selectedVenueLatitude) : null,
+    selected_venue_longitude: params.selectedVenueLongitude ? parseFloat(params.selectedVenueLongitude) : null,
+    duration_seconds: parseFloat(params.duration) || 0,
+    capture_mode: params.captureMode === 'discreet' ? 'discreet' : 'standard',
+    radio_evidence: parsers.parseRadioEvidenceParam(params.radioEvidence),
+    device_context: parsers.parseDeviceContext(params.deviceContext),
+    audio_level_envelope: parseAudioEnvelope(params.audioEnvelope),
+    source_classifier_mode: params.sourceClassifierMode || 'source-v1',
+    // Venue-based capture protocol (archetype recipe) + evidence grade.
+    // Stored columns on the production submission — deliberately NOT part of
+    // the signed payload, which stays byte-identical with the server contract.
+    capture_protocol: params.captureProtocol || 'unclassified',
+    capture_protocol_version: params.captureProtocolVersion || null,
+    evidence_grade: params.evidenceGrade === 'agent' ? 'agent' : 'crowd',
+  };
+
+  const entry: OutboxEntry = {
+    id,
+    state: 'queued',
+    createdAt: new Date().toISOString(),
+    attempts: 0,
+    nextRetryAt: 0,
+    error: null,
+    videoUri: durableUri,
+    fileName,
+    mimeType: params.mimeType || 'video/mp4',
+    fileSize,
+    mediaHash: params.mediaHash,
+    hashMs: params.hashMs ? parseInt(params.hashMs, 10) : null,
+    subData,
+    gpsTrack: typeof params.gpsTrack === 'string' ? params.gpsTrack : '',
+    signingInputs: {
+      installId: auth.installId,
+      deviceKeyId: auth.deviceKeyId,
+      sessionId: params.sessionId || '',
+      sessionNonce: params.sessionNonce || '',
+      startTime: params.startTime || '',
+      endTime: params.endTime || '',
+      duration: params.duration || '',
+      startLat: params.startLat || '',
+      startLng: params.startLng || '',
+      endLat: params.endLat || '',
+      endLng: params.endLng || '',
+      preVenuePlaceProviderId: params.preVenuePlaceProviderId || '',
+      captureMode: params.captureMode === 'discreet' ? 'discreet' : 'standard',
+    },
+    submissionId: null,
+    reference: null,
+    totalChunks: Math.max(1, Math.ceil(fileSize / CHUNK_SIZE)),
+    uploadedChunks: [],
+    createMs: null,
+    uploadMs: 0,
+    doneAt: null,
+  };
+
+  entries.push(entry);
+  await persist();
+  emit();
+  void processOutbox();
+  return id;
+};
+
+// Spec D5: a capture whose signing key vanished mid-flow (reinstall / keystore
+// wipe) can never be finalized — the new key won't verify against the key active
+// when its session was issued. Invalidate every not-yet-finalized entry so the
+// snitcher recaptures rather than watching it retry forever. Done entries are
+// already committed and untouched. Returns the count invalidated.
+export const invalidateUnfinishedForKeyLoss = async (): Promise<number> => {
+  await load();
+  let count = 0;
+  for (const entry of entries) {
+    if (entry.state !== 'done' && entry.state !== 'blocked') {
+      entry.state = 'blocked';
+      entry.error = 'Device signing key changed (app reinstall). This capture can no longer be verified — please record it again.';
+      count += 1;
+    }
+  }
+  if (count) {
+    await persist();
+    emit();
+  }
+  return count;
+};
+
+export const retryOutboxEntry = async (id: string) => {
+  const entry = getOutboxEntry(id);
+  if (!entry || entry.state !== 'blocked') return;
+  entry.state = entry.submissionId ? 'uploading' : 'queued';
+  entry.attempts = 0;
+  entry.nextRetryAt = 0;
+  entry.error = null;
+  await persist();
+  emit();
+  void processOutbox();
+};
+
+// ── Engine steps ──
+
+const uploadOneChunk = async (entry: OutboxEntry, index: number) => {
+  const position = index * CHUNK_SIZE;
+  const length = Math.min(CHUNK_SIZE, entry.fileSize - position);
+  const base64 = await FileSystem.readAsStringAsync(entry.videoUri, {
+    encoding: FileSystem.EncodingType.Base64,
+    position,
+    length,
+  });
+  // uploadAsync streams raw binary from a file — write the slice to a temp
+  // chunk file so nothing base64-inflated crosses the network.
+  const tempPath = `${FileSystem.cacheDirectory}outbox-chunk-${entry.id}`;
+  await FileSystem.writeAsStringAsync(tempPath, base64, { encoding: FileSystem.EncodingType.Base64 });
+  try {
+    const result = await FileSystem.uploadAsync(
+      `${MOBILE_BACKEND_URL}/api/mobile/v2/capture/submissions/${entry.submissionId}/upload/chunks/${index}`,
+      tempPath,
+      {
+        httpMethod: 'PUT',
+        uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+        headers: {
+          Authorization: `Bearer ${api.getToken() || ''}`,
+          'Content-Type': 'application/octet-stream',
+        },
+      },
+    );
+    if (result.status !== 200) {
+      const error: any = new Error(`Chunk ${index} rejected (HTTP ${result.status}): ${String(result.body).slice(0, 140)}`);
+      error.status = result.status;
+      throw error;
+    }
+  } finally {
+    await FileSystem.deleteAsync(tempPath, { idempotent: true }).catch(() => {});
+  }
+};
+
+const stepEntry = async (entry: OutboxEntry) => {
+  if (entry.state === 'queued') entry.state = 'creating';
+
+  if (entry.state === 'creating') {
+    const startedAt = Date.now();
+    const res = await api.createSubmission(entry.subData);
+    if (!res.submission_id) throw new Error('The server did not accept the submission.');
+    entry.createMs = Date.now() - startedAt;
+    entry.submissionId = res.submission_id;
+    entry.reference = res.reference_id || null;
+    entry.state = 'uploading';
+    await persist();
+    emit();
+  }
+
+  if (entry.state === 'uploading') {
+    // Resume point: ask the server which parts it already has (covers app
+    // restarts mid-upload and even server restarts — chunks persist on disk).
+    const remote = await api.getChunkStatus(entry.submissionId as string);
+    if (remote.uploaded) {
+      entry.state = 'finalizing';
+    } else {
+      entry.uploadedChunks = Array.isArray(remote.received) ? remote.received : [];
+      await persist();
+      emit();
+      for (let i = 0; i < entry.totalChunks; i += 1) {
+        if (entry.uploadedChunks.includes(i)) continue;
+        const startedAt = Date.now();
+        await uploadOneChunk(entry, i);
+        entry.uploadMs += Date.now() - startedAt;
+        entry.uploadedChunks = [...entry.uploadedChunks, i];
+        await persist();
+        emit();
+      }
+      entry.state = 'completing';
+      await persist();
+      emit();
+    }
+  }
+
+  if (entry.state === 'completing') {
+    const startedAt = Date.now();
+    await api.completeChunkedUpload(entry.submissionId as string, {
+      total_chunks: entry.totalChunks,
+      file_name: entry.fileName,
+      mime_type: entry.mimeType,
+    });
+    entry.uploadMs += Date.now() - startedAt;
+    entry.state = 'finalizing';
+    await persist();
+    emit();
+  }
+
+  if (entry.state === 'finalizing') {
+    const gpsTrack = parseGpsTrackString(entry.gpsTrack);
+    const gpsTrackSha256 = await computeGpsTrackSha256(gpsTrack);
+    const s = entry.signingInputs;
+    // Same shared contract, same capture-time values as the old foreground
+    // flow — the signature is over WHAT was captured, not when it uploads.
+    const signed = buildSignedFinalizePayload({
+      installId: s.installId,
+      deviceKeyId: s.deviceKeyId,
+      sessionId: s.sessionId,
+      sessionNonce: s.sessionNonce,
+      mediaSha256: entry.mediaHash,
+      localStartTime: s.startTime,
+      localEndTime: s.endTime,
+      durationSeconds: s.duration,
+      startLat: s.startLat,
+      startLng: s.startLng,
+      endLat: s.endLat,
+      endLng: s.endLng,
+      gpsTrackSha256,
+      selectedVenuePlaceProviderId: s.preVenuePlaceProviderId,
+      // Defaulting old persisted outbox rows to standard lets an upgraded app
+      // finish their upload while making every newly-built signature explicit.
+      captureMode: s.captureMode || 'standard',
+    });
+    const attestation = await signPayload(signed)
+      .then((signature) => ({ signature, signed }))
+      .catch(() => null);
+    await api.finalizeSubmission(entry.submissionId as string, entry.mediaHash, attestation, gpsTrack, {
+      hash_ms: entry.hashMs,
+      create_ms: entry.createMs,
+      upload_ms: entry.uploadMs,
+      file_size: entry.fileSize,
+    });
+    entry.state = 'done';
+    entry.doneAt = Date.now();
+    entry.error = null;
+    await FileSystem.deleteAsync(entry.videoUri, { idempotent: true }).catch(() => {});
+    await persist();
+    emit();
+  }
+};
+
+export const processOutbox = async () => {
+  if (processing) { rerunRequested = true; return; }
+  processing = true;
+  try {
+    await load();
+    const now = Date.now();
+    for (const entry of entries) {
+      if (entry.state === 'done' || entry.state === 'blocked') continue;
+      if (entry.nextRetryAt > now) continue;
+      try {
+        await stepEntry(entry);
+      } catch (error: any) {
+        entry.attempts += 1;
+        entry.error = error?.message || 'Upload failed';
+        if (isPermanent(error)) {
+          entry.state = 'blocked';
+        } else {
+          entry.nextRetryAt = Date.now() + backoffMs(entry.attempts);
+        }
+        await persist();
+        emit();
+      }
+    }
+    // Done-entry hygiene: keep them long enough for the evidence-saved screen,
+    // then drop.
+    const before = entries.length;
+    entries = entries.filter((e) => !(e.state === 'done' && e.doneAt && Date.now() - e.doneAt > DONE_RETENTION_MS));
+    if (entries.length !== before) await persist();
+  } finally {
+    processing = false;
+    if (rerunRequested) {
+      rerunRequested = false;
+      void processOutbox();
+    }
+  }
+};
+
+// Call once from app bootstrap (AuthContext). Resumes anything left over from
+// a previous app run, then keeps trying on an interval and whenever
+// connectivity comes back.
+export const startOutboxRuntime = () => {
+  if (runtimeStarted) return;
+  runtimeStarted = true;
+  void processOutbox();
+  setInterval(() => { void processOutbox(); }, TICK_MS);
+  NetInfo.addEventListener((state) => {
+    if (state.isConnected) void processOutbox();
+  });
+};

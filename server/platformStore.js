@@ -5,6 +5,8 @@ import { fileURLToPath } from 'url';
 import { mergeSeedRecords, seedContributors, seedTariffTable } from './platformRewards.js';
 import { canonicalCollectionDefaults } from './schema.js';
 import { productionTableDefaults } from './productionSchema.js';
+import { mirrorMode, snapshotProductionTables, flushProductionMirror } from './pgMirror.js';
+import { hydrateProductionFromPg } from './pgRead.js';
 
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.SNITCH_DATA_DIR
@@ -283,7 +285,10 @@ const parsePlatformData = (content) => {
     };
 };
 
-export const readPlatformData = async () => {
+// Reads the JSON store with corruption recovery (primary → backup → fresh).
+// This is the whole store: legacy top-level collections AND the production.*
+// subtree as held on disk.
+const readJsonPlatformData = async () => {
     await ensureStore();
 
     const tryRead = async (filename) => {
@@ -323,6 +328,21 @@ export const readPlatformData = async () => {
     }
 };
 
+// In SNITCH_STORE_DRIVER=pg, Postgres is the system of record for the
+// production.* subtree, so we overlay it with rows hydrated from pg; the legacy
+// top-level collections (caseLedger, reports, cases, orgs, …) are not in pg and
+// stay JSON-sourced. The overlay sits OUTSIDE readJsonPlatformData's recovery
+// path on purpose: a pg failure must propagate (fail-closed) and never be
+// mistaken for file corruption, so we don't silently serve a stale JSON copy
+// when pg — the authority — is unreachable. dual/json modes read JSON unchanged.
+export const readPlatformData = async () => {
+    const data = await readJsonPlatformData();
+    if (mirrorMode() === 'pg') {
+        data.production = await hydrateProductionFromPg();
+    }
+    return data;
+};
+
 export const writePlatformData = async (data, options = {}) => {
     await writePlatformDataAtomically(JSON.stringify(data, null, 2), options);
 };
@@ -330,8 +350,24 @@ export const writePlatformData = async (data, options = {}) => {
 export const mutatePlatformData = async (mutator) => {
     const nextMutation = mutationQueue.then(async () => {
         const data = await readPlatformData();
+        // Postgres write-through (SNITCH_STORE_DRIVER=dual|pg): snapshot the
+        // production tables before the mutator, diff after, upsert changed rows.
+        // See pgMirror.js for the mode semantics and failure-bias rationale.
+        const mode = mirrorMode();
+        const before = mode === 'off' ? null : snapshotProductionTables(data);
         const result = await mutator(data);
-        await writePlatformData(data);
+
+        if (mode === 'pg') {
+            // Postgres is the system of record: it commits BEFORE the JSON
+            // read-model write, and a pg failure fails the whole mutation.
+            await flushProductionMirror({ before, data, fatal: true });
+            await writePlatformData(data);
+        } else {
+            await writePlatformData(data);
+            if (mode === 'dual') {
+                await flushProductionMirror({ before, data, fatal: false });
+            }
+        }
         return result;
     });
 
@@ -389,6 +425,41 @@ const writeAssetBuffer = async ({ assetId = crypto.randomUUID(), buffer, fileNam
         sizeBytes: buffer.length,
         createdAt: new Date().toISOString()
     };
+};
+
+// Moves an already-on-disk file (e.g. a multer temp file) into the asset
+// store without ever holding the bytes in memory — the fix for buffering
+// whole 30MB videos in RAM per upload (multer.memoryStorage). Rename when
+// same-device; copy+unlink across devices (tmpdir is often a different mount).
+export const saveAssetFromFile = async ({ sourcePath, fileName, mimeType, kind, metadata = {} }) => {
+    await ensureStore();
+    const assetId = crypto.randomUUID();
+    const extension = inferExtension(fileName, mimeType);
+    const relativePath = path.join(kind, `${assetId}${extension}`);
+    const absolutePath = path.join(ASSET_DIR, relativePath);
+
+    await fs.mkdir(path.dirname(absolutePath), { recursive: true });
+    try {
+        await fs.rename(sourcePath, absolutePath);
+    } catch (error) {
+        if (error.code !== 'EXDEV') throw error;
+        await fs.copyFile(sourcePath, absolutePath);
+        await fs.unlink(sourcePath).catch(() => {});
+    }
+    const stats = await fs.stat(absolutePath);
+
+    const assetRecord = buildAssetRecord({
+        assetId,
+        kind,
+        fileName: fileName || `${assetId}${extension}`,
+        mimeType: mimeType || 'application/octet-stream',
+        relativePath,
+        sizeBytes: stats.size,
+        metadata,
+        createdAt: new Date().toISOString(),
+    });
+    await registerAssetRecord(assetRecord);
+    return assetRecord;
 };
 
 export const registerAssetRecord = async (assetRecord) => mutatePlatformData((data) => {
@@ -485,9 +556,21 @@ export const findUserByEmail = async (email) => {
     return data.orgUsers.find((user) => user.email.toLowerCase() === email.toLowerCase()) || null;
 };
 
+// Email is OPTIONAL on mobile accounts (phone is the primary identifier since
+// 2026-07-15) — guard the null before lowercasing.
 export const findMobileUserByEmail = async (email) => {
+    const needle = String(email || '').trim().toLowerCase();
+    if (!needle) return null;
     const data = await readPlatformData();
-    return data.mobileUsers.find((user) => user.email.toLowerCase() === email.toLowerCase()) || null;
+    return data.mobileUsers.find((user) => (user.email || '').toLowerCase() === needle) || null;
+};
+
+// Primary identifier lookup: the E.164 phone the account was created with.
+export const findMobileUserByPhone = async (phoneE164) => {
+    const needle = String(phoneE164 || '').trim();
+    if (!needle) return null;
+    const data = await readPlatformData();
+    return data.mobileUsers.find((user) => user.phoneE164 === needle) || null;
 };
 
 export const findMobileUserById = async (userId) => {

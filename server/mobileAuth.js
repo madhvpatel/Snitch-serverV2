@@ -4,10 +4,13 @@ import jwt from 'jsonwebtoken';
 import {
     createPasswordRecord,
     findMobileUserByEmail,
+    findMobileUserByPhone,
     readPlatformData,
     mutatePlatformData,
     verifyPassword,
 } from './platformStore.js';
+
+const E164_RE = /^\+[1-9]\d{6,14}$/;
 
 const MOBILE_JWT_SECRET = process.env.MOBILE_JWT_SECRET || process.env.PORTAL_JWT_SECRET || 'snitch-mobile-dev-secret';
 
@@ -20,7 +23,8 @@ const buildMobileAuthPayload = (user) => ({
 
 const buildMobileUserPublic = (user) => ({
     user_id: user.id,
-    email: user.email,
+    phone_e164: user.phoneE164 || null,
+    email: user.email || null,
     display_name: user.displayName,
     trust_tier: user.trustTier,
     referral_code: user.referralCode || null,
@@ -28,14 +32,26 @@ const buildMobileUserPublic = (user) => ({
 
 const createMobileToken = (user) => jwt.sign(buildMobileAuthPayload(user), MOBILE_JWT_SECRET, { expiresIn: '30d' });
 
-export const signupMobileUser = async ({ email, password, displayName, display_name, referralCode, referral_code }) => {
-    const normalizedEmail = String(email || '').trim().toLowerCase();
-    if (!normalizedEmail || !password) {
-        throw new Error('Email and password are required');
+// Phone-primary signup (2026-07-15): the E.164 phone is the account identifier.
+// Email is OPTIONAL and normally arrives later via completeAccountSetup — the
+// "finish account setup" flow. Legacy email-only accounts keep working (login
+// accepts either identifier).
+export const signupMobileUser = async ({
+    phone_e164, phoneE164, phone,
+    password, displayName, display_name, email,
+    referralCode, referral_code,
+}) => {
+    const normalizedPhone = String(phone_e164 || phoneE164 || phone || '').trim();
+    if (!E164_RE.test(normalizedPhone) || !password) {
+        throw new Error('Phone (E.164, e.g. +919812345678) and password are required');
     }
 
-    const existing = await findMobileUserByEmail(normalizedEmail);
-    if (existing) {
+    if (await findMobileUserByPhone(normalizedPhone)) {
+        throw new Error('Phone already registered');
+    }
+
+    const normalizedEmail = String(email || '').trim().toLowerCase() || null;
+    if (normalizedEmail && await findMobileUserByEmail(normalizedEmail)) {
         throw new Error('Email already registered');
     }
 
@@ -44,8 +60,9 @@ export const signupMobileUser = async ({ email, password, displayName, display_n
     const user = await mutatePlatformData((data) => {
         const nextUser = {
             id: `mobile_${crypto.randomUUID()}`,
+            phoneE164: normalizedPhone,
             email: normalizedEmail,
-            displayName: displayName?.trim() || display_name?.trim() || normalizedEmail.split('@')[0],
+            displayName: displayName?.trim() || display_name?.trim() || `Snitcher ${normalizedPhone.slice(-4)}`,
             referralCode: referralCode?.trim() || referral_code?.trim() || null,
             trustTier: 'new',
             status: 'active',
@@ -68,8 +85,13 @@ export const signupMobileUser = async ({ email, password, displayName, display_n
     };
 };
 
-export const loginMobileUser = async ({ email, password }) => {
-    const user = await findMobileUserByEmail(String(email || '').trim().toLowerCase());
+// Login by phone (primary) or email (legacy / optional). `identifier` is the
+// canonical field; `email`/`phone_e164` accepted for compatibility.
+export const loginMobileUser = async ({ identifier, email, phone_e164, phoneE164, password }) => {
+    const raw = String(identifier || phone_e164 || phoneE164 || email || '').trim();
+    const user = E164_RE.test(raw)
+        ? await findMobileUserByPhone(raw)
+        : await findMobileUserByEmail(raw.toLowerCase());
     if (!user || user.status !== 'active') {
         throw new Error('Invalid credentials');
     }
@@ -81,6 +103,33 @@ export const loginMobileUser = async ({ email, password }) => {
         token: createMobileToken(user),
         ...buildMobileUserPublic(user),
     };
+};
+
+// "Finish account setup" (post-signup): attach the optional email and/or fix
+// the display name. Idempotent; email uniqueness enforced. Email is contact
+// info here, never the identifier.
+export const completeAccountSetup = async (userId, { email, displayName, display_name }) => {
+    const normalizedEmail = String(email || '').trim().toLowerCase() || null;
+    if (normalizedEmail) {
+        const holder = await findMobileUserByEmail(normalizedEmail);
+        if (holder && holder.id !== userId) {
+            throw new Error('Email already registered');
+        }
+    }
+    const nextName = (displayName || display_name || '').trim() || null;
+
+    const user = await mutatePlatformData((data) => {
+        const row = data.mobileUsers.find((item) => item.id === userId);
+        if (!row) {
+            throw new Error('Account not found');
+        }
+        if (normalizedEmail) row.email = normalizedEmail;
+        if (nextName) row.displayName = nextName;
+        row.updatedAt = new Date().toISOString();
+        return row;
+    });
+
+    return buildMobileUserPublic(user);
 };
 
 const parseAuthToken = (req) => {

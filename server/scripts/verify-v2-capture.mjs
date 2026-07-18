@@ -31,10 +31,11 @@ async function main() {
     const keys = await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
     const publicKeyB64 = b64(await subtle.exportKey('spki', keys.publicKey));
 
-    const email = `v2test_${Date.now()}@example.com`;
+    // Phone-primary signup (2026-07-15): a unique E.164 number per run.
+    const phone_e164 = `+91${String(Date.now()).slice(-10)}`;
     const signup = await j(await fetch(`${BASE}/api/mobile/auth/signup`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password: 'test-pass-123' }),
+        body: JSON.stringify({ phone_e164, password: 'test-pass-123' }),
     }));
     const token = signup.token;
     if (!token) throw new Error('no token: ' + JSON.stringify(signup));

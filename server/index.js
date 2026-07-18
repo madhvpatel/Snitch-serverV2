@@ -16,7 +16,7 @@ import swaggerUi from 'swagger-ui-express';
 import swaggerJsdoc from 'swagger-jsdoc';
 import Groq from 'groq-sdk';
 import { getCurrentTotpCode, getTotpExpiryEpochMs, loginPortalUser, requireAuth, requirePlatformAdmin } from './platformAuth.js';
-import { loginMobileUser, requireMobileAuth, signupMobileUser, toMobileUserPublic } from './mobileAuth.js';
+import { completeAccountSetup, loginMobileUser, requireMobileAuth, signupMobileUser, toMobileUserPublic } from './mobileAuth.js';
 import {
     MEDIA_DIR,
     buildAssetUrl,
@@ -29,6 +29,7 @@ import {
     readPlatformData,
     removeAsset,
     saveAsset,
+    saveAssetFromFile,
     stableHash,
 } from './platformStore.js';
 import { readCsvRecords } from './platformCsv.js';
@@ -64,6 +65,7 @@ import {
     upsertCaptureSession as prodUpsertCaptureSession,
     upsertVenue as prodUpsertVenue,
     insertSubmission as prodInsertSubmission,
+    insertRadioObservations as prodInsertRadioObservations,
     insertAsset as prodInsertAsset,
     insertReport as prodInsertReport,
     insertProcessingJob as prodInsertProcessingJob,
@@ -74,7 +76,19 @@ import {
     findCaptureSession as prodFindCaptureSession,
     findDeviceInstall as prodFindDeviceInstall,
     getSubmissionById as prodGetSubmissionById,
+    recordDeviceKeyEnrollment as prodRecordDeviceKeyEnrollment,
+    approveDeviceKeyRotation as prodApproveDeviceKeyRotation,
+    findDeviceKeys as prodFindDeviceKeys,
+    insertIdentityEvent as prodInsertIdentityEvent,
+    findActiveUserSim as prodFindActiveUserSim,
+    keyFingerprint as prodKeyFingerprint,
+    findSigningKeyForSession as prodFindSigningKeyForSession,
+    upsertUserSim as prodUpsertUserSim,
+    createEnrollmentChallenge as prodCreateEnrollmentChallenge,
+    getLiveEnrollmentChallenge as prodGetLiveEnrollmentChallenge,
+    activateReenrolledKey as prodActivateReenrolledKey,
 } from './productionStore.js';
+import { getOtpVerifier, assertOtpVerifierSafe } from './otpVerifier.js';
 import {
     makeResolution,
     RESOLUTION_OWNER,
@@ -87,6 +101,21 @@ import {
     recomputeCrmReadiness,
     deriveResolutionsFromFks,
 } from './reportContract.js';
+import {
+    canonicalizePayload,
+    buildMobileSignedFinalizePayload,
+} from './signedPayloadContract.js';
+import { getStoreDriver, query as pgQuery, startPgKeepWarm } from './db.js';
+import { getMirrorStatus } from './pgMirror.js';
+import {
+    pipelineMode,
+    enqueueQuickId,
+    enqueueAdvanced,
+    noteEnqueueFailure,
+    startPipelineWorker,
+    getPipelineStatus,
+    runReconcilerOnce,
+} from './jobQueue.js';
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
 const currentModuleFile = fileURLToPath(import.meta.url);
@@ -97,7 +126,64 @@ dotenv.config({ path: path.join(serverDir, '..', '.env') });
 
 const app = express();
 app.set('trust proxy', true);
+
+// Resilience guard. Node's default is to CRASH the process on an unhandled
+// promise rejection. Since the read path can now throw on a Postgres blip
+// (SNITCH_STORE_DRIVER=pg reads are fail-closed — see pgRead.js), a transient
+// Neon hiccup reaching an un-asyncRoute-wrapped async handler would otherwise
+// take the whole server down (observed live: a Neon connect-timeout in the
+// /api/authority-prototype/cases read crashed the process). Keep the process
+// alive and log loudly — fail-closed must mean "500 that request", never
+// "outage for everyone". This also covers background timers and the pg-boss
+// error path, which no route wrapper can reach.
+process.on('unhandledRejection', (reason) => {
+    console.error('[unhandledRejection] kept process alive:', reason?.stack || reason?.message || reason);
+});
+
+// Express 4 does not catch async handler rejections — an unawaited throw
+// becomes an unhandledRejection. Wrap async handlers so a storage/read failure
+// (e.g. fail-closed pg read or mirror write) is a clean 500 for that request
+// rather than a dangling connection. Defined here so every route below — the
+// mobile read cluster included — can use it. The process guard above is the
+// backstop for any route that isn't wrapped.
+const asyncRoute = (handler) => (req, res) => {
+    Promise.resolve(handler(req, res)).catch((error) => {
+        console.error(`Unhandled route error ${req.method} ${req.path}:`, error.message);
+        if (!res.headersSent) {
+            res.status(500).json({ error: 'Internal storage error', detail: error.message });
+        }
+    });
+};
+
+// Test-only fault-injection route: proves the resilience guard + asyncRoute
+// turn a throwing read into a 500 + a live process (never a crash). Never
+// registered in production or by default. See scripts/verify-read-resilience.mjs.
+if (process.env.ENABLE_THROW_TEST === '1') {
+    app.get('/__throwtest', asyncRoute(async () => { throw new Error('boom (wrapped)'); }));
+    app.get('/__throwtest-raw', async () => { throw new Error('boom (unwrapped — guard must keep process alive)'); });
+}
+// Small payloads (CSV imports, legacy web captures) stay on memory storage.
 const upload = multer({ storage: multer.memoryStorage() });
+// Videos go to disk temp files — buffering whole 20–30MB captures in RAM per
+// concurrent upload was the A2 memory-pressure risk in the migration plan.
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+const videoUpload = multer({
+    storage: multer.diskStorage({}),
+    limits: { fileSize: MAX_UPLOAD_BYTES },
+});
+// Multer errors (oversize etc.) surface through the callback, not as route
+// throws — translate to the 400 JSON shape clients already expect.
+const videoUploadMiddleware = (req, res, next) => {
+    videoUpload.single('video')(req, res, (error) => {
+        if (error) {
+            const message = error.code === 'LIMIT_FILE_SIZE'
+                ? `Video exceeds ${MAX_UPLOAD_BYTES} byte upload limit`
+                : `Upload failed: ${error.message}`;
+            return res.status(400).json({ error: message });
+        }
+        next();
+    });
+};
 const clientActivityLogDir = path.join(serverDir, 'logs');
 const clientActivityLogFile = path.join(clientActivityLogDir, 'client-activity.log');
 const clientActivityLoggingEnabled = String(process.env.CLIENT_ACTIVITY_LOGGING || 'true').toLowerCase() !== 'false';
@@ -357,6 +443,68 @@ const ffmpegPath = ffmpegCandidates.find((candidate) => (
 const pythonAiBaseUrl = (process.env.PYTHON_AI_BASE_URL || 'http://127.0.0.1:5001').replace(/\/+$/, '');
 const isMainModule = process.argv[1] ? path.resolve(process.argv[1]) === currentModuleFile : false;
 const demoForceSignatureVerified = String(process.env.DEMO_FORCE_SIGNATURE_VERIFIED || '').toLowerCase() === 'true';
+const REQUIRED_SUBMISSION_COLUMNS = ['capture_mode', 'capture_mode_signed_supported'];
+
+const findMissingRequiredSubmissionColumns = async () => {
+    const { rows } = await pgQuery(
+        `SELECT attribute.attname AS column_name
+         FROM pg_catalog.pg_attribute AS attribute
+         WHERE attribute.attrelid = to_regclass('submissions')
+           AND attribute.attnum > 0
+           AND NOT attribute.attisdropped
+           AND attribute.attname = ANY($1::text[])`,
+        [REQUIRED_SUBMISSION_COLUMNS],
+    );
+    const present = new Set(rows.map((row) => row.column_name));
+    return REQUIRED_SUBMISSION_COLUMNS.filter((column) => !present.has(column));
+};
+
+// Fail closed in production: without real JWT secrets the auth modules fall
+// back to hardcoded dev strings (tokens forgeable by anyone who reads the
+// source), and DEMO_FORCE_SIGNATURE_VERIFIED silently voids the chain-of-
+// custody gate. Refuse to boot rather than run open.
+if (process.env.NODE_ENV === 'production') {
+    const missingSecrets = ['PORTAL_JWT_SECRET', 'MOBILE_JWT_SECRET'].filter((name) => !process.env[name]);
+    if (missingSecrets.length) {
+        throw new Error(`Refusing to start in production without real secrets: set ${missingSecrets.join(', ')}`);
+    }
+    if (demoForceSignatureVerified) {
+        throw new Error('Refusing to start: DEMO_FORCE_SIGNATURE_VERIFIED must not be enabled in production — it fakes the signature trust gate on forensic evidence.');
+    }
+}
+
+// Store-driver boot guard. In 'pg' mode Postgres is the system of record and
+// this fails closed: no DATABASE_URL / unreachable DB / unmigrated schema all
+// refuse to boot rather than run with evidence writes going nowhere durable.
+// In 'dual' mode the JSON store is still primary, so a dead mirror only warns
+// (each write retries; failures are counted on /health).
+{
+    const storeDriver = getStoreDriver();
+    if (storeDriver === 'pg' || storeDriver === 'dual') {
+        if (!process.env.DATABASE_URL) {
+            const message = `SNITCH_STORE_DRIVER=${storeDriver} requires DATABASE_URL`;
+            if (storeDriver === 'pg') throw new Error(`Refusing to start: ${message}`);
+            console.warn(`[pg-mirror] ${message} — mirroring disabled, running as 'json'.`);
+        } else {
+            try {
+                const migrated = await pgQuery('SELECT count(*)::int AS n FROM schema_migrations');
+                if (!migrated.rows[0].n) {
+                    throw new Error('schema_migrations is empty — run: node server/scripts/migrate.mjs');
+                }
+                const missingColumns = await findMissingRequiredSubmissionColumns();
+                if (missingColumns.length) {
+                    throw new Error(`database schema is behind (missing: ${missingColumns.join(', ')}) — run: npm run migrate`);
+                }
+                console.log(`[pg-mirror] Postgres reachable, ${migrated.rows[0].n} migration(s) applied (driver: ${storeDriver}).`);
+            } catch (error) {
+                if (storeDriver === 'pg') {
+                    throw new Error(`Refusing to start with SNITCH_STORE_DRIVER=pg: Postgres check failed — ${error.message}`);
+                }
+                console.warn(`[pg-mirror] Postgres unreachable at boot (driver dual, non-fatal): ${error.message}`);
+            }
+        }
+    }
+}
 const localhostOriginPattern = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 const publicTunnelOriginPatterns = [
     /^https:\/\/[a-z0-9-]+\.ngrok-free\.dev$/i,
@@ -409,8 +557,9 @@ const GROQ_MODEL = process.env.GROQ_MODEL || 'meta-llama/llama-4-scout-17b-16e-i
 const CAPTURE_POLICY = {
     minSeconds: 15,
     maxSeconds: 20,
-    maxUploadBytes: 50 * 1024 * 1024,
-    acceptedMimeTypes: ['video/webm', 'video/mp4', 'video/quicktime']
+    maxUploadBytes: MAX_UPLOAD_BYTES,
+    acceptedMimeTypes: ['video/webm', 'video/mp4', 'video/quicktime'],
+    acceptedCaptureModes: ['standard', 'discreet']
 };
 const CLOCK_SKEW_TOLERANCE_MS = 5000;
 const processingSubmissions = new Set();
@@ -425,8 +574,8 @@ const AI_TIMEOUT_MS = 20000;
 if (isMainModule) {
     console.log('🔐 ACRCloud Configuration:');
     console.log('Host:', config.host);
-    console.log('Access Key:', config.access_key ? `${config.access_key.substring(0, 10)}...` : 'MISSING');
-    console.log('Access Secret:', config.access_secret ? `${config.access_secret.substring(0, 10)}...` : 'MISSING');
+    console.log('Access Key:', config.access_key ? 'configured' : 'MISSING');
+    console.log('Access Secret:', config.access_secret ? 'configured' : 'MISSING');
 }
 
 app.use('/media', express.static(MEDIA_DIR));
@@ -711,57 +860,86 @@ const getFfmpegStatus = async () => {
     }
 };
 
-const buildHealthPayload = async () => ({
-    status: 'ok',
-    message: 'Snitch API is running',
-    timestamp: new Date().toISOString(),
-    config: {
-        allowed_origins: allowedOrigins,
-        ffmpeg_path: ffmpegPath,
-        auth_mode: 'local_jwt_totp'
-    },
-    services: {
-        acrcloud: {
-            required: true,
-            configured: Boolean(config.host && config.access_key && config.access_secret)
-        },
-        foursquare: {
-            required: false,
-            configured: Boolean(config.foursquare_key)
-        },
-        groq: {
-            required: false,
-            configured: Boolean(config.groq_key)
-        },
-        google_places: {
-            required: false,
-            configured: Boolean(config.google_places_key)
-        },
-        storage: {
-            required: true,
-            configured: true,
-            mode: 'local_filesystem'
-        },
-        auth: {
-            required: true,
-            configured: true,
-            mode: 'local_jwt_totp'
-        },
-        ffmpeg: await getFfmpegStatus()
-    }
-});
-
-const canonicalizePayload = (value) => {
-    if (Array.isArray(value)) {
-        return `[${value.map((item) => canonicalizePayload(item)).join(',')}]`;
+const getDatabaseHealth = async () => {
+    const driver = getStoreDriver();
+    if (driver !== 'pg' && driver !== 'dual') {
+        return { required: false, available: true, schema_current: true, missing_columns: [] };
     }
 
-    if (value && typeof value === 'object') {
-        return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalizePayload(value[key])}`).join(',')}}`;
+    try {
+        const missing = await findMissingRequiredSubmissionColumns();
+        return {
+            required: true,
+            available: true,
+            schema_current: missing.length === 0,
+            missing_columns: missing,
+        };
+    } catch (error) {
+        return {
+            required: true,
+            available: false,
+            schema_current: false,
+            missing_columns: REQUIRED_SUBMISSION_COLUMNS,
+            error: error?.message || 'Postgres health check failed',
+        };
     }
-
-    return JSON.stringify(value);
 };
+
+const buildHealthPayload = async () => {
+    const database = await getDatabaseHealth();
+    const healthy = database.available && database.schema_current;
+    return {
+        status: healthy ? 'ok' : 'error',
+        message: healthy ? 'Snitch API is running' : 'Snitch API database is not ready',
+        timestamp: new Date().toISOString(),
+        config: {
+            allowed_origins: allowedOrigins,
+            ffmpeg_path: ffmpegPath,
+            auth_mode: 'local_jwt_totp'
+        },
+        store: {
+            driver: getStoreDriver(),
+            // Where production.* reads are sourced: 'pg' once the read path is cut
+            // over (driver=pg), else the JSON store. Writes follow pg_mirror.mode.
+            production_read_source: getMirrorStatus().mode === 'pg' ? 'pg' : 'json',
+            pg_mirror: getMirrorStatus(),
+            database,
+        },
+        pipeline: await getPipelineStatus(),
+        services: {
+            acrcloud: {
+                required: true,
+                configured: Boolean(config.host && config.access_key && config.access_secret)
+            },
+            foursquare: {
+                required: false,
+                configured: Boolean(config.foursquare_key)
+            },
+            groq: {
+                required: false,
+                configured: Boolean(config.groq_key)
+            },
+            google_places: {
+                required: false,
+                configured: Boolean(config.google_places_key)
+            },
+            storage: {
+                required: true,
+                configured: true,
+                mode: 'local_filesystem'
+            },
+            auth: {
+                required: true,
+                configured: true,
+                mode: 'local_jwt_totp'
+            },
+            ffmpeg: await getFfmpegStatus()
+        }
+    };
+};
+
+// canonicalizePayload now lives in signedPayloadContract.js (shared contract
+// with the mobile client — see the contract test before touching it).
 
 const PROVIDER_KEYS = {
     googleMaps: 'google_maps',
@@ -1803,7 +1981,8 @@ async function generateSignageOcrAssessment({ frames = [] }) {
 // Health check endpoint
 app.get('/health', async (req, res) => {
     try {
-        res.json(await buildHealthPayload());
+        const payload = await buildHealthPayload();
+        res.status(payload.status === 'ok' ? 200 : 503).json(payload);
     } catch (error) {
         res.status(500).json({
             status: 'error',
@@ -2548,40 +2727,9 @@ app.post('/api/extract-audio', upload.single('video'), async (req, res) => {
     }
 });
 
-const buildSignedSessionPayload = (payload) => ({
-    captureSessionId: payload.captureSessionId,
-    installId: payload.installId,
-    localTime: payload.localTime,
-    measuredOffsetMs: payload.measuredOffsetMs,
-    geolocation: payload.geolocation,
-    deviceSnapshot: payload.deviceSnapshot
-});
-
-const buildMobileSignedFinalizePayload = (payload) => {
-    const canonical = {
-        installId: payload.installId ?? null,
-        deviceKeyId: payload.deviceKeyId ?? null,
-        sessionId: payload.sessionId ?? null,
-        sessionNonce: payload.sessionNonce ?? null,
-        mediaSha256: payload.mediaSha256 ?? null,
-        localStartTime: payload.localStartTime ?? null,
-        localEndTime: payload.localEndTime ?? null,
-        durationSeconds: payload.durationSeconds ?? null,
-        startLat: payload.startLat ?? null,
-        startLng: payload.startLng ?? null,
-        endLat: payload.endLat ?? null,
-        endLng: payload.endLng ?? null,
-    };
-    // Newer signed fields: include ONLY when the client actually sent the key,
-    // so signatures from older clients (which never had these keys) still verify
-    // under the sorted-key canonicalization. New clients always send both keys
-    // (possibly null), so signature verification and the downstream gpsTrackSha256
-    // / venue-commitment checks remain fully enforced for them. This keeps the
-    // server backward-compatible across a staggered mobile rollout.
-    if ('gpsTrackSha256' in payload) canonical.gpsTrackSha256 = payload.gpsTrackSha256 ?? null;
-    if ('selectedVenuePlaceProviderId' in payload) canonical.selectedVenuePlaceProviderId = payload.selectedVenuePlaceProviderId ?? null;
-    return canonical;
-};
+// buildSignedSessionPayload and buildMobileSignedFinalizePayload now live in
+// signedPayloadContract.js (shared contract with the mobile client — see the
+// contract test before touching them).
 
 const cleanString = (value) => (value || '').trim().toLowerCase();
 const normalizeMimeType = (mimeType) => String(mimeType || '')
@@ -3901,7 +4049,7 @@ const quickIdentifySubmission = async (submissionId) => {
 // paid Demucs/Groq pass, so it's a per-capture cost knob, not free.
 const AUTO_ADVANCED = String(process.env.AUTO_ADVANCED ?? 'true').toLowerCase() !== 'false';
 
-const queueQuickIdentify = (submissionId) => {
+const inlineQueueQuickIdentify = (submissionId) => {
     setTimeout(() => {
         quickIdentifySubmission(submissionId)
             .then(async () => {
@@ -3909,9 +4057,10 @@ const queueQuickIdentify = (submissionId) => {
                 // `finally` has already released the shared processingSubmissions
                 // guard, so runAdvancedProcessing's re-entrancy check passes
                 // cleanly. Flow on only from a clean quick-ID result; a 'failed'
-                // (e.g. hash mismatch) must not be re-run. Minimal durability: a
-                // server restart between Phase 1 and this drops the in-flight
-                // chain — recover via POST /api/admin/v2/process-advanced/batch.
+                // (e.g. hash mismatch) must not be re-run. Inline mode keeps the
+                // old minimal durability: a restart drops this chain (the queue
+                // mode's reconciler is the fix; inline recovery stays the batch
+                // admin endpoint).
                 if (!AUTO_ADVANCED) return;
                 const data = await readPlatformData();
                 const sub = prodFindSubmission(data, submissionId);
@@ -3925,13 +4074,30 @@ const queueQuickIdentify = (submissionId) => {
     }, 0);
 };
 
+// Dispatcher — see queueAdvancedProcessing below for the mode semantics.
+const queueQuickIdentify = (submissionId) => {
+    if (pipelineMode() === 'queue') {
+        enqueueQuickId(submissionId).catch((error) => {
+            noteEnqueueFailure();
+            console.error(`[pipeline] enqueue quick-id failed for ${submissionId}, running inline: ${error.message}`);
+            inlineQueueQuickIdentify(submissionId);
+        });
+        return;
+    }
+    inlineQueueQuickIdentify(submissionId);
+};
+
 // ─── Phase 2: Advanced processing (deferred / manual, heavy) ───
 // The full forensic pass — Demucs (local or Replicate), multi-pass
 // fingerprinting, source/visual/application analysis, and declared-context
 // reconciliation. Triggered later/on-demand, NOT during capture. ENRICHES the
 // Phase 1 quick-ID report in place (processing_stage 'quick_id' → 'full') rather
 // than inserting a second report.
-const runAdvancedProcessing = async (submissionId) => {
+// options.rethrowOnError: the queue worker sets this so pg-boss sees the
+// failure and applies retry/dead-letter policy. The inline path keeps the
+// swallow-and-record behavior (fire-and-forget has nowhere to rethrow to).
+// Failure is always recorded on the submission + job row first, either way.
+const runAdvancedProcessing = async (submissionId, { rethrowOnError = false } = {}) => {
     if (processingSubmissions.has(submissionId)) {
         return;
     }
@@ -4327,17 +4493,57 @@ const runAdvancedProcessing = async (submissionId) => {
                 });
             }
         });
+        if (rethrowOnError) {
+            throw error;
+        }
     } finally {
         processingSubmissions.delete(submissionId);
     }
 };
 
-const queueAdvancedProcessing = (submissionId) => {
+const inlineQueueAdvancedProcessing = (submissionId) => {
     setTimeout(() => {
         runAdvancedProcessing(submissionId).catch((error) => {
             console.error('Queued advanced processing failed:', error);
         });
     }, 0);
+};
+
+// Dispatcher: durable pg-boss queue when PIPELINE_MODE=queue (default with
+// DATABASE_URL), legacy in-process behavior otherwise. On an enqueue failure
+// the capture must still process — fall back inline rather than strand it
+// (the reconciler would eventually catch it, but why wait).
+const queueAdvancedProcessing = (submissionId) => {
+    if (pipelineMode() === 'queue') {
+        enqueueAdvanced(submissionId).catch((error) => {
+            noteEnqueueFailure();
+            console.error(`[pipeline] enqueue advanced failed for ${submissionId}, running inline: ${error.message}`);
+            inlineQueueAdvancedProcessing(submissionId);
+        });
+        return;
+    }
+    inlineQueueAdvancedProcessing(submissionId);
+};
+
+// ─── Queue-worker job entrypoints (exported; consumed by jobQueue worker) ───
+// runQuickIdJob: quick-ID never throws for "song not found" (that legitimately
+// becomes needs_advanced — Phase 2 is the retry for identification). The
+// durable Phase 1 → Phase 2 chain lives HERE, replacing the old in-memory
+// .then() chain that a restart dropped.
+export const runQuickIdJob = async (submissionId) => {
+    await quickIdentifySubmission(submissionId);
+    if (!AUTO_ADVANCED) return;
+    const data = await readPlatformData();
+    const sub = prodFindSubmission(data, submissionId);
+    if (sub && (sub.status === 'identified' || sub.status === 'needs_advanced')) {
+        await enqueueAdvanced(submissionId);
+    }
+};
+
+// runAdvancedJob: rethrows so pg-boss applies retry/backoff and, after
+// retryLimit, dead-letters the job (visible on /api/admin/v2/pipeline).
+export const runAdvancedJob = async (submissionId) => {
+    await runAdvancedProcessing(submissionId, { rethrowOnError: true });
 };
 
 const pickFirstDefined = (...values) => values.find((value) => value !== undefined);
@@ -7281,6 +7487,8 @@ const buildProductionAuthorityCase = (req, data, report) => {
         comments: [],
         // New contract surface — additive, consumed by the CRM UI in pass 2.
         contract: {
+            capture_mode: submission?.capture_mode || 'standard',
+            capture_mode_signed_supported: Boolean(submission?.capture_mode_signed_supported),
             processing_stage: report.processing_stage,
             space_class: report.space_class,
             license_verdict: report.license_verdict || null,
@@ -7729,6 +7937,8 @@ const buildProductionSubmissionSummary = (data, submission) => {
         status: submission.status,
         created_at: submission.created_at,
         duration_seconds: Number(submission.duration_seconds || 0),
+        capture_mode: submission.capture_mode || 'standard',
+        capture_mode_signed_supported: Boolean(submission.capture_mode_signed_supported),
         file_size: Number(submission.file_size || 0),
         media_hash: submission.media_sha256 || null,
         start_lat: submission.geolocation_start?.lat ?? null,
@@ -7848,10 +8058,34 @@ app.get('/api/auth/demo-accounts', async (req, res) => {
     });
 });
 
+// Verified-phone status for a session/user payload. Signup binds a phone
+// (continuity-of-person, spec addendum 2026-07-15); the app gates on this.
+const buildPhoneStatus = (data, mobileUserId) => {
+    const sim = prodFindActiveUserSim(data, mobileUserId);
+    return {
+        phone_verified: Boolean(sim),
+        phone_e164_masked: sim ? maskPhone(sim.phone_e164) : null,
+    };
+};
+
 app.post('/api/mobile/auth/signup', async (req, res) => {
     try {
         const session = await signupMobileUser(req.body);
-        res.json(session);
+        // Phone-primary signup: the number is stored on the account but not yet
+        // verified — the app routes straight to the verify-phone step.
+        res.json({ ...session, phone_verified: false, phone_e164_masked: null });
+    } catch (error) {
+        const status = ['Email already registered', 'Phone already registered'].includes(error.message) ? 409 : 400;
+        res.status(status).json({ error: error.message });
+    }
+});
+
+// "Finish account setup" (post-signup, optional): attach email / display name.
+// Email is contact info, not the identifier — skippable, repeatable.
+app.post('/api/mobile/auth/complete-setup', requireMobileAuth, async (req, res) => {
+    try {
+        const user = await completeAccountSetup(req.mobileUser.id, req.body || {});
+        res.json({ user });
     } catch (error) {
         const status = error.message === 'Email already registered' ? 409 : 400;
         res.status(status).json({ error: error.message });
@@ -7861,19 +8095,34 @@ app.post('/api/mobile/auth/signup', async (req, res) => {
 app.post('/api/mobile/auth/login', async (req, res) => {
     try {
         const session = await loginMobileUser(req.body);
-        res.json(session);
+        const data = await readPlatformData();
+        res.json({ ...session, ...buildPhoneStatus(data, session.user_id) });
     } catch (error) {
-        res.status(401).json({ error: error.message });
+        if (error?.message === 'Invalid credentials') {
+            return res.status(401).json({ error: 'Invalid credentials' });
+        }
+        // Database/schema/network failures are service failures, not bad
+        // passwords. Do not turn them into 401s or leak SQL details to clients.
+        console.error('[mobile-auth] login service failure:', error);
+        res.status(503).json({
+            code: 'auth_service_unavailable',
+            error: 'Authentication service is temporarily unavailable. Please retry shortly.',
+        });
     }
 });
 
-app.get('/api/mobile/auth/me', requireMobileAuth, (req, res) => {
-    res.json({ user: toMobileUserPublic(req.mobileUser) });
-});
+app.get('/api/mobile/auth/me', requireMobileAuth, asyncRoute(async (req, res) => {
+    const data = await readPlatformData();
+    res.json({
+        user: toMobileUserPublic(req.mobileUser),
+        ...buildPhoneStatus(data, req.mobileUser.id),
+    });
+}));
 
 app.get('/api/health', async (req, res) => {
     try {
-        res.json(await buildHealthPayload());
+        const payload = await buildHealthPayload();
+        res.status(payload.status === 'ok' ? 200 : 503).json(payload);
     } catch (error) {
         res.status(500).json({
             status: 'error',
@@ -7883,7 +8132,7 @@ app.get('/api/health', async (req, res) => {
     }
 });
 
-app.get('/api/user/profile', requireMobileAuth, async (req, res) => {
+app.get('/api/user/profile', requireMobileAuth, asyncRoute(async (req, res) => {
     const data = await readPlatformData();
     const installs = getMobileUserInstalls(data, req.mobileUser.id);
     const trust = buildMobileTrustPayload(data, req.mobileUser);
@@ -7895,19 +8144,19 @@ app.get('/api/user/profile', requireMobileAuth, async (req, res) => {
         submission_count: trust.submission_count,
         confirmed_count: trust.confirmed_count,
     });
-});
+}));
 
-app.get('/api/user/trust', requireMobileAuth, async (req, res) => {
+app.get('/api/user/trust', requireMobileAuth, asyncRoute(async (req, res) => {
     const data = await readPlatformData();
     res.json(buildMobileTrustPayload(data, req.mobileUser));
-});
+}));
 
-app.get('/api/user/rewards', requireMobileAuth, async (req, res) => {
+app.get('/api/user/rewards', requireMobileAuth, asyncRoute(async (req, res) => {
     const data = await readPlatformData();
     res.json(buildMobileRewardsPayload(data, req.mobileUser));
-});
+}));
 
-app.get('/api/user/submissions', requireMobileAuth, async (req, res) => {
+app.get('/api/user/submissions', requireMobileAuth, asyncRoute(async (req, res) => {
     const data = await readPlatformData();
     const requestedStatus = String(req.query.status || 'all');
     const normalizedStatus = requestedStatus.replace(/\s+/g, '_');
@@ -7926,9 +8175,12 @@ app.get('/api/user/submissions', requireMobileAuth, async (req, res) => {
             .sort((a, b) => new Date(getSubmissionCreatedAt(b)).getTime() - new Date(getSubmissionCreatedAt(a)).getTime())
             .map((submission) => buildMobileSubmissionSummary(data, submission))
     );
-});
+}));
 
-app.post('/api/mobile/capture/install', requireMobileAuth, async (req, res) => {
+
+// (asyncRoute is defined near app creation so every route can use it.)
+
+app.post('/api/mobile/capture/install', requireMobileAuth, asyncRoute(async (req, res) => {
     const payload = req.body || {};
     const device_model = pickFirstDefined(payload.device_model, payload.deviceModel);
     const os_version = pickFirstDefined(payload.os_version, payload.osVersion);
@@ -7937,7 +8189,14 @@ app.post('/api/mobile/capture/install', requireMobileAuth, async (req, res) => {
     const now = new Date().toISOString();
     const nextDeviceKeyId = crypto.randomUUID();
 
-    const install = await mutatePlatformData((data) => {
+    const { install, keyEnrollment, challenge, phoneSim } = await mutatePlatformData((data) => {
+        // Project the authed user into production.mobile_users BEFORE writing
+        // rows that FK-reference it (device_installs.mobile_user_id). Without
+        // this, the pg mirror's flush hits an FK violation — found live when
+        // the dual-mode e2e left device_keys/identity_events unmirrored.
+        const legacyUser = data.mobileUsers.find((u) => u.id === req.mobileUser.id) || req.mobileUser;
+        mirrorMobileUser(data, legacyUser);
+
         // Single source of truth is production.device_installs. Preserve the
         // "one install per (user, device model)" semantics by reusing an
         // existing row's install_id; otherwise mint a fresh one.
@@ -7947,10 +8206,13 @@ app.post('/api/mobile/capture/install', requireMobileAuth, async (req, res) => {
         ) || null;
         const installId = existing?.install_id || crypto.randomUUID();
 
-        return prodUpsertDeviceInstall(data, {
+        const row = prodUpsertDeviceInstall(data, {
             install_id: installId,
             mobile_user_id: req.mobileUser.id,
-            public_key: public_key || null,
+            // Key binding is owned by recordDeviceKeyEnrollment below (device_keys
+            // ledger + identity_events + write-once policy) — never bound here,
+            // or first enrollments would bypass the ledger's key_enrolled event.
+            public_key: null,
             device_key_id: existing?.device_key_id || nextDeviceKeyId,
             device_profile_hash: stableHash({ device_model, os_version, app_version }),
             user_agent_hash: stableHash(req.headers['user-agent'] || ''),
@@ -7961,16 +8223,329 @@ app.post('/api/mobile/capture/install', requireMobileAuth, async (req, res) => {
             app_version: app_version || 'unknown',
             capture_mode: 'mobile_pilot',
         });
+
+        // Write-once key policy: first key binds and activates; the same key is
+        // a no-op; a DIFFERENT key is recorded as a pending rotation (audited)
+        // and does NOT replace the active key until an admin approves it. This
+        // closes the silent key-rebind hole where any bearer of a valid mobile
+        // JWT could re-register and swap the signing key.
+        const enrollment = prodRecordDeviceKeyEnrollment(data, {
+            install: row,
+            publicKey: public_key || null,
+            actorId: req.mobileUser.id,
+        });
+        // Reinstall path: a differing key parks as pending. Issue a single-use,
+        // replay-protected challenge (idempotent by install+new-key) so the app
+        // can complete an OTP-gated re-enrollment (Device Identity & Key
+        // Lifecycle v1). The key does NOT activate until OTP verifies.
+        let challenge = null;
+        if (enrollment.outcome === 'rotation_pending') {
+            challenge = prodCreateEnrollmentChallenge(data, {
+                install: row,
+                newPublicKey: public_key,
+                mobileUserId: req.mobileUser.id,
+            });
+        }
+        return {
+            install: row,
+            keyEnrollment: enrollment,
+            challenge,
+            phoneSim: prodFindActiveUserSim(data, req.mobileUser.id),
+        };
     });
+
+    if (keyEnrollment.outcome === 'rotation_pending') {
+        // 409: the app must complete OTP re-enrollment before captures will
+        // verify (finalize verifies against the active key, not the pending one).
+        // When a verified phone is on file the code goes there — the app skips
+        // phone entry and just shows the masked number.
+        return res.status(409).json({
+            code: 'device_key_rotation_required',
+            requires: 'otp',
+            error: 'This device presented a new signing key (app reinstall?). Verify a phone code to re-enroll before capturing.',
+            install_id: install.install_id,
+            device_key_id: install.device_key_id,
+            pending_key_id: keyEnrollment.pendingKey.id,
+            challenge_id: challenge?.id || null,
+            challenge_expires_at: challenge?.expires_at || null,
+            phone_on_file: Boolean(phoneSim || req.mobileUser.phoneE164),
+            phone_e164_masked: phoneSim
+                ? maskPhone(phoneSim.phone_e164)
+                : (req.mobileUser.phoneE164 ? maskPhone(req.mobileUser.phoneE164) : null),
+        });
+    }
 
     res.json({
         install_id: install.install_id,
         device_key_id: install.device_key_id,
         registered_at: now,
     });
+}));
+
+// Approve a pending device-key rotation (see the write-once policy at the
+// install endpoint). Platform-admin only; append-only identity_events records
+// who approved what. The previously active key is retired, never deleted —
+// historical signatures must remain verifiable against it.
+app.post('/api/admin/installs/:installId/keys/:keyId/approve', requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
+    const approved = await mutatePlatformData((data) => prodApproveDeviceKeyRotation(data, {
+        installId: req.params.installId,
+        keyRowId: req.params.keyId,
+        approvedBy: req.portalUser?.id || req.user?.id || 'platform_admin',
+    }));
+
+    if (!approved) {
+        return res.status(404).json({ error: 'No matching pending key for this install' });
+    }
+    res.json({
+        install_id: req.params.installId,
+        device_key_id: approved.id,
+        status: approved.status,
+        activated_at: approved.activated_at,
+    });
+}));
+
+// Key history for an install — admin visibility into enrollment/rotations.
+app.get('/api/admin/installs/:installId/keys', requireAuth, requirePlatformAdmin, async (req, res) => {
+    const data = await readPlatformData();
+    const keys = prodFindDeviceKeys(data, req.params.installId).map((row) => ({
+        ...row,
+        public_key: `${String(row.public_key || '').slice(0, 24)}…`,
+    }));
+    res.json({ install_id: req.params.installId, keys });
 });
 
-app.post('/api/mobile/capture/session', requireMobileAuth, async (req, res) => {
+// ─── OTP-gated re-enrollment (Device Identity & Key Lifecycle v1) ────────────
+
+const E164_RE = /^\+[1-9]\d{6,14}$/;
+const maskPhone = (phone) => (typeof phone === 'string' && phone.length >= 4
+    ? `${phone.slice(0, 3)}••••${phone.slice(-2)}` : '••••');
+
+// Resolve which phone a re-enrollment OTP may go to. Once a verified phone is
+// on file, the OTP MUST go to that number — a reinstalling attacker with stolen
+// account credentials cannot redirect the code to their own phone (this is the
+// continuity-of-person upgrade, spec addendum 2026-07-15). Accounts with no
+// phone on file (pre-addendum signups) fall back to the supplied number.
+const resolveReenrollPhone = (data, mobileUser, suppliedPhone) => {
+    const sim = prodFindActiveUserSim(data, mobileUser.id);
+    // Strongest anchor first: the verified sim, then the phone the account was
+    // created with (phone-primary identity), then — legacy email accounts with
+    // neither — the supplied number.
+    const anchor = sim?.phone_e164 || mobileUser.phoneE164 || null;
+    if (anchor) {
+        if (suppliedPhone && suppliedPhone !== anchor) {
+            return { error: 'phone_mismatch', masked: maskPhone(anchor) };
+        }
+        return { phone: anchor, onFile: true, masked: maskPhone(anchor) };
+    }
+    if (!E164_RE.test(String(suppliedPhone || ''))) {
+        return { error: 'phone_required' };
+    }
+    return { phone: suppliedPhone, onFile: false, masked: maskPhone(suppliedPhone) };
+};
+
+// Send an OTP to the phone for a live re-enrollment challenge. The verifier is
+// fail-closed (mock only in dev; none = reject). Emits phone_verification_requested.
+app.post('/api/mobile/identity/otp/request', requireMobileAuth, asyncRoute(async (req, res) => {
+    const p = (a, b) => pickFirstDefined(req.body?.[a], req.body?.[b]);
+    const challengeId = p('challenge_id', 'challengeId');
+    const installId = p('install_id', 'installId');
+    const suppliedPhone = p('phone_e164', 'phoneE164');
+    if (!challengeId || !installId) {
+        return res.status(400).json({ error: 'challenge_id and install_id are required' });
+    }
+
+    const data = await readPlatformData();
+    const { challenge, reason } = prodGetLiveEnrollmentChallenge(data, {
+        challengeId, installId, mobileUserId: req.mobileUser.id,
+    });
+    if (!challenge) {
+        return res.status(reason === 'binding_mismatch' ? 403 : 409)
+            .json({ code: `challenge_${reason}`, error: `Enrollment challenge is ${reason.replace('_', ' ')}.` });
+    }
+
+    const resolved = resolveReenrollPhone(data, req.mobileUser, suppliedPhone || null);
+    if (resolved.error === 'phone_mismatch') {
+        return res.status(403).json({
+            code: 'phone_mismatch',
+            error: `Re-enrollment codes go to your verified number ${resolved.masked}. Use that number.`,
+            phone_e164_masked: resolved.masked,
+        });
+    }
+    if (resolved.error) {
+        return res.status(400).json({ code: 'phone_required', error: 'A valid E.164 phone_e164 is required.' });
+    }
+    const phone = resolved.phone;
+
+    await getOtpVerifier().send(challengeId, phone);
+    await mutatePlatformData((draft) => prodInsertIdentityEvent(draft, {
+        mobile_user_id: req.mobileUser.id,
+        install_id: installId,
+        event_type: 'phone_verification_requested',
+        actor_type: 'snitcher',
+        actor_id: req.mobileUser.id,
+        payload: { challenge_id: challengeId, phone_e164_masked: resolved.masked, verifier: getOtpVerifier().name, phone_on_file: resolved.onFile },
+    }));
+    res.json({ sent: true, challenge_id: challengeId, phone_e164_masked: resolved.masked, phone_on_file: resolved.onFile });
+}));
+
+// Verify the OTP and, on success, activate the re-enrolled key (retire the old
+// one) and record the verified phone. Idempotent for the missed-response retry.
+app.post('/api/mobile/identity/otp/verify', requireMobileAuth, asyncRoute(async (req, res) => {
+    const p = (a, b) => pickFirstDefined(req.body?.[a], req.body?.[b]);
+    const challengeId = p('challenge_id', 'challengeId');
+    const installId = p('install_id', 'installId');
+    const suppliedPhone = p('phone_e164', 'phoneE164');
+    const code = p('code', 'otp');
+    if (!challengeId || !installId || !code) {
+        return res.status(400).json({ error: 'challenge_id, install_id and code are required' });
+    }
+
+    const data = await readPlatformData();
+    // Same on-file rule as /otp/request: the code is only ever checked against
+    // the verified number when one exists.
+    const resolved = resolveReenrollPhone(data, req.mobileUser, suppliedPhone || null);
+    if (resolved.error === 'phone_mismatch') {
+        return res.status(403).json({ code: 'phone_mismatch', error: 'Codes are sent to your verified number only.', phone_e164_masked: resolved.masked });
+    }
+    if (resolved.error) {
+        return res.status(400).json({ code: 'phone_required', error: 'A valid E.164 phone_e164 is required.' });
+    }
+    const phone = resolved.phone;
+    const live = prodGetLiveEnrollmentChallenge(data, { challengeId, installId, mobileUserId: req.mobileUser.id });
+    // Missed-response retry: challenge already consumed but the new key is
+    // active → idempotent success (spec §7).
+    if (!live.challenge && live.reason === 'binding_mismatch') {
+        return res.status(403).json({ code: 'challenge_binding_mismatch', error: 'This challenge does not belong to this device/account.' });
+    }
+    if (live.reason === 'already_consumed') {
+        const active = prodFindDeviceKeys(data, installId).find((k) => k.status === 'active');
+        if (active && prodKeyFingerprint(active.public_key) === live.challenge.new_public_key_fp) {
+            return res.json({ enrolled: true, device_key_id: active.id, idempotent: true });
+        }
+        return res.status(409).json({ code: 'challenge_already_consumed', error: 'Enrollment challenge was already used.' });
+    }
+    if (!live.challenge) {
+        return res.status(409).json({ code: `challenge_${live.reason}`, error: `Enrollment challenge is ${live.reason.replace('_', ' ')}.` });
+    }
+
+    const ok = await getOtpVerifier().check(challengeId, phone, code);
+    if (!ok) {
+        return res.status(401).json({ code: 'otp_invalid', error: 'That code is incorrect or expired.' });
+    }
+
+    const result = await mutatePlatformData((draft) => {
+        // Re-validate inside the transaction (TOCTOU): another verify may have
+        // consumed it. activateReenrolledKey is idempotent on an already-active key.
+        const fresh = prodGetLiveEnrollmentChallenge(draft, { challengeId, installId, mobileUserId: req.mobileUser.id });
+        const challenge = fresh.challenge || draft.production.enrollment_challenges.find((c) => c.id === challengeId);
+        if (!challenge) return { error: 'challenge_vanished' };
+        prodUpsertUserSim(draft, { mobileUserId: req.mobileUser.id, phoneE164: phone, verifiedAt: new Date().toISOString() });
+        prodInsertIdentityEvent(draft, {
+            mobile_user_id: req.mobileUser.id,
+            install_id: installId,
+            event_type: 'phone_verified',
+            actor_type: 'snitcher',
+            actor_id: req.mobileUser.id,
+            payload: { challenge_id: challengeId },
+        });
+        return prodActivateReenrolledKey(draft, { installId, challenge, reason: 'reinstall', authorizationMethod: 'otp' });
+    });
+
+    if (result.error || result.outcome === 'no_pending_key') {
+        return res.status(409).json({ code: 'reenrollment_failed', error: 'No pending key to activate for this challenge.' });
+    }
+    res.json({ enrolled: true, device_key_id: result.activeKey.id });
+}));
+
+// ─── Signup phone verification (spec addendum 2026-07-15) ───────────────────
+// Binds a verified phone to the account at signup so later re-enrollments are
+// continuity-of-person (the reinstall OTP goes to THIS number). Same verifier,
+// same user_sims/identity_events plumbing as re-enrollment; no challenge row is
+// needed — the account is already authenticated and no key is being swapped.
+// Verification is keyed `phone:<user_id>` (Twilio Verify keys on the number).
+
+app.post('/api/mobile/identity/phone/request', requireMobileAuth, asyncRoute(async (req, res) => {
+    const phone = pickFirstDefined(req.body?.phone_e164, req.body?.phoneE164);
+    if (!E164_RE.test(String(phone || ''))) {
+        return res.status(400).json({ code: 'phone_required', error: 'A valid E.164 phone_e164 is required, e.g. +919812345678.' });
+    }
+
+    const data = await readPlatformData();
+    const sim = prodFindActiveUserSim(data, req.mobileUser.id);
+    // v1: changing an already-verified number is out of scope (would need
+    // possession proof of the OLD number). Re-verifying the same number is fine.
+    if (sim && sim.phone_e164 !== phone) {
+        return res.status(403).json({
+            code: 'phone_change_not_allowed',
+            error: `This account is verified with ${maskPhone(sim.phone_e164)}. Changing numbers requires support.`,
+            phone_e164_masked: maskPhone(sim.phone_e164),
+        });
+    }
+    // Phone-primary identity: the verification target must be the number the
+    // account was created with — it IS the account identifier.
+    if (!sim && req.mobileUser.phoneE164 && req.mobileUser.phoneE164 !== phone) {
+        return res.status(403).json({
+            code: 'phone_mismatch',
+            error: `Verify the number this account was created with (${maskPhone(req.mobileUser.phoneE164)}).`,
+            phone_e164_masked: maskPhone(req.mobileUser.phoneE164),
+        });
+    }
+
+    await getOtpVerifier().send(`phone:${req.mobileUser.id}`, phone);
+    await mutatePlatformData((draft) => prodInsertIdentityEvent(draft, {
+        mobile_user_id: req.mobileUser.id,
+        install_id: null,
+        event_type: 'phone_verification_requested',
+        actor_type: 'snitcher',
+        actor_id: req.mobileUser.id,
+        payload: { context: 'signup', phone_e164_masked: maskPhone(phone), verifier: getOtpVerifier().name },
+    }));
+    res.json({ sent: true, phone_e164_masked: maskPhone(phone) });
+}));
+
+app.post('/api/mobile/identity/phone/verify', requireMobileAuth, asyncRoute(async (req, res) => {
+    const phone = pickFirstDefined(req.body?.phone_e164, req.body?.phoneE164);
+    const code = pickFirstDefined(req.body?.code, req.body?.otp);
+    if (!E164_RE.test(String(phone || '')) || !code) {
+        return res.status(400).json({ error: 'phone_e164 and code are required' });
+    }
+
+    const data = await readPlatformData();
+    const sim = prodFindActiveUserSim(data, req.mobileUser.id);
+    if (sim && sim.phone_e164 === phone) {
+        // Already verified with this number — idempotent success (client retry).
+        return res.json({ phone_verified: true, phone_e164_masked: maskPhone(phone), idempotent: true });
+    }
+    if (sim && sim.phone_e164 !== phone) {
+        return res.status(403).json({ code: 'phone_change_not_allowed', error: 'This account already has a verified number.', phone_e164_masked: maskPhone(sim.phone_e164) });
+    }
+    if (!sim && req.mobileUser.phoneE164 && req.mobileUser.phoneE164 !== phone) {
+        return res.status(403).json({ code: 'phone_mismatch', error: 'Verify the number this account was created with.', phone_e164_masked: maskPhone(req.mobileUser.phoneE164) });
+    }
+
+    const ok = await getOtpVerifier().check(`phone:${req.mobileUser.id}`, phone, code);
+    if (!ok) {
+        return res.status(401).json({ code: 'otp_invalid', error: 'That code is incorrect or expired.' });
+    }
+
+    await mutatePlatformData((draft) => {
+        // FK rule: production.mobile_users must exist before user_sims references it.
+        const legacyUser = draft.mobileUsers.find((u) => u.id === req.mobileUser.id) || req.mobileUser;
+        mirrorMobileUser(draft, legacyUser);
+        const simRow = prodUpsertUserSim(draft, { mobileUserId: req.mobileUser.id, phoneE164: phone, verifiedAt: new Date().toISOString() });
+        prodInsertIdentityEvent(draft, {
+            mobile_user_id: req.mobileUser.id,
+            install_id: null,
+            event_type: 'phone_verified',
+            actor_type: 'snitcher',
+            actor_id: req.mobileUser.id,
+            payload: { context: 'signup', user_sim_id: simRow.id },
+        });
+    });
+    res.json({ phone_verified: true, phone_e164_masked: maskPhone(phone) });
+}));
+
+app.post('/api/mobile/capture/session', requireMobileAuth, asyncRoute(async (req, res) => {
     const payload = req.body || {};
     const install_id = pickFirstDefined(payload.install_id, payload.installId);
     const location_lat = pickFirstDefined(payload.location_lat, payload.locationLat);
@@ -7981,19 +8556,38 @@ app.post('/api/mobile/capture/session', requireMobileAuth, async (req, res) => {
         return res.status(404).json({ error: 'Install not found' });
     }
 
+    // Capture gating (spec §5, requirement #6): a device mid-re-enrollment (a
+    // pending key, not yet OTP-confirmed) cannot start a capture — its signature
+    // would not verify anyway.
+    const pendingKey = prodFindDeviceKeys(data, install_id).find((k) => k.status === 'pending');
+    if (pendingKey) {
+        return res.status(409).json({
+            code: 'enrollment_incomplete',
+            requires: 'otp',
+            error: 'Complete phone re-enrollment before capturing.',
+        });
+    }
+
     const now = new Date();
     const geoStart = location_lat != null && location_lng != null
         ? { lat: Number(location_lat), lng: Number(location_lng), capturedAt: now.toISOString() }
         : null;
-    const session = await mutatePlatformData((draft) => prodUpsertCaptureSession(draft, {
-        id: crypto.randomUUID(),
-        install_id,
-        mobile_user_id: req.mobileUser.id,
-        session_nonce: crypto.randomBytes(12).toString('hex'),
-        issued_server_time: now.toISOString(),
-        geolocation_start: geoStart,
-        status: 'session_created',
-    }));
+    const session = await mutatePlatformData((draft) => {
+        // Same FK rule as the install endpoint: the production user row must
+        // exist before capture_sessions.mobile_user_id references it.
+        const legacyUser = draft.mobileUsers.find((u) => u.id === req.mobileUser.id) || req.mobileUser;
+        mirrorMobileUser(draft, legacyUser);
+
+        return prodUpsertCaptureSession(draft, {
+            id: crypto.randomUUID(),
+            install_id,
+            mobile_user_id: req.mobileUser.id,
+            session_nonce: crypto.randomBytes(12).toString('hex'),
+            issued_server_time: now.toISOString(),
+            geolocation_start: geoStart,
+            status: 'session_created',
+        });
+    });
 
     res.json({
         session_id: session.id,
@@ -8001,9 +8595,9 @@ app.post('/api/mobile/capture/session', requireMobileAuth, async (req, res) => {
         server_time: session.issued_server_time,
         expires_at: new Date(now.getTime() + 10 * 60 * 1000).toISOString(),
     });
-});
+}));
 
-app.post('/api/mobile/capture/session/:id/start', requireMobileAuth, async (req, res) => {
+app.post('/api/mobile/capture/session/:id/start', requireMobileAuth, asyncRoute(async (req, res) => {
     const sessionId = req.params.id;
     const result = await mutatePlatformData((data) => {
         const session = prodFindCaptureSession(data, sessionId);
@@ -8021,7 +8615,7 @@ app.post('/api/mobile/capture/session/:id/start', requireMobileAuth, async (req,
     }
 
     res.json({ status: 'recording', session_id: sessionId });
-});
+}));
 
 const numOrNull = (value) => {
     const n = Number(value);
@@ -8074,6 +8668,19 @@ const extractRadioContextLossless = (value) => {
     };
 };
 
+// Venue-based capture protocols the app can declare (see the client's
+// captureProtocols.ts). Unknown values fall back to 'unclassified' rather than
+// rejecting — the protocol is routing metadata, never a gate.
+const KNOWN_CAPTURE_PROTOCOLS = new Set([
+    'fixed_premise_background', 'nightlife_featured_use', 'hotel_multizone',
+    'wedding_exemption_risk', 'community_event', 'small_commercial',
+    'private_space', 'unclassified',
+]);
+const normalizeCaptureProtocol = (value) => (
+    KNOWN_CAPTURE_PROTOCOLS.has(String(value || '')) ? String(value) : 'unclassified'
+);
+const normalizeEvidenceGrade = (value) => (String(value || '') === 'agent' ? 'agent' : 'crowd');
+
 const extractDeviceSnapshot = (value) => {
     const raw = parseMaybeJson(value);
     return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : null;
@@ -8088,11 +8695,16 @@ const cleanEnvelope = (value) => {
     return nums.length ? nums : null;
 };
 
-app.post('/api/mobile/v2/capture/submissions', requireMobileAuth, async (req, res) => {
+app.post('/api/mobile/v2/capture/submissions', requireMobileAuth, asyncRoute(async (req, res) => {
     const body = req.body || {};
     const p = (snake, camel) => pickFirstDefined(body[snake], body[camel]);
     const sessionId = p('session_id', 'sessionId');
     const installId = p('install_id', 'installId');
+    const rawCaptureMode = p('capture_mode', 'captureMode');
+    const captureMode = rawCaptureMode == null || rawCaptureMode === '' ? 'standard' : String(rawCaptureMode);
+    if (!CAPTURE_POLICY.acceptedCaptureModes.includes(captureMode)) {
+        return res.status(400).json({ error: 'capture_mode must be standard or discreet' });
+    }
 
     const data = await readPlatformData();
     const prodSession = prodFindCaptureSession(data, sessionId);
@@ -8170,13 +8782,16 @@ app.post('/api/mobile/v2/capture/submissions', requireMobileAuth, async (req, re
             });
         }
 
-        return prodInsertSubmission(draft, {
+        const submissionRow = prodInsertSubmission(draft, {
             reference: createReference('SC'),
             capture_session_id: sessionId,
             install_id: installId,
             mobile_user_id: req.mobileUser.id,
             media_sha256: p('media_hash', 'mediaHash') || null,
             duration_seconds: numOrNull(p('duration_seconds', 'durationSeconds')) ?? 0,
+            capture_mode: captureMode,
+            capture_protocol: normalizeCaptureProtocol(p('capture_protocol', 'captureProtocol')),
+            evidence_grade: normalizeEvidenceGrade(p('evidence_grade', 'evidenceGrade')),
             mime_type: p('mime_type', 'mimeType') || 'video/mp4',
             file_name: p('file_name', 'fileName') || `${createReference('CAPTURE')}.mp4`,
             file_size: numOrNull(p('file_size', 'fileSize')) ?? 0,
@@ -8201,6 +8816,15 @@ app.post('/api/mobile/v2/capture/submissions', requireMobileAuth, async (req, re
             audio_level_envelope: audioEnvelope,
             created_at: createdAt,
         });
+
+        // Flatten the constellation into relational observation rows (the jsonb
+        // radio_context stays as the lossless original alongside).
+        prodInsertRadioObservations(draft, {
+            submissionId: submissionRow.id,
+            radioContext,
+        });
+
+        return submissionRow;
     });
 
     res.json({
@@ -8209,20 +8833,21 @@ app.post('/api/mobile/v2/capture/submissions', requireMobileAuth, async (req, re
         status: submission.status,
         created_at: submission.created_at,
     });
-});
+}));
 
-app.post('/api/mobile/v2/capture/submissions/:id/upload', requireMobileAuth, upload.single('video'), async (req, res) => {
+app.post('/api/mobile/v2/capture/submissions/:id/upload', requireMobileAuth, videoUploadMiddleware, asyncRoute(async (req, res) => {
     const submissionId = req.params.id;
     if (!req.file) {
         return res.status(400).json({ error: 'Video file is required' });
     }
-    if (req.file.size > CAPTURE_POLICY.maxUploadBytes) {
-        return res.status(400).json({ error: `Video exceeds ${CAPTURE_POLICY.maxUploadBytes} byte upload limit` });
-    }
+    // Size cap is enforced by videoUpload's multer limits (400 before we get
+    // here); the temp file on disk must be cleaned up on every reject path.
+    const discardTempFile = () => fs.unlink(req.file.path).catch(() => {});
 
     const data = await readPlatformData();
     const submission = prodFindSubmission(data, submissionId, req.mobileUser.id);
     if (!submission) {
+        await discardTempFile();
         return res.status(404).json({ error: 'Submission not found' });
     }
 
@@ -8232,42 +8857,21 @@ app.post('/api/mobile/v2/capture/submissions/:id/upload', requireMobileAuth, upl
         fileName: req.file.originalname || submission.file_name,
     });
     if (!acceptedMimeType) {
+        await discardTempFile();
         return res.status(400).json({ error: `Unsupported video type: ${req.file.mimetype}` });
     }
 
-    const asset = await saveAsset({
-        buffer: req.file.buffer,
+    // Moves the multer temp file into the asset store — the video bytes never
+    // sit in this process's heap.
+    const asset = await saveAssetFromFile({
+        sourcePath: req.file.path,
         fileName: req.file.originalname || submission.file_name || `${submission.reference}.mp4`,
         mimeType: acceptedMimeType,
         kind: 'raw-video',
         metadata: { submissionId, source: 'snitchv1_v2_capture' },
     });
 
-    const result = await mutatePlatformData((draft) => {
-        const row = prodFindSubmission(draft, submissionId, req.mobileUser.id);
-        if (!row) {
-            throw new Error('Submission not found');
-        }
-        const assetRow = prodInsertAsset(draft, {
-            kind: 'raw-video',
-            storage_provider: 'local',
-            bucket: null,
-            object_key: asset.relativePath,
-            file_name: asset.fileName,
-            mime_type: acceptedMimeType,
-            size_bytes: asset.sizeBytes,
-            sha256: row.media_sha256 || null,
-            metadata: { submission_id: submissionId },
-        });
-        row.raw_video_asset_id = assetRow.id;
-        row.mime_type = acceptedMimeType;
-        row.file_name = asset.fileName;
-        row.file_size = asset.sizeBytes;
-        row.status = 'uploaded';
-        row.updated_at = new Date().toISOString();
-        return { submission: row, asset: assetRow };
-    }).catch((error) => ({ error }));
-
+    const result = await attachRawVideoAsset({ submissionId, mobileUserId: req.mobileUser.id, asset, acceptedMimeType });
     if (result.error) {
         return res.status(404).json({ error: result.error.message });
     }
@@ -8278,7 +8882,193 @@ app.post('/api/mobile/v2/capture/submissions/:id/upload', requireMobileAuth, upl
         asset_id: result.asset.id,
         asset_url: buildAssetUrl(req, { relativePath: result.asset.object_key }),
     });
-});
+}));
+
+// Shared by the single-POST multipart route above and the chunked `complete`
+// route below: registers the stored raw-video asset on the production
+// submission row and flips it to 'uploaded'.
+const attachRawVideoAsset = ({ submissionId, mobileUserId, asset, acceptedMimeType }) => mutatePlatformData((draft) => {
+    const row = prodFindSubmission(draft, submissionId, mobileUserId);
+    if (!row) {
+        throw new Error('Submission not found');
+    }
+    const assetRow = prodInsertAsset(draft, {
+        kind: 'raw-video',
+        storage_provider: 'local',
+        bucket: null,
+        object_key: asset.relativePath,
+        file_name: asset.fileName,
+        mime_type: acceptedMimeType,
+        size_bytes: asset.sizeBytes,
+        sha256: row.media_sha256 || null,
+        metadata: { submission_id: submissionId },
+    });
+    row.raw_video_asset_id = assetRow.id;
+    row.mime_type = acceptedMimeType;
+    row.file_name = asset.fileName;
+    row.file_size = asset.sizeBytes;
+    row.status = 'uploaded';
+    row.updated_at = new Date().toISOString();
+    return { submission: row, asset: assetRow };
+}).catch((error) => ({ error }));
+
+// ─── Chunked / resumable upload (Phase 5 — field networks) ───
+//
+// Venue basements get 1–2 Mbps up; a single 25MB POST that dies at 95% used
+// to restart from zero (and the 180s client timeout guaranteed it would).
+// Protocol, driven by the mobile outbox:
+//   PUT  …/:id/upload/chunks/:index   raw octet-stream body (≤ CHUNK_MAX_BYTES)
+//   GET  …/:id/upload/chunks          → { uploaded, received: [indexes] }  (resume point)
+//   POST …/:id/upload/complete        { total_chunks, file_name, mime_type }
+// Chunks persist on disk under tmp-uploads/<submissionId>/, so resume works
+// across BOTH client retries and server restarts. `complete` streams the parts
+// together while computing SHA-256 and rejects on mismatch with the hash the
+// client committed at createSubmission — corruption is caught before the
+// asset ever enters the store (Phase 1 re-verifies against the same hash).
+const CHUNK_UPLOAD_DIR = path.join(MEDIA_DIR, '..', 'tmp-uploads');
+const CHUNK_MAX_BYTES = 5 * 1024 * 1024;
+const CHUNK_MAX_COUNT = 64;
+const chunkDirFor = (submissionId) => path.join(CHUNK_UPLOAD_DIR, submissionId);
+const chunkRawBody = express.raw({ type: 'application/octet-stream', limit: CHUNK_MAX_BYTES + 1024 });
+
+const listReceivedChunks = async (submissionId) => {
+    const entries = await fs.readdir(chunkDirFor(submissionId)).catch(() => []);
+    return entries
+        .filter((name) => /^\d+\.part$/.test(name))
+        .map((name) => Number(name.split('.')[0]))
+        .sort((a, b) => a - b);
+};
+
+app.put('/api/mobile/v2/capture/submissions/:id/upload/chunks/:index', requireMobileAuth, chunkRawBody, asyncRoute(async (req, res) => {
+    const submissionId = req.params.id;
+    const index = Number(req.params.index);
+    if (!Number.isInteger(index) || index < 0 || index >= CHUNK_MAX_COUNT) {
+        return res.status(400).json({ error: `Chunk index must be an integer in [0, ${CHUNK_MAX_COUNT})` });
+    }
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        return res.status(400).json({ error: 'Chunk body must be a non-empty application/octet-stream' });
+    }
+    if (req.body.length > CHUNK_MAX_BYTES) {
+        return res.status(400).json({ error: `Chunk exceeds ${CHUNK_MAX_BYTES} bytes` });
+    }
+
+    const data = await readPlatformData();
+    const submission = prodFindSubmission(data, submissionId, req.mobileUser.id);
+    if (!submission) {
+        return res.status(404).json({ error: 'Submission not found' });
+    }
+    if (submission.raw_video_asset_id) {
+        return res.status(409).json({ error: 'already_uploaded' });
+    }
+
+    // Cumulative cap: existing parts + this one must stay within the limit.
+    const received = await listReceivedChunks(submissionId);
+    let cumulative = req.body.length;
+    for (const existing of received) {
+        if (existing === index) continue; // re-upload of the same part replaces it
+        const stats = await fs.stat(path.join(chunkDirFor(submissionId), `${existing}.part`)).catch(() => null);
+        cumulative += stats?.size || 0;
+    }
+    if (cumulative > CAPTURE_POLICY.maxUploadBytes) {
+        return res.status(400).json({ error: `Upload exceeds ${CAPTURE_POLICY.maxUploadBytes} byte limit` });
+    }
+
+    await fs.mkdir(chunkDirFor(submissionId), { recursive: true });
+    // Write-then-rename so a torn write never leaves a corrupt .part behind.
+    const finalPath = path.join(chunkDirFor(submissionId), `${index}.part`);
+    await fs.writeFile(`${finalPath}.tmp`, req.body);
+    await fs.rename(`${finalPath}.tmp`, finalPath);
+    res.json({ received: index, bytes: req.body.length });
+}));
+
+app.get('/api/mobile/v2/capture/submissions/:id/upload/chunks', requireMobileAuth, asyncRoute(async (req, res) => {
+    const submissionId = req.params.id;
+    const data = await readPlatformData();
+    const submission = prodFindSubmission(data, submissionId, req.mobileUser.id);
+    if (!submission) {
+        return res.status(404).json({ error: 'Submission not found' });
+    }
+    res.json({
+        uploaded: Boolean(submission.raw_video_asset_id),
+        received: await listReceivedChunks(submissionId),
+    });
+}));
+
+app.post('/api/mobile/v2/capture/submissions/:id/upload/complete', requireMobileAuth, asyncRoute(async (req, res) => {
+    const submissionId = req.params.id;
+    const totalChunks = Number(pickFirstDefined(req.body?.total_chunks, req.body?.totalChunks));
+    if (!Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > CHUNK_MAX_COUNT) {
+        return res.status(400).json({ error: `total_chunks must be an integer in [1, ${CHUNK_MAX_COUNT}]` });
+    }
+
+    const data = await readPlatformData();
+    const submission = prodFindSubmission(data, submissionId, req.mobileUser.id);
+    if (!submission) {
+        return res.status(404).json({ error: 'Submission not found' });
+    }
+    if (submission.raw_video_asset_id) {
+        // Client crashed after a successful complete and retried — that's a
+        // success from its point of view, not a conflict.
+        return res.json({ status: 'uploaded', submission_id: submissionId, already: true });
+    }
+
+    const received = new Set(await listReceivedChunks(submissionId));
+    const missing = [];
+    for (let i = 0; i < totalChunks; i += 1) {
+        if (!received.has(i)) missing.push(i);
+    }
+    if (missing.length) {
+        return res.status(400).json({ error: 'missing_chunks', missing });
+    }
+
+    const fileName = pickFirstDefined(req.body?.file_name, req.body?.fileName) || submission.file_name || `${submission.reference}.mp4`;
+    const acceptedMimeType = resolveAcceptedCaptureMimeType({
+        requestedMimeType: pickFirstDefined(req.body?.mime_type, req.body?.mimeType),
+        fallbackMimeType: submission.mime_type,
+        fileName,
+    });
+    if (!acceptedMimeType) {
+        return res.status(400).json({ error: 'Unsupported video type' });
+    }
+
+    // Assemble in index order, hashing as we go — one chunk in memory at a time.
+    const assembledPath = path.join(chunkDirFor(submissionId), 'assembled.bin');
+    const hash = crypto.createHash('sha256');
+    await fs.rm(assembledPath, { force: true });
+    for (let i = 0; i < totalChunks; i += 1) {
+        const part = await fs.readFile(path.join(chunkDirFor(submissionId), `${i}.part`));
+        hash.update(part);
+        await fs.appendFile(assembledPath, part);
+    }
+    const assembledHash = hash.digest('hex');
+    if (submission.media_sha256 && assembledHash !== submission.media_sha256) {
+        await fs.rm(assembledPath, { force: true });
+        return res.status(400).json({
+            error: 'hash_mismatch',
+            detail: 'Assembled bytes do not match the hash committed at createSubmission — re-upload from scratch.',
+        });
+    }
+
+    const asset = await saveAssetFromFile({
+        sourcePath: assembledPath,
+        fileName,
+        mimeType: acceptedMimeType,
+        kind: 'raw-video',
+        metadata: { submissionId, source: 'snitchv1_v2_capture_chunked', chunks: totalChunks },
+    });
+    const result = await attachRawVideoAsset({ submissionId, mobileUserId: req.mobileUser.id, asset, acceptedMimeType });
+    if (result.error) {
+        return res.status(404).json({ error: result.error.message });
+    }
+    await fs.rm(chunkDirFor(submissionId), { recursive: true, force: true });
+
+    res.json({
+        status: 'uploaded',
+        submission_id: submissionId,
+        asset_id: result.asset.id,
+        sha256: assembledHash,
+    });
+}));
 
 // analyzeGpsTrack() expects {lat, lon}; the mobile client (like the rest of
 // v2) sends {lat, lng}. Normalize locally rather than touching the shared
@@ -8300,6 +9090,18 @@ app.post('/api/mobile/v2/capture/submissions/:id/finalize', requireMobileAuth, a
         ? rawGpsTrack.map(normalizeGpsTrackPoint).filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon))
         : null;
     const gpsTrackAnalysis = gpsTrack && gpsTrack.length >= 2 ? analyzeGpsTrack(gpsTrack) : null;
+    // On-device stage timings (latency baseline). Telemetry only — unsigned,
+    // sanitized to a small set of finite numbers so a client can't stuff blobs.
+    const clientTimings = (() => {
+        const raw = pickFirstDefined(req.body?.client_timings, req.body?.clientTimings);
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+        const sanitized = {};
+        for (const key of ['hash_ms', 'create_ms', 'upload_ms', 'file_size']) {
+            const value = Number(raw[key]);
+            if (Number.isFinite(value) && value >= 0) sanitized[key] = Math.round(value);
+        }
+        return Object.keys(sanitized).length ? sanitized : null;
+    })();
 
     const result = await mutatePlatformData(async (draft) => {
         const submission = prodFindSubmission(draft, submissionId, req.mobileUser.id);
@@ -8332,14 +9134,41 @@ app.post('/api/mobile/v2/capture/submissions/:id/finalize', requireMobileAuth, a
         if (signedPayload.mediaSha256 !== committedHash) {
             throw new Error('Signed media hash does not match finalize hash');
         }
+        // Historical verification (Device Identity & Key Lifecycle v1 §6): verify
+        // against the device_keys row whose active window covered this capture
+        // session's issued time — NOT install.public_key (the current active key,
+        // which changes on rotation). This keeps a retired key verifying its own
+        // captures while the active-window bound stops it verifying anything
+        // issued after it was retired (no permanent signing oracle).
+        const signingKey = prodFindSigningKeyForSession(draft, submission.install_id, session.issued_server_time);
+        if (!signingKey?.public_key) {
+            throw new Error('invalid_signature_no_window_key: no device key active at capture-session time');
+        }
         const valid = await verifyInstallSignature({
-            publicKey: install.public_key,
+            publicKey: signingKey.public_key,
             payload: buildMobileSignedFinalizePayload(signedPayload),
             signature,
         });
         if (!valid) {
             throw new Error('Invalid finalize signature');
         }
+        // Pin the exact key that verified, so re-verification (CRM, §63 pack)
+        // uses it forever instead of "whatever is active now".
+        submission.signing_device_key_id = signingKey.id;
+        submission.signing_public_key_fp = prodKeyFingerprint(signingKey.public_key);
+
+        // Evidence presentation mode is signed by newer clients. This direct
+        // submission field is distinct from device_installs.capture_mode,
+        // which identifies the transport surface (for example, mobile_pilot).
+        if ('captureMode' in signedPayload) {
+            if (!CAPTURE_POLICY.acceptedCaptureModes.includes(signedPayload.captureMode)) {
+                throw new Error('Signed capture mode is invalid');
+            }
+            if (signedPayload.captureMode !== (submission.capture_mode || 'standard')) {
+                throw new Error('Signed capture mode does not match submission');
+            }
+        }
+        submission.capture_mode_signed_supported = 'captureMode' in signedPayload;
 
         // GPS track integrity: if the client signed a track hash, the submitted track must match it.
         if (Array.isArray(rawGpsTrack) && rawGpsTrack.length >= 2 && signedPayload.gpsTrackSha256) {
@@ -8379,6 +9208,9 @@ app.post('/api/mobile/v2/capture/submissions/:id/finalize', requireMobileAuth, a
         submission.gps_track_signed_supported = 'gpsTrackSha256' in signedPayload;
         submission.venue_committed = Boolean(signedPayload.selectedVenuePlaceProviderId);
         submission.venue_committed_supported = 'selectedVenuePlaceProviderId' in signedPayload;
+        if (clientTimings) {
+            submission.client_timings = clientTimings;
+        }
         submission.status = 'stored';
         submission.updated_at = new Date().toISOString();
         return submission;
@@ -8388,6 +9220,11 @@ app.post('/api/mobile/v2/capture/submissions/:id/finalize', requireMobileAuth, a
         const message = result.error.message || 'Finalize failed';
         const status = /not found/i.test(message) ? 404 : 400;
         return res.status(status).json({ error: message });
+    }
+
+    // Latency baseline: one greppable line per finalized capture.
+    if (clientTimings) {
+        console.log(`[latency] ${result.reference} hash=${clientTimings.hash_ms ?? '-'}ms create=${clientTimings.create_ms ?? '-'}ms upload=${clientTimings.upload_ms ?? '-'}ms size=${clientTimings.file_size ?? '-'}B`);
     }
 
     // Phase 1 only: a single quick ACRCloud pass so the snitcher gets the track +
@@ -8403,7 +9240,7 @@ app.post('/api/mobile/v2/capture/submissions/:id/finalize', requireMobileAuth, a
     });
 });
 
-app.get('/api/mobile/v2/capture/submissions/:id/status', requireMobileAuth, async (req, res) => {
+app.get('/api/mobile/v2/capture/submissions/:id/status', requireMobileAuth, asyncRoute(async (req, res) => {
     const data = await readPlatformData();
     const submission = prodFindSubmission(data, req.params.id, req.mobileUser.id);
     if (!submission) {
@@ -8432,7 +9269,7 @@ app.get('/api/mobile/v2/capture/submissions/:id/status', requireMobileAuth, asyn
         song,
         processing_stage: report?.processing_stage || null,
     });
-});
+}));
 
 const buildTimeSyncPayload = () => {
     const now = new Date();
@@ -8751,14 +9588,14 @@ app.post('/api/portal/cases/:id/outcome', requireAuth, async (req, res) => {
     res.json({ case: buildCaseView(data, updatedCase) });
 });
 
-app.get('/api/authority-prototype/cases', async (req, res) => {
+app.get('/api/authority-prototype/cases', asyncRoute(async (req, res) => {
     const data = await readPlatformData();
 
     res.json({
         cases: buildAuthorityPrototypeCases(req, data),
         generatedAt: new Date().toISOString(),
     });
-});
+}));
 
 app.post('/api/authority-prototype/cases/:id/stage', async (req, res) => {
     const nextStage = req.body?.stage;
@@ -9338,6 +10175,23 @@ app.post('/api/admin/v2/process-advanced/batch', requireAuth, requirePlatformAdm
     }
 });
 
+// Pipeline visibility: queue depths, DLQ retention counts, reconciler stats.
+// In queue mode the DLQ queues holding jobs = submissions that exhausted
+// retries and need a human look (the submission row also carries status
+// 'failed' + processingError from the last attempt).
+app.get('/api/admin/v2/pipeline', requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
+    res.json(await getPipelineStatus());
+}));
+
+// Manual reconciler sweep — same logic the worker runs on its interval.
+// Useful right after an incident instead of waiting for the next tick.
+app.post('/api/admin/v2/pipeline/reconcile', requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
+    if (pipelineMode() !== 'queue') {
+        return res.status(409).json({ error: 'Reconciler requires PIPELINE_MODE=queue (inline mode recovery is the process-advanced batch endpoint)' });
+    }
+    res.json(await runReconcilerOnce());
+}));
+
 // Fleet-wide adoption audit for the GPS-track-signing / venue-commitment
 // hardening: counts derived directly from what each finalize call actually
 // verified (see /api/mobile/v2/capture/submissions/:id/finalize), not
@@ -9447,10 +10301,51 @@ app.get('/api/admin/client-activity', requireAuth, requirePlatformAdmin, (req, r
 const PORT = process.env.PORT || 3001;
 
 if (isMainModule) {
+    // Sweep abandoned chunk-upload dirs (captures whose outbox never completed
+    // — e.g. a reinstalled app). 7 days is generous: the outbox retries far
+    // sooner, and a resumed upload recreates anything it still needs.
+    (async () => {
+        const dirs = await fs.readdir(CHUNK_UPLOAD_DIR).catch(() => []);
+        const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+        for (const dir of dirs) {
+            const dirPath = path.join(CHUNK_UPLOAD_DIR, dir);
+            const stats = await fs.stat(dirPath).catch(() => null);
+            if (stats?.isDirectory() && stats.mtimeMs < cutoff) {
+                await fs.rm(dirPath, { recursive: true, force: true }).catch(() => {});
+                console.log(`[upload] swept stale chunk dir ${dir}`);
+            }
+        }
+    })().catch(() => {});
+
+    // Durable pipeline: in queue mode this process consumes jobs too unless
+    // PIPELINE_WORKER=off (set that on the web service once a separate
+    // `node worker.js` deploy exists, so there is exactly one consumer role).
+    const workerRole = (process.env.PIPELINE_WORKER || 'embedded').toLowerCase();
+    if (pipelineMode() === 'queue' && workerRole !== 'off') {
+        startPipelineWorker({ runQuickIdJob, runAdvancedJob }).catch((error) => {
+            console.error('[pipeline] worker failed to start:', error.message);
+            if (getStoreDriver() === 'pg') {
+                // pg store mode is fail-closed infrastructure; a dead queue on
+                // the same DB means something is deeply wrong — don't limp.
+                process.exit(1);
+            }
+        });
+    }
+
+    // Keep Neon's serverless compute warm so fail-closed reads don't eat a
+    // cold-start after an idle lull (no-op unless pg mode; disable via PG_KEEPWARM_MS=0).
+    startPgKeepWarm();
+
+    // Fail closed at boot on a prod-unsafe OTP config (mock under prod/pg),
+    // mirroring the demo-signature boot refusal — never start with a backdoor
+    // code path (Device Identity & Key Lifecycle v1 §8).
+    assertOtpVerifierSafe();
+
     app.listen(PORT, () => {
         console.log(`🎵 Snitch API running on http://localhost:${PORT}`);
         console.log(`🔑 Using ACRCloud host: ${config.host}`);
         console.log(`🎚️  Allowed origin(s): ${allowedOrigins.join(', ')}`);
+        console.log(`🧵 Pipeline mode: ${pipelineMode()}${pipelineMode() === 'queue' ? ` (worker: ${workerRole})` : ''}`);
     });
 }
 

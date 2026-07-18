@@ -1,0 +1,34 @@
+{
+  "cli": {
+    "version": ">= 18.13.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal"
+    },
+    "preview": {
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_BACKEND_URL": "https://snitch-server-x3qn.onrender.com"
+      }
+    },
+    "production": {
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_BACKEND_URL": "https://snitch-server-x3qn.onrender.com"
+      }
+    },
+    "local-test": {
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_BACKEND_URL": "https://saige-unemotive-su.ngrok-free.dev"
+      }
+    }
+  },
+  "submit": {
+    "production": {},
+    "local-test": {}
+  }
+}

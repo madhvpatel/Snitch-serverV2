@@ -298,6 +298,22 @@ const frameSignal = (samples, sampleRate, frameMs = 50, hopMs = 25) => {
     return frames;
 };
 
+// Fraction of samples sitting at (near) full scale — a proxy for a driver or
+// mic being overloaded, not a true THD measurement. Informational only.
+const measureClippingRatio = (window, threshold = 0.98) => {
+    if (!window.length) {
+        return 0;
+    }
+
+    let clippedCount = 0;
+    for (let index = 0; index < window.length; index += 1) {
+        if (Math.abs(window[index]) >= threshold) {
+            clippedCount += 1;
+        }
+    }
+    return clippedCount / window.length;
+};
+
 const measureTemporalFeatures = (window, sampleRate) => {
     const frameRms = frameSignal(window, sampleRate);
     const overallRms = rms(window);
@@ -317,6 +333,7 @@ const measureTemporalFeatures = (window, sampleRate) => {
         p25,
         p90,
         silenceRatio,
+        clippingRatio: measureClippingRatio(window),
         ambientContinuity: toRatio(p25, p90),
         dynamicRange: toRatio(p90, p10 || overallRms * 0.25 || EPSILON),
         crestFactor: toRatio(peakAmplitude, overallRms),
@@ -530,25 +547,60 @@ const computeBandCoverageRatio = (bandStats, metric = 'median') => {
         : 0;
 };
 
+// Spectral flatness (geometric mean / arithmetic mean of band energies), 0-1.
+// Near 1 = noise-like/flat spectrum, near 0 = a few dominant tonal bands. This
+// is a coarse proxy for "peaky/resonant" spectral shape (e.g. a small
+// enclosure's narrowband resonances or comb-filtering) -- not a true
+// notch-spacing comb-filter detector, which would need spectral
+// autocorrelation. Informational only, does not affect score/classification.
+const computeSpectralFlatness = (bands) => {
+    const energies = bands.map((band) => band.energy).filter((value) => value > EPSILON);
+    if (!energies.length) {
+        return 0;
+    }
+
+    const logSum = energies.reduce((sum, value) => sum + Math.log(value), 0);
+    const geometricMean = Math.exp(logSum / energies.length);
+    const arithmeticMean = average(energies);
+
+    return arithmeticMean > EPSILON ? clamp(geometricMean / arithmeticMean, 0, 1) : 0;
+};
+
+// direction: 'venue' = this observation points toward larger/installed
+// playback, 'personal' = it points toward a small/near-field personal device.
+// Untagged notes (caveats, the final score line) are informational only and
+// don't argue either way. Split out so callers can show "what supports this"
+// vs "what argues against it" instead of one undifferentiated bullet list.
 const buildExplanationV1 = (features, score, sourceClass) => {
     const notes = [];
+    const venueEvidence = [];
+    const personalEvidence = [];
+
+    const push = (direction, text) => {
+        notes.push(text);
+        if (direction === 'venue') {
+            venueEvidence.push(text);
+        } else if (direction === 'personal') {
+            personalEvidence.push(text);
+        }
+    };
 
     if (features.subToMidRatio >= 0.18) {
-        notes.push('Low-end energy is strong relative to mids, which is more consistent with larger playback hardware.');
+        push('venue', 'Low-end energy is strong relative to mids, which is more consistent with larger playback hardware.');
     } else if (features.subToMidRatio <= 0.05) {
-        notes.push('Sub-bass is weak relative to mids, which is more consistent with phone or laptop playback.');
+        push('personal', 'Sub-bass is weak relative to mids, which is more consistent with phone or laptop playback.');
     }
 
     if (features.ambientContinuity >= 0.2) {
-        notes.push('Energy remains present between louder moments, which suggests room playback rather than close direct playback.');
+        push('venue', 'Energy remains present between louder moments, which suggests room playback rather than close direct playback.');
     } else if (features.ambientContinuity <= 0.08) {
-        notes.push('The recording has a thin, close-feeling energy floor with limited room bed.');
+        push('personal', 'The recording has a thin, close-feeling energy floor with limited room bed.');
     }
 
     if (features.highToMidRatio <= 0.06) {
-        notes.push('High-frequency roll-off is steep, which weakens the case for a larger installed PA.');
+        push('personal', 'High-frequency roll-off is steep, which weakens the case for a larger installed PA.');
     } else if (features.highToMidRatio >= 0.14) {
-        notes.push('High-frequency extension is reasonably preserved, which is less typical of tiny device speakers.');
+        push('venue', 'High-frequency extension is reasonably preserved, which is less typical of tiny device speakers.');
     }
 
     if (features.silenceRatio >= 0.35) {
@@ -556,7 +608,7 @@ const buildExplanationV1 = (features, score, sourceClass) => {
     }
 
     if (features.nearFieldBloomSuspicion >= 1) {
-        notes.push('Strong bass combined with unusually steady loudness can also come from a nearby phone or small speaker, so PA certainty is reduced.');
+        push('personal', 'Strong bass combined with unusually steady loudness can also come from a nearby phone or small speaker, so PA certainty is reduced.');
     }
 
     if (!notes.length) {
@@ -564,50 +616,62 @@ const buildExplanationV1 = (features, score, sourceClass) => {
     }
 
     notes.push(`Deterministic source score: ${Math.round(score)}/100 (${sourceClass.replaceAll('_', ' ')}).`);
-    return notes;
+    return { notes, venueEvidence, personalEvidence };
 };
 
+// See buildExplanationV1 for the venue/personal direction convention.
 const buildExplanationV2 = (features, score, sourceClass) => {
     const notes = [];
+    const venueEvidence = [];
+    const personalEvidence = [];
+
+    const push = (direction, text) => {
+        notes.push(text);
+        if (direction === 'venue') {
+            venueEvidence.push(text);
+        } else if (direction === 'personal') {
+            personalEvidence.push(text);
+        }
+    };
 
     if (features.lowMidToMidRatio >= 0.3) {
-        notes.push('Low-mid continuity through roughly 160–315 Hz is preserved, which is more consistent with fuller playback systems.');
+        push('venue', 'Low-mid continuity through roughly 160–315 Hz is preserved, which is more consistent with fuller playback systems.');
     } else if (features.lowMidToMidRatio <= 0.14) {
-        notes.push('Energy thins out through the 160–315 Hz region, which is more consistent with small personal playback devices.');
+        push('personal', 'Energy thins out through the 160–315 Hz region, which is more consistent with small personal playback devices.');
     }
 
     if (features.subToMidRatio >= 0.16) {
-        notes.push('Sub-bass remains present relative to the mid-band, which supports larger playback hardware more than phone playback.');
+        push('venue', 'Sub-bass remains present relative to the mid-band, which supports larger playback hardware more than phone playback.');
     } else if (features.subToMidRatio <= 0.06) {
-        notes.push('Sub-bass support is weak relative to the mid-band, which weakens the case for venue-scale playback.');
+        push('personal', 'Sub-bass support is weak relative to the mid-band, which weakens the case for venue-scale playback.');
     }
 
     if (features.bandCoverageRatio >= 0.45) {
-        notes.push('Energy is distributed across a broader third-octave span, which is less typical of tiny built-in speakers.');
+        push('venue', 'Energy is distributed across a broader third-octave span, which is less typical of tiny built-in speakers.');
     } else if (features.bandCoverageRatio <= 0.22) {
-        notes.push('The spectral footprint is narrow across third-octave bands, which is more consistent with constrained playback hardware.');
+        push('personal', 'The spectral footprint is narrow across third-octave bands, which is more consistent with constrained playback hardware.');
     }
 
     if (features.ambientContinuity >= 0.42) {
-        notes.push('Cross-window energy stays comparatively stable across the clip, which is more consistent with installed playback than with a nearby handheld device.');
+        push('venue', 'Cross-window energy stays comparatively stable across the clip, which is more consistent with installed playback than with a nearby handheld device.');
     } else if (features.ambientContinuity <= 0.2) {
-        notes.push('Cross-window energy swings sharply across the clip, which is more consistent with personal-device movement or unstable near-field playback.');
+        push('personal', 'Cross-window energy swings sharply across the clip, which is more consistent with personal-device movement or unstable near-field playback.');
     }
 
     if (features.windowEnergySlope <= -0.3) {
-        notes.push('Energy decays across the clip rather than holding flat, which weakens the case for fixed venue playback.');
+        push('personal', 'Energy decays across the clip rather than holding flat, which weakens the case for fixed venue playback.');
     } else if (Math.abs(features.windowEnergySlope) <= 0.12) {
-        notes.push('The clip envelope stays comparatively flat over time, which is consistent with steady room playback.');
+        push('venue', 'The clip envelope stays comparatively flat over time, which is consistent with steady room playback.');
     }
 
     if (features.windowEnergyCv <= 0.5) {
-        notes.push('Window-to-window variance remains controlled, which supports a stable playback source.');
+        push('venue', 'Window-to-window variance remains controlled, which supports a stable playback source.');
     } else if (features.windowEnergyCv >= 0.95) {
-        notes.push('Window-to-window variance is high, which is more consistent with personal or moving playback sources.');
+        push('personal', 'Window-to-window variance is high, which is more consistent with personal or moving playback sources.');
     }
 
     if (features.nearFieldBloomSuspicion >= 1) {
-        notes.push('Bass is strong, but the spectral shape and steadiness still fit a nearby small speaker or phone, so PA certainty is reduced.');
+        push('personal', 'Bass is strong, but the spectral shape and steadiness still fit a nearby small speaker or phone, so PA certainty is reduced.');
     }
 
     if (!notes.length) {
@@ -615,7 +679,7 @@ const buildExplanationV2 = (features, score, sourceClass) => {
     }
 
     notes.push(`Experimental FFT source score: ${Math.round(score)}/100 (${sourceClass.replaceAll('_', ' ')}).`);
-    return notes;
+    return { notes, venueEvidence, personalEvidence };
 };
 
 const finalizeClassification = ({
@@ -624,6 +688,8 @@ const finalizeClassification = ({
     confidence,
     features,
     explanation,
+    evidenceForVenuePlayback = [],
+    evidenceForPersonalDevice = [],
     modelVersion,
 }) => ({
     sourceClass,
@@ -633,6 +699,11 @@ const finalizeClassification = ({
     score: Math.round(score),
     signals: features,
     explanation,
+    // Same underlying acoustic observations as `explanation`, split by which
+    // way they point -- independent of the final sourceClass, so this stays
+    // meaningful even when the result is inconclusive.
+    evidenceForVenuePlayback,
+    evidenceForPersonalDevice,
     modelVersion,
 });
 
@@ -863,17 +934,22 @@ const analyzeAudioSourceV1 = (decoded, window, startSample) => {
         dynamicRange: Number(temporal.dynamicRange.toFixed(3)),
         crestFactor: Number(temporal.crestFactor.toFixed(3)),
         overallRms: Number(temporal.overallRms.toFixed(4)),
+        clippingRatio: Number(temporal.clippingRatio.toFixed(4)),
         nearFieldBloomSuspicion,
         analysisWindowStartSeconds: Number((startSample / decoded.sampleRate).toFixed(2)),
         analysisWindowDurationSeconds: Number((window.length / decoded.sampleRate).toFixed(2)),
     };
+
+    const { notes, venueEvidence, personalEvidence } = buildExplanationV1(features, score, sourceClass);
 
     return finalizeClassification({
         score,
         sourceClass,
         confidence,
         features,
-        explanation: buildExplanationV1(features, score, sourceClass),
+        explanation: notes,
+        evidenceForVenuePlayback: venueEvidence,
+        evidenceForPersonalDevice: personalEvidence,
         modelVersion: SOURCE_CLASSIFIER_MODES.STABLE,
     });
 };
@@ -1143,17 +1219,23 @@ const analyzeAudioSourceV2 = (decoded, window, startSample) => {
         medianWindowAmbientContinuity: Number(temporalContinuityStats.median.toFixed(3)),
         peakAmbientContinuity: Number(peakAmbientContinuity.toFixed(3)),
         peakBandCoverageRatio: Number(peakBandCoverageRatio.toFixed(3)),
+        clippingRatio: Number(peakWindowAnalysis.temporal.clippingRatio.toFixed(4)),
+        spectralFlatness: Number(computeSpectralFlatness(peakWindowAnalysis.spectral.bands).toFixed(3)),
         nearFieldBloomSuspicion,
         analysisWindowStartSeconds: Number((startSample / decoded.sampleRate).toFixed(2)),
         analysisWindowDurationSeconds: Number((window.length / decoded.sampleRate).toFixed(2)),
     };
+
+    const { notes, venueEvidence, personalEvidence } = buildExplanationV2(features, score, sourceClass);
 
     return finalizeClassification({
         score,
         sourceClass,
         confidence,
         features,
-        explanation: buildExplanationV2(features, score, sourceClass),
+        explanation: notes,
+        evidenceForVenuePlayback: venueEvidence,
+        evidenceForPersonalDevice: personalEvidence,
         modelVersion: SOURCE_CLASSIFIER_MODES.FFT_EXPERIMENTAL,
     });
 };
@@ -1167,7 +1249,7 @@ const estimateReverbProxy = (samples, sampleRate) => {
     const frameLength = Math.max(1, Math.floor(sampleRate * (frameMs / 1000)));
     const frameCount = Math.floor(samples.length / frameLength);
     if (frameCount < 4) {
-        return { reverbScore: 0, decayRateMs: null };
+        return { reverbScore: 0, decayRateMs: null, directToReverbRatio: null };
     }
 
     const frameEnergies = [];
@@ -1187,7 +1269,7 @@ const estimateReverbProxy = (samples, sampleRate) => {
     }
 
     if (peakEnergy < EPSILON || peakFrame >= frameEnergies.length - 3) {
-        return { reverbScore: 0, decayRateMs: null };
+        return { reverbScore: 0, decayRateMs: null, directToReverbRatio: null };
     }
 
     // Measure how many frames it takes to decay to 20% of the peak (roughly -14 dB)
@@ -1205,9 +1287,46 @@ const estimateReverbProxy = (samples, sampleRate) => {
     // Phone/laptop: decays in <30 ms. PA in a room: lingers 80-300+ ms.
     const reverbScore = clamp((decayRateMs - 30) / 270, 0, 1);
 
+    // Direct-to-reverberant ratio: peak transient energy vs. the average energy
+    // of the frames immediately after it (the decay tail). High ratio = tail
+    // dies away fast relative to the peak (direct/near-field sound); low ratio
+    // = tail energy stays close to the peak (the room is still ringing).
+    // Coarse single-mic proxy, not a true impulse-response measurement.
+    // Informational only -- does not feed into reverbScore or the source score.
+    const tailEnd = Math.min(frameEnergies.length, peakFrame + 1 + Math.max(decayFrames, 3));
+    const tailEnergy = average(frameEnergies.slice(peakFrame + 1, tailEnd));
+    const directToReverbRatio = Number(toRatio(peakEnergy, tailEnergy).toFixed(2));
+
     return {
         reverbScore: Number(reverbScore.toFixed(3)),
         decayRateMs,
+        directToReverbRatio,
+    };
+};
+
+// Runs the same reverb proxy across multiple overlapping windows spanning the
+// full clip (reusing extractWindowSegments, the same segmentation v2's
+// spectral scan uses) instead of just the single loudest window, and measures
+// how stable the decay behaviour is. A fixed room source should leave a
+// similarly-shaped tail wherever it's sampled; a moving/near-field source
+// often won't. Higher = more consistent. Informational only -- does not
+// affect reverbScore, the source score, or classification.
+const estimateReverbConsistency = (samples, sampleRate) => {
+    const segments = extractWindowSegments(samples, sampleRate);
+    const decayReadings = segments
+        .map((segment) => estimateReverbProxy(segment.window, sampleRate))
+        .filter((reading) => reading.decayRateMs != null);
+
+    if (decayReadings.length < 2) {
+        return { reverbConsistency: null, reverbSampleCount: decayReadings.length };
+    }
+
+    const stats = summarizeDistribution(decayReadings.map((reading) => reading.decayRateMs));
+    const reverbConsistency = clamp(1 - Math.min(stats.cv, 1), 0, 1);
+
+    return {
+        reverbConsistency: Number(reverbConsistency.toFixed(3)),
+        reverbSampleCount: decayReadings.length,
     };
 };
 
@@ -1221,6 +1340,7 @@ export const analyzeAudioSource = (wavBuffer, options = {}) => {
         : analyzeAudioSourceV1(decoded, window, startSample);
 
     const reverb = estimateReverbProxy(window, decoded.sampleRate);
+    const reverbConsistency = estimateReverbConsistency(decoded.samples, decoded.sampleRate);
 
     // Fold reverb signals into the score: strong reverb supports PA/room playback,
     // near-zero reverb supports personal device.
@@ -1257,6 +1377,9 @@ export const analyzeAudioSource = (wavBuffer, options = {}) => {
             ...analysis.signals,
             reverbScore: reverb.reverbScore,
             reverbDecayMs: reverb.decayRateMs,
+            directToReverbRatio: reverb.directToReverbRatio,
+            reverbConsistency: reverbConsistency.reverbConsistency,
+            reverbSampleCount: reverbConsistency.reverbSampleCount,
         },
         classifierMode: mode,
     };

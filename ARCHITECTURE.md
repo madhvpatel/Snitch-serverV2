@@ -40,14 +40,26 @@ A single 15–20s recording produces a bundle of correlated signals:
 
 After recording, the flow moves through
 [review-submission.tsx](SnitchV1/frontend/app/review-submission.tsx) (4 steps: review →
-confirm venue via nearby-venue lookup → add context → final check) into
-[upload-progress.tsx](SnitchV1/frontend/app/upload-progress.tsx), which runs the upload protocol.
+confirm venue via nearby-venue lookup → add context → final check). Submitting commits the
+capture to the **durable on-device outbox**
+([outbox.ts](SnitchV1/frontend/src/services/outbox.ts)): the video moves out of the evictable
+cache into app document storage, the full payload persists to AsyncStorage, and the agent is
+freed immediately — create → chunked upload → complete → sign+finalize run in the background
+with retry/backoff, resume across app restarts, and re-kick when connectivity returns.
+[evidence-saved.tsx](SnitchV1/frontend/app/evidence-saved.tsx) narrates progress and then the
+quick-ID result. (The old foreground `upload-progress.tsx` screen is retired.)
 
 ---
 
 ## 3. Submission protocol (client ↔ server)
 
-Three sequential authenticated calls (all under `/api/mobile/capture/*`, bearer-token auth):
+Three authenticated stages (all under `/api/mobile/capture/*`, bearer-token auth), driven by
+the outbox. The media upload has two forms: the original single multipart POST, and the
+**chunked/resumable protocol** the outbox uses (`PUT …/upload/chunks/:index` raw
+octet-stream parts → `GET …/upload/chunks` for the resume point → `POST …/upload/complete`,
+which streams the parts together, verifies the assembled SHA-256 against the hash committed
+at create, and attaches the asset — chunks persist on disk, so resume survives client AND
+server restarts):
 
 1. **`createSubmission`** → `POST …/submissions`
    Sends all metadata: GPS, radio evidence, device context, audio envelope, selected venue,
@@ -84,6 +96,16 @@ Everything lives under `server/data/`, managed by [platformStore.js](server/plat
   promise queue — read whole → mutate in memory → write whole.
   ([platformStore.js:314](server/platformStore.js:314)) This is also why the signature
   verification can safely `await` inside a mutation.
+- **Postgres backing for `production.*` (`SNITCH_STORE_DRIVER`)**: the `production.*`
+  subtree (the 10 tables the mobile capture path writes) is mirrored to Neon Postgres.
+  `json` = JSON only (default); `dual` = JSON primary, pg mirrored best-effort
+  ([pgMirror.js](server/pgMirror.js) diffs the tables per mutation and upserts changes);
+  `pg` = **Postgres is the system of record** — writes commit to pg first (fail-closed),
+  and **reads are hydrated from pg** in `readPlatformData` ([pgRead.js](server/pgRead.js)),
+  with the JSON file kept as a read-model / DR backup. The legacy top-level collections are
+  JSON-only in every mode. One shared column spec ([pgProductionSpec.js](server/pgProductionSpec.js))
+  drives the live mirror, the read hydration, the parity check, and the DR restore, so they
+  cannot drift; `/health.store` reports `driver` + `production_read_source`.
 
 ### 4b. Binary assets (filesystem, not in the JSON)
 Raw videos, derived audio, isolated stems, and extracted video frames are written to
@@ -195,9 +217,21 @@ This is the chain of custody. Detail lives in the `capture-signing-contract` mem
 - **Failure handling**: a present-but-invalid signature is a hard reject; an un-enrolled
   legacy install degrades to unsigned rather than breaking.
 
-> ⚠️ The signed-payload builder exists in **two places that must stay byte-identical** —
-> client `signed` object in `upload-progress.tsx` and `buildMobileSignedFinalizePayload` in
-> `index.js`. Diverging them silently breaks every signature.
+> ⚠️ The signed-payload builder exists in **two paired contract modules that must stay
+> byte-identical** — [signedPayloadContract.js](SnitchV1/frontend/src/services/signedPayloadContract.js)
+> (client: `buildSignedFinalizePayload` + `canonicalize`) and
+> [signedPayloadContract.js](server/signedPayloadContract.js) (server:
+> `buildMobileSignedFinalizePayload` + `canonicalizePayload`). Diverging them silently breaks
+> every signature. The contract test
+> [test-signed-payload-contract.mjs](server/test-signed-payload-contract.mjs) byte-compares
+> both halves (new-client, sparse, and old-client key shapes, plus a real ECDSA round trip)
+> and runs in CI — do not change either half without running it.
+>
+> Device keys are **write-once per install**: re-registering with a different public key is
+> recorded as a *pending* rotation (`device_keys` + `identity_events` in the production
+> store) and returns 409 until approved via
+> `POST /api/admin/installs/:installId/keys/:keyId/approve`. Old keys are retired, never
+> deleted, so historical signatures stay verifiable.
 
 ---
 
