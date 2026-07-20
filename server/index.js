@@ -56,6 +56,7 @@ import {
 } from './sourceAnalysis.js';
 import { normalizeDeclaredContext, reconcileContext } from './captureContext.js';
 import { requestAudioDeconstructionReplicate } from './replicateDemucs.js';
+import { blurFramesFailClosed } from './faceBlur.js';
 import { decodeMonoWav, encodeMonoWav, selectPeakWindows, summarizePeakWindows } from './peakFrameAnalysis.js';
 import { scoreBssidVenueMatch, scoreVenueCueMatch, normalizeBssid, canonicalVenueKey } from './venueFingerprints.js';
 import { stageToLabel, labelToStage, makeCaseEvent, CASE_EVENT_TYPE, ACTOR_TYPE } from './schema.js';
@@ -3698,7 +3699,12 @@ const runEvidencePipeline = async ({
         console.warn('Audio source analysis failed:', error.message);
     }
 
-    const extractedFrames = await extractPeakFramesFromVideo(rawAssetPath, peakWindows);
+    // Blur bystander faces before ANY derived frame is persisted or sent to the
+    // visual-analysis LLM (fail-closed: a frame that can't be blurred is dropped,
+    // never shipped). The signed raw-video original is untouched. See faceBlur.js.
+    const extractedFrames = await blurFramesFailClosed(
+        await extractPeakFramesFromVideo(rawAssetPath, peakWindows),
+    );
     const representativeFrameDataUrl = extractedFrames[0]
         ? bufferToDataUrl(extractedFrames[0].buffer, extractedFrames[0].mimeType)
         : null;
