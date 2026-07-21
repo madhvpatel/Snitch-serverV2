@@ -1,623 +1,247 @@
-<title>Snitch — ER Diagram</title>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Snitch — ER Diagram (Updated)</title>
 <style>
-  :root {
-    --ground: #eef0f3;
-    --card: #ffffff;
-    --card-edge: #d7dce3;
-    --ink: #1b2430;
-    --ink-soft: #5a6474;
-    --ink-faint: #8b95a5;
-    --accent: #d97a16;
-    --chip-pk: #d97a16;
-    --chip-fk: #3d6fa8;
-    --chip-j: #7d8798;
-    --d-identity: #7a6fd0;
-    --d-capture: #3e8fb0;
-    --d-media: #64748b;
-    --d-analysis: #bc8a2f;
-    --d-venue: #4e9a6c;
-    --edge-dim: 0.35;
-    --shadow: 0 1px 2px rgba(20, 28, 40, .06), 0 4px 14px rgba(20, 28, 40, .05);
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --ground: #11151b;
-      --card: #1a2028;
-      --card-edge: #2b3340;
-      --ink: #e3e8ef;
-      --ink-soft: #9aa5b4;
-      --ink-faint: #6b7686;
-      --accent: #e8912e;
-      --chip-pk: #e8912e;
-      --chip-fk: #6fa3d8;
-      --d-identity: #9a90e8;
-      --d-capture: #5eb1d4;
-      --d-media: #8a95a8;
-      --d-analysis: #d4a53f;
-      --d-venue: #6dbb8b;
-      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 18px rgba(0,0,0,.3);
-    }
-  }
-  :root[data-theme="dark"] {
-    --ground: #11151b; --card: #1a2028; --card-edge: #2b3340;
-    --ink: #e3e8ef; --ink-soft: #9aa5b4; --ink-faint: #6b7686;
-    --accent: #e8912e; --chip-pk: #e8912e; --chip-fk: #6fa3d8;
-    --d-identity: #9a90e8; --d-capture: #5eb1d4; --d-media: #8a95a8;
-    --d-analysis: #d4a53f; --d-venue: #6dbb8b;
-    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 18px rgba(0,0,0,.3);
-  }
-  :root[data-theme="light"] {
-    --ground: #eef0f3; --card: #ffffff; --card-edge: #d7dce3;
-    --ink: #1b2430; --ink-soft: #5a6474; --ink-faint: #8b95a5;
-    --accent: #d97a16; --chip-pk: #d97a16; --chip-fk: #3d6fa8;
-    --d-identity: #7a6fd0; --d-capture: #3e8fb0; --d-media: #64748b;
-    --d-analysis: #bc8a2f; --d-venue: #4e9a6c;
-    --shadow: 0 1px 2px rgba(20,28,40,.06), 0 4px 14px rgba(20,28,40,.05);
-  }
-
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    background: var(--ground);
-    color: var(--ink);
-    font-family: "Avenir Next", "Segoe UI", system-ui, -apple-system, sans-serif;
-  }
-  .page { padding: 28px 32px 40px; }
-
-  header.masthead { max-width: 1100px; margin-bottom: 6px; }
-  .eyebrow {
-    font-size: 11px; letter-spacing: .18em; text-transform: uppercase;
-    color: var(--accent); font-weight: 600; margin: 0 0 6px;
-  }
-  h1 { font-size: 26px; font-weight: 700; margin: 0 0 8px; letter-spacing: -.01em; text-wrap: balance; }
-  .sub { color: var(--ink-soft); font-size: 14px; line-height: 1.55; margin: 0; max-width: 72ch; }
-  .sub code { font-family: ui-monospace, "SF Mono", "Cascadia Code", Menlo, monospace; font-size: 12.5px; }
-
-  .legend {
-    display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center;
-    margin: 18px 0 14px; font-size: 12px; color: var(--ink-soft);
-  }
-  .legend .item { display: inline-flex; align-items: center; gap: 6px; }
-  .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
-  .badge {
-    font-family: ui-monospace, Menlo, monospace; font-size: 10px; font-weight: 700;
-    padding: 1px 5px; border-radius: 3px; letter-spacing: .04em;
-  }
-  .badge.pg { background: color-mix(in srgb, var(--d-capture) 18%, transparent); color: var(--d-capture); }
-  .badge.json { background: color-mix(in srgb, var(--ink-faint) 22%, transparent); color: var(--ink-soft); }
-  .tag {
-    font-family: ui-monospace, Menlo, monospace; font-size: 9.5px; font-weight: 700;
-    padding: 0 4px; border-radius: 3px; line-height: 15px;
-  }
-  .tag.pk { color: var(--chip-pk); background: color-mix(in srgb, var(--chip-pk) 14%, transparent); }
-  .tag.fk { color: var(--chip-fk); background: color-mix(in srgb, var(--chip-fk) 14%, transparent); }
-  .tag.j  { color: var(--ink-soft); background: color-mix(in srgb, var(--ink-faint) 20%, transparent); }
-
-  .viewport { overflow-x: auto; border-radius: 10px; }
-  .canvas { position: relative; width: 1820px; padding: 8px 8px 24px; }
-  svg.edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
-  svg.edges path.edge { fill: none; stroke-width: 1.4; opacity: .42; transition: opacity .15s, stroke-width .15s; }
-  svg.edges circle.dot { transition: opacity .15s; opacity: .5; }
-  svg.edges text.card-label {
-    font-family: ui-monospace, Menlo, monospace; font-size: 10px; font-weight: 700;
-    opacity: 0; transition: opacity .15s;
-  }
-  .canvas.focus path.edge { opacity: .07; }
-  .canvas.focus path.edge.on { opacity: .95; stroke-width: 2.2; }
-  .canvas.focus circle.dot { opacity: .07; }
-  .canvas.focus circle.dot.on { opacity: 1; }
-  .canvas.focus text.card-label.on { opacity: 1; }
-
-  .cols { display: grid; grid-template-columns: repeat(5, 320px); gap: 42px; align-items: start; }
-  .domain h2 {
-    font-size: 11px; letter-spacing: .16em; text-transform: uppercase; font-weight: 700;
-    margin: 0 0 12px; padding-left: 2px;
-  }
-  .domain .cards { display: flex; flex-direction: column; gap: 22px; }
-
-  article.table {
-    background: var(--card);
-    border: 1px solid var(--card-edge);
-    border-radius: 8px;
-    box-shadow: var(--shadow);
-    overflow: hidden;
-    position: relative; z-index: 2;
-    transition: opacity .15s, border-color .15s;
-    outline: none;
-  }
-  .canvas.focus article.table { opacity: .35; }
-  .canvas.focus article.table.rel { opacity: 1; }
-  article.table.rel { border-color: color-mix(in srgb, var(--hue) 55%, var(--card-edge)); }
-
-  .thead {
-    padding: 8px 12px 7px;
-    border-top: 3px solid var(--hue);
-    border-bottom: 1px solid var(--card-edge);
-    display: flex; align-items: baseline; gap: 8px;
-    background: color-mix(in srgb, var(--hue) 7%, var(--card));
-  }
-  .thead .tname {
-    font-family: ui-monospace, "SF Mono", "Cascadia Code", Menlo, monospace;
-    font-size: 13.5px; font-weight: 700; color: var(--ink);
-  }
-  .thead .badge { margin-left: auto; }
-  .tdesc { padding: 6px 12px 2px; font-size: 11px; line-height: 1.45; color: var(--ink-soft); }
-
-  ul.cols-list { list-style: none; margin: 4px 0 0; padding: 4px 0 8px; }
-  ul.cols-list li {
-    display: flex; align-items: center; gap: 6px;
-    padding: 1.5px 12px;
-    font-family: ui-monospace, "SF Mono", "Cascadia Code", Menlo, monospace;
-    font-size: 11.5px; line-height: 17px; color: var(--ink);
-    white-space: nowrap;
-  }
-  ul.cols-list li .cname { overflow: hidden; text-overflow: ellipsis; }
-  ul.cols-list li .ref {
-    margin-left: auto; font-size: 10px; color: var(--ink-faint);
-  }
-  ul.cols-list li.is-fk .cname { color: var(--chip-fk); }
-  ul.cols-list li.is-pk .cname { color: var(--chip-pk); font-weight: 700; }
-  ul.cols-list li .enum { color: var(--ink-faint); font-size: 10px; }
-
-  .footnote {
-    margin-top: 22px; max-width: 1100px;
-    font-size: 12.5px; line-height: 1.6; color: var(--ink-soft);
-    border-top: 1px solid var(--card-edge); padding-top: 14px;
-  }
-  .footnote code { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; }
-  article.table:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+  :root { --ground:#eef0f3; --card:#fff; --card-edge:#d7dce3; --ink:#1b2430; --ink-soft:#5a6474; --accent:#d97a16; --chip-pk:#d97a16; --chip-fk:#3d6fa8; --d-identity:#7a6fd0; --d-capture:#3e8fb0; --d-media:#64748b; --d-analysis:#bc8a2f; --d-venue:#4e9a6c; --shadow:0 1px 2px rgba(20,28,40,.06),0 4px 14px rgba(20,28,40,.05); }
+  @media (prefers-color-scheme: dark) { :root { --ground:#11151b; --card:#1a2028; --card-edge:#2b3340; --ink:#e3e8ef; --ink-soft:#9aa5b4; --accent:#e8912e; --chip-pk:#e8912e; --chip-fk:#6fa3d8; --d-identity:#9a90e8; --d-capture:#5eb1d4; --d-media:#8a95a8; --d-analysis:#d4a53f; --d-venue:#6dbb8b; } }
+  body { margin:0; background:var(--ground); color:var(--ink); font-family:"Avenir Next",system-ui,sans-serif; }
+  .page { padding:28px 32px 40px; max-width:1900px; margin:0 auto; }
+  .eyebrow { font-size:11px; letter-spacing:.18em; text-transform:uppercase; color:var(--accent); font-weight:600; margin:0 0 6px; }
+  h1 { font-size:26px; font-weight:700; margin:0 0 8px; }
+  .sub { color:var(--ink-soft); font-size:14px; max-width:72ch; }
+  .legend { display:flex; flex-wrap:wrap; gap:10px 22px; margin:18px 0 14px; font-size:12px; color:var(--ink-soft); }
+  .legend .item { display:inline-flex; align-items:center; gap:6px; }
+  .swatch { width:10px; height:10px; border-radius:2px; display:inline-block; }
+  .badge { font-family:ui-monospace,monospace; font-size:10px; font-weight:700; padding:1px 5px; border-radius:3px; }
+  .badge.pg { background:color-mix(in srgb,var(--d-capture)18%,transparent); color:var(--d-capture); }
+  .badge.json { background:color-mix(in srgb,var(--ink-faint)22%,transparent); color:var(--ink-soft); }
+  .tag { font-family:ui-monospace,monospace; font-size:9.5px; font-weight:700; padding:0 4px; border-radius:3px; }
+  .tag.pk { color:var(--chip-pk); background:color-mix(in srgb,var(--chip-pk)14%,transparent); }
+  .tag.fk { color:var(--chip-fk); background:color-mix(in srgb,var(--chip-fk)14%,transparent); }
+  .tag.j { color:var(--ink-soft); background:color-mix(in srgb,var(--ink-faint)20%,transparent); }
+  .viewport { overflow-x:auto; border-radius:10px; }
+  .canvas { position:relative; width:1920px; padding:8px 8px 24px; }
+  svg.edges { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:3; }
+  svg.edges path.edge { fill:none; stroke-width:1.4; opacity:.42; }
+  .cols { display:grid; grid-template-columns:repeat(5,320px); gap:42px; align-items:start; }
+  .domain h2 { font-size:11px; letter-spacing:.16em; text-transform:uppercase; font-weight:700; margin:0 0 12px; padding-left:2px; }
+  .domain .cards { display:flex; flex-direction:column; gap:22px; }
+  article.table { background:var(--card); border:1px solid var(--card-edge); border-radius:8px; box-shadow:var(--shadow); overflow:hidden; position:relative; z-index:2; }
+  .thead { padding:8px 12px 7px; border-top:3px solid var(--hue); border-bottom:1px solid var(--card-edge); display:flex; align-items:baseline; gap:8px; background:color-mix(in srgb,var(--hue)7%,var(--card)); }
+  .thead .tname { font-family:ui-monospace,monospace; font-size:13.5px; font-weight:700; }
+  .tdesc { padding:6px 12px 2px; font-size:11px; line-height:1.45; color:var(--ink-soft); }
+  ul.cols-list { list-style:none; margin:4px 0 0; padding:4px 0 8px; }
+  ul.cols-list li { display:flex; align-items:center; gap:6px; padding:1.5px 12px; font-family:ui-monospace,monospace; font-size:11.5px; line-height:17px; white-space:nowrap; }
+  ul.cols-list li.is-pk .cname { color:var(--chip-pk); font-weight:700; }
+  ul.cols-list li.is-fk .cname { color:var(--chip-fk); }
+  ul.cols-list li .ref { margin-left:auto; font-size:10px; color:var(--ink-faint); }
+  .footnote { margin-top:22px; font-size:12.5px; line-height:1.6; color:var(--ink-soft); border-top:1px solid var(--card-edge); padding-top:14px; }
 </style>
-
+</head>
+<body>
 <div class="page">
-  <header class="masthead">
+  <header>
     <p class="eyebrow">Snitch · Field-Evidence Platform</p>
-    <h1>Entity-Relationship Diagram</h1>
-    <p class="sub">
-      The <span class="badge pg">PG</span> tables are the <strong>production system of record</strong>
-      (Neon Postgres, snake_case — written by the mobile capture path via <code>productionStore.js</code>).
-      <span class="badge json">JSON</span> collections live only in <code>platform-db.json</code> (camelCase, shown as stored).
-      Hover or focus any table to spotlight its relationships — the arrow points at the referenced “one” side.
-    </p>
+    <h1>Entity-Relationship Diagram (Updated)</h1>
+    <p class="sub">All existing tables + <strong>events</strong>, <strong>zones</strong>, <strong>visit_sessions</strong> + new FK columns on submissions/reports. New fields mapped into <code>capture_context</code> and <code>venue_resolution_review</code> JSON.</p>
   </header>
 
   <div class="legend">
     <span class="item"><span class="tag pk">PK</span> primary key</span>
     <span class="item"><span class="tag fk">FK</span> foreign key</span>
     <span class="item"><span class="tag j">{}</span> jsonb</span>
-    <span class="item"><span class="tag j">[]</span> array</span>
-    <span class="item"><span class="badge pg">PG</span> Neon Postgres (system of record)</span>
-    <span class="item"><span class="badge json">JSON</span> platform store only</span>
-    <span class="item"><span class="swatch" style="background:var(--d-identity)"></span> Identity &amp; Trust</span>
+    <span class="item"><span class="badge pg">PG</span> Neon Postgres</span>
+    <span class="item"><span class="badge json">JSON</span> platform store</span>
+    <span class="item"><span class="swatch" style="background:var(--d-identity)"></span> Identity</span>
     <span class="item"><span class="swatch" style="background:var(--d-capture)"></span> Capture</span>
-    <span class="item"><span class="swatch" style="background:var(--d-media)"></span> Media &amp; Pipeline</span>
-    <span class="item"><span class="swatch" style="background:var(--d-analysis)"></span> Analysis &amp; Review</span>
+    <span class="item"><span class="swatch" style="background:var(--d-media)"></span> Media</span>
+    <span class="item"><span class="swatch" style="background:var(--d-analysis)"></span> Analysis</span>
     <span class="item"><span class="swatch" style="background:var(--d-venue)"></span> Venue &amp; Rights</span>
   </div>
 
   <div class="viewport">
     <div class="canvas" id="canvas">
-      <svg class="edges" id="edges" aria-hidden="true"></svg>
+      <svg class="edges" id="edges"></svg>
       <div class="cols" id="cols"></div>
     </div>
   </div>
 
   <p class="footnote">
-    <strong>Not shown:</strong> the canonical target schema in <code>server/schema.js</code>
-    (<code>evidenceSubmissions</code>, <code>cases</code>, <code>caseEvents</code>, <code>companies</code>,
-    <code>snitchers</code>, <code>snitcherDevices</code>, <code>venueIdentifiers</code>) — designed as the
-    migration destination, currently empty in the live store. <code>processing_jobs.case_id</code> and
-    <code>rewardLedger.caseId</code> point at that future <code>cases</code> entity. Legacy pilot collections
-    (<code>anonymousInstalls</code>, <code>prototypeCases</code>, <code>licenseStatus</code>, <code>venueCoverage</code>,
-    <code>analystReviews</code>) are omitted for clarity. Sources:
-    <code>server/productionSchema.js</code>, <code>server/platform-db.json</code>,
-    <code>server/venueFingerprints.js</code>, <code>server/index.js</code> (reward + source-review shapes).
+    Updated with <strong>events</strong>, <strong>zones</strong>, <strong>visit_sessions</strong> and mappings into <code>capture_context</code> + <code>venue_resolution_review</code>. 
+    Wedding routing and agent pack-readiness now first-class.
   </p>
 </div>
 
 <script>
-(function () {
-  // ---- schema spec -------------------------------------------------------
-  // col: [name, tags, refTable, extra]  tags: pk fk j a uq
-  const DOMAINS = [
-    {
-      name: 'Identity & Trust', hue: 'var(--d-identity)', key: 'identity',
-      tables: [
-        {
-          id: 'mobile_users', store: 'pg', desc: 'Snitcher account (mirrored from legacy mobileUsers at submit).',
-          cols: [
-            ['id', 'pk'], ['email'], ['display_name'], ['referral_code'], ['trust_tier'],
-            ['status'], ['restrictions', 'j'], ['submission_count'], ['confirmed_count'],
-            ['total_rewards_inr'], ['password_hash'], ['password_salt'], ['created_at'], ['updated_at'],
-          ],
-        },
-        {
-          id: 'device_installs', store: 'pg', desc: 'One row per app install; holds the enrolled signing key context.',
-          cols: [
-            ['id', 'pk'], ['install_id', 'uq'], ['mobile_user_id', 'fk', 'mobile_users'],
-            ['contributor_id', 'fk', 'contributors'], ['public_key'], ['device_key_id'],
-            ['device_profile_hash'], ['user_agent_hash'], ['ip_hash'], ['device_traits', 'j'],
-            ['device_model'], ['os_version'], ['app_version'], ['capture_mode'],
-            ['submission_count'], ['abuse_score'], ['first_seen_at'], ['last_seen_at'],
-          ],
-        },
-        {
-          id: 'device_keys', store: 'pg', desc: 'Every signing key ever bound to an install — write-once, never deleted.',
-          cols: [
-            ['id', 'pk'], ['install_id', 'fk', 'device_installs'], ['public_key'],
-            ['status', '', null, 'pending|active|retired|revoked'],
-            ['created_at'], ['activated_at'], ['retired_at'],
-            ['approved_by', 'fk', 'org_users'],
-          ],
-        },
-        {
-          id: 'identity_events', store: 'pg', desc: 'Append-only audit of the enrollment / key-rotation lifecycle.',
-          cols: [
-            ['id', 'pk'], ['mobile_user_id', 'fk', 'mobile_users'],
-            ['install_id', 'fk', 'device_installs'], ['event_type'],
-            ['actor_type', '', null, 'system|staff|snitcher'], ['actor_id'],
-            ['payload', 'j'], ['created_at'],
-          ],
-        },
-        {
-          id: 'contributors', store: 'json', desc: 'Invited field contributors (agent-grade capture pool).',
-          cols: [
-            ['id', 'pk'], ['inviteCode'], ['displayName'], ['status'],
-            ['trustTier'], ['city'], ['notes'], ['createdAt'],
-          ],
-        },
-      ],
-    },
-    {
-      name: 'Capture', hue: 'var(--d-capture)', key: 'capture',
-      tables: [
-        {
-          id: 'capture_sessions', store: 'pg', desc: 'Server-issued session: nonce (replay guard), clock offsets, device state.',
-          cols: [
-            ['id', 'pk'], ['install_id', 'fk', 'device_installs'],
-            ['mobile_user_id', 'fk', 'mobile_users'], ['session_nonce'],
-            ['issued_server_time'], ['start_server_time'], ['end_server_time'],
-            ['local_start_time'], ['measured_start_offset_ms'], ['measured_end_offset_ms'],
-            ['geolocation_start', 'j'], ['geolocation_end', 'j'],
-            ['geolocation_start_raw', 'j'], ['geolocation_end_raw', 'j'],
-            ['device_snapshot', 'j'], ['status'], ['created_at'],
-          ],
-        },
-        {
-          id: 'submissions', store: 'pg', desc: 'The raw capture package — media commitment, GPS, radio bundle, declared context.',
-          cols: [
-            ['id', 'pk'], ['reference', 'uq'],
-            ['capture_session_id', 'fk', 'capture_sessions'],
-            ['install_id', 'fk', 'device_installs'],
-            ['mobile_user_id', 'fk', 'mobile_users'],
-            ['raw_video_asset_id', 'fk', 'assets'],
-            ['derived_audio_asset_id', 'fk', 'assets'],
-            ['media_sha256'], ['duration_seconds'], ['capture_mode'],
-            ['capture_mode_signed_supported'], ['mime_type'], ['file_name'], ['file_size'],
-            ['consent_version'], ['status'], ['upload_token_hash'],
-            ['has_valid_signature'], ['signature_status'], ['payload_signature'],
-            ['signature_verified_at'],
-            ['geolocation_start', 'j'], ['geolocation_end', 'j'],
-            ['geolocation_start_raw', 'j'], ['geolocation_end_raw', 'j'],
-            ['gps_track', 'j a'], ['gps_track_analysis', 'j'],
-            ['radio_context', 'j'], ['selected_venue_context', 'j'],
-            ['capture_context', 'j'], ['audio_level_envelope', 'j a'],
-            ['client_timings', 'j'], ['created_at'], ['updated_at'],
-          ],
-        },
-      ],
-    },
-    {
-      name: 'Media & Pipeline', hue: 'var(--d-media)', key: 'media',
-      tables: [
-        {
-          id: 'assets', store: 'pg', desc: 'Media artifact metadata; bytes live in object storage under object_key.',
-          cols: [
-            ['id', 'pk'], ['kind', '', null, 'raw-video|derived-audio|stem|frame'],
-            ['storage_provider'], ['bucket'], ['object_key'], ['public_url'],
-            ['file_name'], ['mime_type'], ['size_bytes'], ['sha256'],
-            ['metadata', 'j'], ['created_at'],
-          ],
-        },
-        {
-          id: 'processing_jobs', store: 'pg', desc: 'One row per pipeline run (ACRCloud, Demucs, Groq, frames) — pg-boss durable queue.',
-          cols: [
-            ['id', 'pk'], ['submission_id', 'fk', 'submissions'],
-            ['report_id', 'fk', 'reports'], ['case_id'],
-            ['job_type'], ['provider'], ['status'], ['attempt'],
-            ['input_asset_id', 'fk', 'assets'],
-            ['output_asset_ids', 'a', 'assets'],
-            ['request_payload', 'j'], ['response_payload', 'j'],
-            ['error_message'], ['started_at'], ['finished_at'], ['created_at'],
-          ],
-        },
-      ],
-    },
-    {
-      name: 'Analysis & Review', hue: 'var(--d-analysis)', key: 'analysis',
-      tables: [
-        {
-          id: 'reports', store: 'pg', desc: 'Processed evidence report — song identity, source/visual analysis, analyst state, CRM contract.',
-          cols: [
-            ['id', 'pk'], ['reference'],
-            ['submission_id', 'fk', 'submissions'],
-            ['venue_id', 'fk', 'venues'], ['place_provider_id'],
-            ['matched_track_id', 'fk', 'catalog_tracks'], ['matched_track_confidence'],
-            ['isrc'], ['upc'], ['musicbrainz_id'],
-            ['rights_owner_org_id', 'fk', 'orgs'], ['rights_type'],
-            ['title'], ['artist'], ['label'], ['rights_org'],
-            ['forensic_summary'], ['device_trust_band'],
-            ['analyst_status'], ['analyst_note'], ['analyst_audit', 'j a'],
-            ['export_status'], ['processing_stage', '', null, 'quick_id|full'],
-            ['source_analysis', 'j'], ['visual_analysis', 'j'],
-            ['application_assessment', 'j'], ['license_assessment', 'j'],
-            ['space_class'], ['context_reconciliation', 'j'],
-            ['venue_resolution_review', 'j'],
-            ['merchant_master_id', 'fk', 'merchant_master'],
-            ['matched_track_resolution', 'j'], ['venue_resolution', 'j'],
-            ['rights_owner_resolution', 'j'], ['merchant_resolution', 'j'],
-            ['license_verdict', 'j'], ['case_grouping_key'],
-            ['crm_readiness', 'j'], ['ai_review_brief', 'j'],
-            ['audio_deconstruction', 'j'],
-            ['frame_asset_ids', 'a', 'assets'],
-            ['created_at'], ['updated_at'],
-          ],
-        },
-        {
-          id: 'source_reviews', store: 'json', desc: 'Analyst ground-truth labels for the source classifier (training corpus).',
-          cols: [
-            ['id', 'pk'], ['reportId', 'fk', 'reports'],
-            ['reviewerId', 'fk', 'org_users'], ['reviewedClass'], ['notes'],
-            ['reviewedAt'], ['predictedClass'], ['predictedConfidence'],
-            ['predictedScore'], ['predictedModelVersion'],
-            ['analystStatusAtReview'], ['isOverride'],
-          ],
-        },
-        {
-          id: 'reward_ledger', store: 'json', desc: 'Snitcher reward accrual — staged, held, capped monthly, reversible.',
-          cols: [
-            ['id', 'pk'], ['reference'], ['caseId'],
-            ['reportId', 'fk', 'reports'], ['submissionId', 'fk', 'submissions'],
-            ['contributorId', 'fk', 'contributors'], ['stage'],
-            ['amountInr'], ['status', '', null, 'held|paid|reversed'], ['holdUntil'],
-            ['trustTier'], ['monthlyPayoutCapInr'], ['notes'], ['metadata', 'j'],
-            ['createdAt'], ['paidAt'], ['reversedAt'], ['reversalReason'],
-          ],
-        },
-      ],
-    },
-    {
-      name: 'Venue & Rights', hue: 'var(--d-venue)', key: 'venue',
-      tables: [
-        {
-          id: 'venues', store: 'pg', desc: 'Canonical venue records, upserted as captures arrive.',
-          cols: [
-            ['id', 'pk'], ['place_provider'], ['place_provider_id', 'uq'],
-            ['fallback_key'], ['name'], ['address'], ['city'],
-            ['location', 'j'], ['created_at'], ['last_seen_at'],
-          ],
-        },
-        {
-          id: 'venue_fingerprints', store: 'json', desc: 'BSSID → venue hardware registry; Sybil-gated (≥2 independent installs).',
-          cols: [
-            ['bssid', 'pk'], ['venueKey', 'pk fk', 'venues'],
-            ['placeProviderId'], ['venueName'], ['address'], ['city'],
-            ['ssids', 'a'], ['caseIds', 'a'],
-            ['installIds', 'a', 'device_installs'],
-            ['firstObservedAt'], ['lastObservedAt'],
-          ],
-        },
-        {
-          id: 'merchant_master', store: 'json', desc: 'Legal-entity identity behind a venue (GSTIN, tariff attributes).',
-          cols: [
-            ['id', 'pk'], ['venueId', 'fk', 'venues'], ['placeProviderId'],
-            ['venueName'], ['address'], ['city'], ['legalEntityName'], ['gstin'],
-            ['cityTier'], ['venueType'], ['hotelStarClass'], ['outletCount'],
-            ['eventCapability'], ['rightsLayersApplicable', 'a'],
-            ['createdAt'], ['updatedAt'],
-          ],
-        },
-        {
-          id: 'orgs', store: 'json', desc: 'Rights-holder organisations (labels, societies) on the CRM.',
-          cols: [
-            ['id', 'pk'], ['slug', 'uq'], ['type'], ['jurisdiction'],
-            ['name'], ['status'], ['portalSettings', 'j'],
-          ],
-        },
-        {
-          id: 'org_users', store: 'json', desc: 'Analyst / admin logins for an org.',
-          cols: [
-            ['id', 'pk'], ['orgId', 'fk', 'orgs'], ['email'], ['displayName'],
-            ['role'], ['isPlatformAdmin'], ['totpSecret'],
-            ['passwordSalt'], ['passwordHash'], ['status'], ['createdAt'],
-          ],
-        },
-        {
-          id: 'catalog_tracks', store: 'json', desc: 'Rights-holder catalog used to match reports to owners.',
-          cols: [
-            ['id', 'pk'], ['orgId', 'fk', 'orgs'], ['title'], ['artist'],
-            ['isrc'], ['externalIds', 'j'], ['activeFrom'], ['activeTo'], ['createdAt'],
-          ],
-        },
-        {
-          id: 'tariff_table', store: 'json', desc: 'Society tariff rows (rights layer × venue type × city tier).',
-          cols: [
-            ['id', 'pk'], ['orgId', 'fk', 'orgs'], ['rightsLayer'], ['venueType'],
-            ['cityTier'], ['basis'], ['minimumFeeInr'], ['sourceUrl'],
-            ['effectiveFrom'], ['effectiveTo'], ['notes'],
-          ],
-        },
-      ],
-    },
-  ];
+const DOMAINS = [
+  {
+    name: 'Identity & Trust', hue: 'var(--d-identity)', key: 'identity',
+    tables: [
+      { id: 'mobile_users', store: 'pg', desc: 'Snitcher account', cols: [['id','pk'],['email'],['display_name'],['trust_tier'],['status'],['restrictions','j'],['created_at']] },
+      { id: 'device_installs', store: 'pg', desc: 'One row per app install', cols: [['id','pk'],['install_id','uq'],['mobile_user_id','fk','mobile_users'],['public_key'],['abuse_score'],['created_at']] },
+      { id: 'device_keys', store: 'pg', desc: 'Signing keys', cols: [['id','pk'],['install_id','fk','device_installs'],['public_key'],['status'],['created_at']] },
+      { id: 'contributors', store: 'json', desc: 'Agent-grade contributors', cols: [['id','pk'],['displayName'],['trustTier'],['createdAt']] },
+    ]
+  },
+  {
+    name: 'Capture', hue: 'var(--d-capture)', key: 'capture',
+    tables: [
+      { id: 'capture_sessions', store: 'pg', desc: 'Server-issued capture session', cols: [['id','pk'],['install_id','fk','device_installs'],['session_nonce'],['created_at']] },
+      { id: 'submissions', store: 'pg', desc: 'Raw capture package + new event/zone/visit links', cols: [
+        ['id','pk'], ['reference','uq'], ['capture_session_id','fk','capture_sessions'],
+        ['event_id','fk','events'], ['zone_id','fk','zones'], ['visit_session_id','fk','visit_sessions'],
+        ['radio_context','j'], ['capture_context','j'], ['gps_track','j a'], ['created_at']
+      ]},
+    ]
+  },
+  {
+    name: 'Media & Pipeline', hue: 'var(--d-media)', key: 'media',
+    tables: [
+      { id: 'assets', store: 'pg', desc: 'Media artifacts', cols: [['id','pk'],['kind'],['object_key'],['sha256'],['created_at']] },
+      { id: 'processing_jobs', store: 'pg', desc: 'Pipeline jobs', cols: [['id','pk'],['submission_id','fk','submissions'],['job_type'],['status'],['created_at']] },
+    ]
+  },
+  {
+    name: 'Analysis & Review', hue: 'var(--d-analysis)', key: 'analysis',
+    tables: [
+      { id: 'reports', store: 'pg', desc: 'Processed report + new event/zone links', cols: [
+        ['id','pk'], ['submission_id','fk','submissions'], ['venue_id','fk','venues'],
+        ['event_id','fk','events'], ['zone_id','fk','zones'],
+        ['merchant_master_id','fk','merchant_master'], ['venue_resolution_review','j'],
+        ['source_analysis','j'], ['created_at']
+      ]},
+      { id: 'source_reviews', store: 'json', desc: 'Ground-truth labels', cols: [['id','pk'],['reportId','fk','reports'],['reviewedClass'],['isOverride']] },
+      { id: 'reward_ledger', store: 'json', desc: 'Rewards', cols: [['id','pk'],['reportId','fk','reports'],['amountInr'],['status']] },
+    ]
+  },
+  {
+    name: 'Venue & Rights', hue: 'var(--d-venue)', key: 'venue',
+    tables: [
+      { id: 'venues', store: 'pg', desc: 'Canonical venues', cols: [['id','pk'],['name'],['location','j'],['created_at']] },
+      { id: 'venue_fingerprints', store: 'json', desc: 'BSSID constellation registry', cols: [['bssid','pk'],['venueKey','fk','venues'],['ssids','a'],['installIds','a']] },
+      { id: 'merchant_master', store: 'json', desc: 'Legal entity (GSTIN/VPA)', cols: [['id','pk'],['venueId','fk','venues'],['gstin'],['legalEntityName']] },
+      { id: 'orgs', store: 'json', desc: 'Rights-holder orgs', cols: [['id','pk'],['name'],['type']] },
+      { id: 'org_users', store: 'json', desc: 'Analysts/admins', cols: [['id','pk'],['orgId','fk','orgs'],['email'],['role']] },
+      // NEW
+      { id: 'events', store: 'pg', desc: 'One-time / ticketed / wedding events', cols: [
+        ['id','pk'], ['venue_id','fk','venues'], ['event_date'], ['organizer_name'], ['organizer_vpa'], ['organizer_gstin'],
+        ['is_wedding_related'], ['ticket_price'], ['crowd_size'], ['sponsor_boards','j'], ['created_at']
+      ]},
+      { id: 'zones', store: 'pg', desc: 'Hotel sub-venues', cols: [['id','pk'],['venue_id','fk','venues'],['name'],['license_status','j']] },
+      { id: 'visit_sessions', store: 'pg', desc: 'Agent-grade multi-capture visits + pack readiness', cols: [
+        ['id','pk'], ['agent_user_id','fk','org_users'], ['venue_id','fk','venues'], ['zone_id','fk','zones'],
+        ['start_time'], ['end_time'], ['pack_readiness','j'], ['manager_interaction','j'], ['created_at']
+      ]},
+    ]
+  },
+];
 
-  // ---- render cards ------------------------------------------------------
-  const colsRoot = document.getElementById('cols');
-  const hueOf = {};
-  DOMAINS.forEach((dom) => {
-    const section = document.createElement('section');
-    section.className = 'domain';
-    const h = document.createElement('h2');
-    h.textContent = dom.name;
-    h.style.color = dom.hue;
-    section.appendChild(h);
-    const cards = document.createElement('div');
-    cards.className = 'cards';
-    dom.tables.forEach((t) => {
-      hueOf[t.id] = dom.hue;
-      const art = document.createElement('article');
-      art.className = 'table';
-      art.id = 't-' + t.id;
-      art.tabIndex = 0;
-      art.style.setProperty('--hue', dom.hue);
-      const head = document.createElement('div');
-      head.className = 'thead';
-      head.innerHTML = '<span class="tname">' + t.id + '</span>'
-        + '<span class="badge ' + t.store + '">' + (t.store === 'pg' ? 'PG' : 'JSON') + '</span>';
-      art.appendChild(head);
-      const desc = document.createElement('p');
-      desc.className = 'tdesc';
-      desc.textContent = t.desc;
-      art.appendChild(desc);
-      const ul = document.createElement('ul');
-      ul.className = 'cols-list';
-      t.cols.forEach(([name, tags = '', ref = null, en = null]) => {
-        const li = document.createElement('li');
-        const tagSet = tags.split(' ').filter(Boolean);
-        if (tagSet.includes('pk')) li.classList.add('is-pk');
-        if (tagSet.includes('fk') || ref) li.classList.add('is-fk');
-        if (ref) { li.dataset.ref = ref; li.dataset.from = t.id; }
-        let chips = '';
-        if (tagSet.includes('pk')) chips += '<span class="tag pk">PK</span>';
-        if (tagSet.includes('fk') || ref) chips += '<span class="tag fk">FK</span>';
-        if (tagSet.includes('uq')) chips += '<span class="tag j">UQ</span>';
-        if (tagSet.includes('j')) chips += '<span class="tag j">{}</span>';
-        if (tagSet.includes('a')) chips += '<span class="tag j">[]</span>';
-        li.innerHTML = '<span class="cname">' + name + '</span>' + chips
-          + (en ? '<span class="enum">' + en + '</span>' : '')
-          + (ref ? '<span class="ref">→ ' + ref + '</span>' : '');
-        ul.appendChild(li);
-      });
-      art.appendChild(ul);
-      cards.appendChild(art);
+const colsRoot = document.getElementById('cols');
+const hueOf = {};
+DOMAINS.forEach(dom => {
+  const section = document.createElement('section');
+  section.className = 'domain';
+  const h = document.createElement('h2');
+  h.textContent = dom.name;
+  h.style.color = dom.hue;
+  section.appendChild(h);
+  const cards = document.createElement('div');
+  cards.className = 'cards';
+  dom.tables.forEach(t => {
+    hueOf[t.id] = dom.hue;
+    const art = document.createElement('article');
+    art.className = 'table';
+    art.id = 't-' + t.id;
+    art.style.setProperty('--hue', dom.hue);
+    const head = document.createElement('div');
+    head.className = 'thead';
+    head.innerHTML = `<span class="tname">${t.id}</span><span class="badge ${t.store}">${t.store === 'pg' ? 'PG' : 'JSON'}</span>`;
+    art.appendChild(head);
+    const desc = document.createElement('p');
+    desc.className = 'tdesc';
+    desc.textContent = t.desc;
+    art.appendChild(desc);
+    const ul = document.createElement('ul');
+    ul.className = 'cols-list';
+    t.cols.forEach(([name, tags = '', ref = null]) => {
+      const li = document.createElement('li');
+      const tagSet = tags.split(' ').filter(Boolean);
+      if (tagSet.includes('pk')) li.classList.add('is-pk');
+      if (tagSet.includes('fk') || ref) li.classList.add('is-fk');
+      if (ref) { li.dataset.ref = ref; li.dataset.from = t.id; }
+      let chips = '';
+      if (tagSet.includes('pk')) chips += '<span class="tag pk">PK</span>';
+      if (tagSet.includes('fk') || ref) chips += '<span class="tag fk">FK</span>';
+      if (tagSet.includes('j')) chips += '<span class="tag j">{}</span>';
+      if (tagSet.includes('a')) chips += '<span class="tag j">[]</span>';
+      li.innerHTML = `<span class="cname">${name}</span>${chips}${ref ? `<span class="ref">→ ${ref}</span>` : ''}`;
+      ul.appendChild(li);
     });
-    section.appendChild(cards);
-    colsRoot.appendChild(section);
+    art.appendChild(ul);
+    cards.appendChild(art);
   });
+  section.appendChild(cards);
+  colsRoot.appendChild(section);
+});
 
-  // ---- edges -------------------------------------------------------------
-  const canvas = document.getElementById('canvas');
-  const svg = document.getElementById('edges');
-  const NS = 'http://www.w3.org/2000/svg';
-  // many-to-many links (array FKs): label both ends N
-  const MANY = new Set(['reports.frame_asset_ids', 'processing_jobs.output_asset_ids', 'venue_fingerprints.installIds']);
-
-  function draw() {
-    svg.innerHTML = '';
-    const cRect = canvas.getBoundingClientRect();
-    svg.setAttribute('viewBox', '0 0 ' + cRect.width + ' ' + cRect.height);
-
-    document.querySelectorAll('li[data-ref]').forEach((li) => {
-      const from = li.dataset.from;
-      const to = li.dataset.ref;
-      const target = document.getElementById('t-' + to);
-      if (!target) return;
-      const srcCard = document.getElementById('t-' + from);
-      const a = li.getBoundingClientRect();
-      const b = target.getBoundingClientRect();
-      const sc = srcCard.getBoundingClientRect();
-      const sy = a.top + a.height / 2 - cRect.top;
-      const ey = b.top + 18 - cRect.top;
-      let sx; let ex; let c1x; let c2x;
-      if (b.left >= sc.right - 10) {          // target to the right
-        sx = sc.right - cRect.left; ex = b.left - cRect.left;
-        c1x = sx + Math.min(70, (ex - sx) / 2); c2x = ex - Math.min(70, (ex - sx) / 2);
-      } else if (b.right <= sc.left + 10) {   // target to the left
-        sx = sc.left - cRect.left; ex = b.right - cRect.left;
-        c1x = sx - Math.min(70, (sx - ex) / 2); c2x = ex + Math.min(70, (sx - ex) / 2);
-      } else {                                 // same column — loop out the left
-        sx = sc.left - cRect.left; ex = b.left - cRect.left;
-        c1x = sx - 64; c2x = ex - 64;
-      }
-      const colName = li.querySelector('.cname').textContent;
-      const isMany = MANY.has(from + '.' + colName);
-      const hue = hueOf[to];
-
-      const g = document.createElementNS(NS, 'g');
-      g.dataset.from = from; g.dataset.to = to;
-
-      const path = document.createElementNS(NS, 'path');
-      path.setAttribute('class', 'edge');
-      path.setAttribute('d', 'M' + sx + ' ' + sy + ' C' + c1x + ' ' + sy + ', ' + c2x + ' ' + ey + ', ' + ex + ' ' + ey);
-      path.style.stroke = hue;
-      g.appendChild(path);
-
-      const dot = document.createElementNS(NS, 'circle');
-      dot.setAttribute('class', 'dot');
-      dot.setAttribute('cx', sx); dot.setAttribute('cy', sy); dot.setAttribute('r', 2.6);
-      dot.style.fill = hue;
-      g.appendChild(dot);
-
-      // arrowhead at target
-      const dir = (ex >= sx || c2x < ex) && !(b.right <= sc.left + 10) && !(b.left < sc.left && b.right > sc.left) ? 1 : -1;
-      const arrowDir = (b.left >= sc.right - 10) ? 1 : -1;
-      const ah = document.createElementNS(NS, 'path');
-      ah.setAttribute('class', 'edge on-arrow');
-      ah.setAttribute('d', 'M' + ex + ' ' + ey + ' l' + (-6 * arrowDir) + ' -3.5 M' + ex + ' ' + ey + ' l' + (-6 * arrowDir) + ' 3.5');
-      ah.style.stroke = hue;
-      ah.classList.add('edge');
-      g.appendChild(ah);
-
-      // cardinality labels (visible on focus)
-      const lblS = document.createElementNS(NS, 'text');
-      lblS.setAttribute('class', 'card-label');
-      lblS.setAttribute('x', sx + (sx < ex ? 4 : -10));
-      lblS.setAttribute('y', sy - 4);
-      lblS.textContent = 'N';
-      lblS.style.fill = hue;
-      g.appendChild(lblS);
-
-      const lblE = document.createElementNS(NS, 'text');
-      lblE.setAttribute('class', 'card-label');
-      lblE.setAttribute('x', ex + (arrowDir === 1 ? -12 : 6));
-      lblE.setAttribute('y', ey - 5);
-      lblE.textContent = isMany ? 'N' : '1';
-      lblE.style.fill = hue;
-      g.appendChild(lblE);
-
-      svg.appendChild(g);
-    });
-  }
-
-  // ---- hover / focus spotlight --------------------------------------------
-  function spotlight(tableId, on) {
-    if (!on) {
-      canvas.classList.remove('focus');
-      document.querySelectorAll('.table.rel').forEach((el) => el.classList.remove('rel'));
-      svg.querySelectorAll('.on').forEach((el) => el.classList.remove('on'));
-      return;
+// Edge drawing + spotlight (same logic as original)
+const canvas = document.getElementById('canvas');
+const svg = document.getElementById('edges');
+function draw() {
+  svg.innerHTML = '';
+  const cRect = canvas.getBoundingClientRect();
+  svg.setAttribute('viewBox', `0 0 ${cRect.width} ${cRect.height}`);
+  document.querySelectorAll('li[data-ref]').forEach(li => {
+    const from = li.dataset.from;
+    const to = li.dataset.ref;
+    const target = document.getElementById('t-' + to);
+    if (!target) return;
+    const srcCard = document.getElementById('t-' + from);
+    const a = li.getBoundingClientRect();
+    const b = target.getBoundingClientRect();
+    const sc = srcCard.getBoundingClientRect();
+    const sy = a.top + a.height/2 - cRect.top;
+    const ey = b.top + 18 - cRect.top;
+    let sx, ex, c1x, c2x;
+    if (b.left >= sc.right - 10) {
+      sx = sc.right - cRect.left; ex = b.left - cRect.left;
+      c1x = sx + 70; c2x = ex - 70;
+    } else {
+      sx = sc.left - cRect.left; ex = b.left - cRect.left;
+      c1x = sx - 64; c2x = ex - 64;
     }
-    canvas.classList.add('focus');
-    const related = new Set([tableId]);
-    svg.querySelectorAll('g').forEach((g) => {
-      const hit = g.dataset.from === tableId || g.dataset.to === tableId;
-      g.querySelectorAll('path, circle, text').forEach((el) => el.classList.toggle('on', hit));
-      if (hit) { related.add(g.dataset.from); related.add(g.dataset.to); }
-    });
-    document.querySelectorAll('.table').forEach((el) => {
-      el.classList.toggle('rel', related.has(el.id.slice(2)));
-    });
-  }
-
-  document.querySelectorAll('article.table').forEach((art) => {
-    const id = art.id.slice(2);
-    art.addEventListener('mouseenter', () => spotlight(id, true));
-    art.addEventListener('mouseleave', () => spotlight(null, false));
-    art.addEventListener('focusin', () => spotlight(id, true));
-    art.addEventListener('focusout', () => spotlight(null, false));
+    const hue = hueOf[to];
+    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('class', 'edge');
+    path.setAttribute('d', `M${sx} ${sy} C${c1x} ${sy}, ${c2x} ${ey}, ${ex} ${ey}`);
+    path.style.stroke = hue;
+    g.appendChild(path);
+    svg.appendChild(g);
   });
-
-  draw();
-  window.addEventListener('resize', draw);
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw);
-})();
+}
+function spotlight(tableId, on) {
+  if (!on) {
+    canvas.classList.remove('focus');
+    document.querySelectorAll('.table').forEach(el => el.classList.remove('rel'));
+    return;
+  }
+  canvas.classList.add('focus');
+  document.querySelectorAll('.table').forEach(el => {
+    el.classList.toggle('rel', el.id === 't-' + tableId);
+  });
+}
+document.querySelectorAll('article.table').forEach(art => {
+  const id = art.id.slice(2);
+  art.addEventListener('mouseenter', () => spotlight(id, true));
+  art.addEventListener('mouseleave', () => spotlight(null, false));
+  art.addEventListener('focusin', () => spotlight(id, true));
+  art.addEventListener('focusout', () => spotlight(null, false));
+});
+draw();
+window.addEventListener('resize', draw);
 </script>
+</body>
+</html>

@@ -16,7 +16,6 @@
         "recompute:source": "node scripts/recompute-source-assessments.mjs"
     },
     "dependencies": {
-        "@google/generative-ai": "^0.24.1",
         "@tensorflow-models/blazeface": "^0.1.0",
         "@tensorflow/tfjs": "^4.22.0",
         "cors": "^2.8.5",
