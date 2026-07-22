@@ -28,7 +28,7 @@ const main = async () => {
         printStatus('Local storage', apiHealth.services.storage.configured, apiHealth.services.storage.mode || 'unknown');
         printStatus('Portal auth', apiHealth.services.auth.configured, apiHealth.services.auth.mode || 'unknown');
         printStatus('FFmpeg', apiHealth.services.ffmpeg.available, apiHealth.services.ffmpeg.available ? apiHealth.services.ffmpeg.version : apiHealth.services.ffmpeg.error);
-        printStatus('Gemini config', apiHealth.services.gemini.configured, apiHealth.services.gemini.configured ? 'configured' : 'optional');
+        printStatus('Groq config', apiHealth.services.groq?.configured, apiHealth.services.groq?.configured ? 'configured' : 'optional');
         if (!apiHealth.services.acrcloud.configured || !apiHealth.services.ffmpeg.available) {
             failed = true;
         }

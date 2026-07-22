@@ -554,7 +554,10 @@ const config = {
     groq_key: process.env.GROQ_API_KEY,
     google_places_key: process.env.GOOGLE_PLACES_API_KEY
 };
-const GROQ_MODEL = process.env.GROQ_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct';
+// 2026-07-22: llama-4-scout-17b was decommissioned for this key (Groq 404
+// model_not_found on every enrichMetadataWithAI call). llama-3.3-70b-versatile
+// is the capable model this key can access and supports JSON mode.
+const GROQ_MODEL = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
 const CAPTURE_POLICY = {
     minSeconds: 15,
     maxSeconds: 20,
