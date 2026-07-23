@@ -117,6 +117,8 @@ import {
     getPipelineStatus,
     runReconcilerOnce,
 } from './jobQueue.js';
+import { asyncRoute } from './lib/asyncRoute.js';
+import { rewritePythonStemUrl, sendUpstreamResponse } from './lib/httpUpstream.js';
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
 const currentModuleFile = fileURLToPath(import.meta.url);
@@ -147,15 +149,6 @@ process.on('unhandledRejection', (reason) => {
 // rather than a dangling connection. Defined here so every route below — the
 // mobile read cluster included — can use it. The process guard above is the
 // backstop for any route that isn't wrapped.
-const asyncRoute = (handler) => (req, res) => {
-    Promise.resolve(handler(req, res)).catch((error) => {
-        console.error(`Unhandled route error ${req.method} ${req.path}:`, error.message);
-        if (!res.headersSent) {
-            res.status(500).json({ error: 'Internal storage error', detail: error.message });
-        }
-    });
-};
-
 // Test-only fault-injection route: proves the resilience guard + asyncRoute
 // turn a throwing read into a 500 + a live process (never a crash). Never
 // registered in production or by default. See scripts/verify-read-resilience.mjs.
@@ -583,27 +576,6 @@ if (isMainModule) {
 }
 
 app.use('/media', express.static(MEDIA_DIR));
-
-const buildPublicBaseUrl = (req) => `${req.protocol}://${req.get('host')}`;
-const rewritePythonStemUrl = (req, upstreamUrl) => {
-    if (!upstreamUrl) {
-        return upstreamUrl;
-    }
-
-    return upstreamUrl.replace(pythonAiBaseUrl, `${buildPublicBaseUrl(req)}/python`);
-};
-
-const sendUpstreamResponse = async (res, upstreamResponse) => {
-    const contentType = upstreamResponse.headers.get('content-type');
-    const payload = Buffer.from(await upstreamResponse.arrayBuffer());
-
-    res.status(upstreamResponse.status);
-    if (contentType) {
-        res.type(contentType);
-    }
-
-    res.send(payload);
-};
 
 const RIGHTS_ORG_ALIASES = [
     { pattern: /\bASCAP\b|AMERICAN SOCIETY OF COMPOSERS/i, normalized: 'ASCAP' },
@@ -2035,7 +2007,7 @@ app.post('/python/api/isolate', upload.single('audio'), async (req, res) => {
         const payload = await upstreamResponse.json();
         if (payload?.stems && typeof payload.stems === 'object') {
             payload.stems = Object.fromEntries(
-                Object.entries(payload.stems).map(([stem, url]) => [stem, rewritePythonStemUrl(req, url)])
+                Object.entries(payload.stems).map(([stem, url]) => [stem, rewritePythonStemUrl(req, url, pythonAiBaseUrl)])
             );
         }
 
