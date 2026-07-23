@@ -2,6 +2,18 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "backend",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "server", "run", "dev"],
+      "port": 3001
+    },
+    {
+      "name": "python-ai",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "cd python-backend && venv/bin/python app.py"],
+      "port": 5002
+    },
+    {
       "name": "crm",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "Snitch-CRM-1", "run", "dev"],

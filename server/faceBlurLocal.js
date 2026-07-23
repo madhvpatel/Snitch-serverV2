@@ -32,6 +32,14 @@ const getDeps = async () => {
     return { tf: _tf, Jimp: _Jimp };
 };
 
+// NOTE (2026-07-22): BlazeFace is a near-frontal, well-lit, selfie-range
+// detector and is UNRELIABLE on real dim-venue bystanders. Tested on night
+// capture frames: it misses clearly-visible seated bystanders entirely, and
+// lowering scoreThreshold + tiling to chase them just floods false positives
+// onto fairy lights / foliage / signage while STILL missing the real faces.
+// Do not treat local BlazeFace as compliance-grade. The real fix is the
+// `replicate` backend with a stronger model (RetinaFace/SCRFD-class) and/or a
+// "low-confidence frame → manual review, don't auto-publish the proxy" gate.
 const loadModel = async () => {
     if (!_modelPromise) {
         _modelPromise = (async () => {

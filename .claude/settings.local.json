@@ -85,7 +85,29 @@
       "Bash(awk 'NR>8196 && NR<8420 && /^}\\\\\\);$/{print NR\": \"$0}' index.js)",
       "Bash(lsof -nP -iTCP:3001 -sTCP:LISTEN)",
       "Bash(ps -p 65250 -o pid,lstart,command)",
-      "Bash(lsof -nP -iTCP:3042 -sTCP:LISTEN)"
+      "Bash(lsof -nP -iTCP:3042 -sTCP:LISTEN)",
+      "Bash(grep -nE '^#{1,3} ' docs/production-migration-plan.md)",
+      "Bash(lsof -iTCP -sTCP:LISTEN -n -P)",
+      "Bash(lsof -iTCP:8000 -iTCP:5002 -iTCP:5001 -sTCP:LISTEN -n -P)",
+      "Bash(ps -o command= -p 32373)",
+      "Bash(VITE_API_BASE_URL=http://localhost:3001 VITE_PYTHON_API_BASE_URL=http://localhost:5002 node scripts/health-check.mjs)",
+      "Bash(grep -nA15 \"export.*loginPortalUser\\\\|function loginPortalUser\\\\|loginPortalUser =\" /Users/madhavpatel/Snitch_1/server/platformAuth.js)",
+      "Bash(kill %1)",
+      "Bash(pkill -f uat-full-spine)",
+      "Bash(ffmpeg -y -f lavfi -i sine=frequency=440:duration=6 -f lavfi -i color=c=blue:s=320x240:d=6 -shortest -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags +faststart /private/tmp/claude-501/-Users-madhavpatel-Snitch-1/baba2dcd-2c27-43f0-af16-95f3c7226284/scratchpad/uat-fixture.mp4)",
+      "Bash(BASE=http://localhost:3001 POLL_TIMEOUT_MS=300000 MEDIA_FILE=/private/tmp/claude-501/-Users-madhavpatel-Snitch-1/baba2dcd-2c27-43f0-af16-95f3c7226284/scratchpad/uat-fixture.mp4 node /Users/madhavpatel/Snitch_1/server/scripts/uat-full-spine.mjs)",
+      "Bash(echo \"EXIT=$?\")",
+      "Bash(lsof -iTCP:3001 -iTCP:5002 -iTCP:3000 -sTCP:LISTEN -n -P)",
+      "Bash(ffprobe -v error -show_entries stream=codec_type,duration -of default=nw=1 /Users/madhavpatel/Snitch_1/server/data/assets/raw-video/f5c2b40e-49b0-450f-94ab-9704b489deb8.mov)",
+      "Bash(BASE=http://localhost:3001 POLL_TIMEOUT_MS=300000 MEDIA_FILE=/Users/madhavpatel/Snitch_1/server/data/assets/raw-video/f5c2b40e-49b0-450f-94ab-9704b489deb8.mov node /Users/madhavpatel/Snitch_1/server/scripts/uat-full-spine.mjs)",
+      "Bash(grep -nA6 \"sourceClassSupportsVenuePlayback\\\\|isNonMusicSourceClass\" server/captureContext.js)",
+      "Bash(grep -nA8 \"export const sourceClassSupportsVenuePlayback\\\\|export const isNonMusicSourceClass\\\\|sourceClassSupportsVenuePlayback =\\\\|isNonMusicSourceClass =\" server/sourceAnalysis.js)",
+      "Bash(grep -nA5 \"const VENUE_PLAYBACK_SOURCE_CLASSES\\\\|const NON_MUSIC_SOURCE_CLASSES\" server/sourceAnalysis.js)",
+      "Bash(FACE_BLUR=on node /private/tmp/claude-501/-Users-madhavpatel-Snitch-1/baba2dcd-2c27-43f0-af16-95f3c7226284/scratchpad/faceblur-test.mjs)",
+      "Bash(FACE_BLUR=on node /private/tmp/claude-501/-Users-madhavpatel-Snitch-1/baba2dcd-2c27-43f0-af16-95f3c7226284/scratchpad/detect-probe.mjs)",
+      "Bash(FACE_BLUR=on node _probe_detect.mjs)",
+      "Bash(FACE_BLUR=on node _probe2.mjs)",
+      "Bash(FACE_BLUR=on node _verify_blur.mjs)"
     ]
   }
 }
