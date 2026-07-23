@@ -119,6 +119,23 @@ import {
 } from './jobQueue.js';
 import { asyncRoute } from './lib/asyncRoute.js';
 import { rewritePythonStemUrl, sendUpstreamResponse } from './lib/httpUpstream.js';
+import {
+    MAX_UPLOAD_BYTES,
+    config,
+    GROQ_MODEL,
+    pythonAiBaseUrl,
+    CAPTURE_POLICY,
+    CLOCK_SKEW_TOLERANCE_MS,
+    FINGERPRINT_WINDOW_SECONDS,
+    FINGERPRINT_MAX_WINDOWS_PER_SOURCE,
+    FINGERPRINT_MAX_ATTEMPTS,
+    FINGERPRINT_MIN_SPACING_SECONDS,
+    FINGERPRINT_VOCAL_PENALTY_WEIGHT,
+    FINGERPRINT_WINDOW_RETRY_ATTEMPTS,
+    AI_TIMEOUT_MS,
+    allowedOrigins,
+    isAllowedOrigin,
+} from './config.js';
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
 const currentModuleFile = fileURLToPath(import.meta.url);
@@ -160,7 +177,6 @@ if (process.env.ENABLE_THROW_TEST === '1') {
 const upload = multer({ storage: multer.memoryStorage() });
 // Videos go to disk temp files — buffering whole 20–30MB captures in RAM per
 // concurrent upload was the A2 memory-pressure risk in the migration plan.
-const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 const videoUpload = multer({
     storage: multer.diskStorage({}),
     limits: { fileSize: MAX_UPLOAD_BYTES },
@@ -407,24 +423,6 @@ const clientActivityLogger = (req, res, next) => {
 };
 
 app.use(clientActivityLogger);
-const defaultAllowedOrigins = [
-    'http://localhost:4173',
-    'http://127.0.0.1:4173',
-    'https://localhost:4173',
-    'https://127.0.0.1:4173',
-    'http://localhost:5173',
-    'http://127.0.0.1:5173',
-    'https://localhost:5173',
-    'https://127.0.0.1:5173',
-    'http://localhost:5174',
-    'http://127.0.0.1:5174',
-    'https://localhost:5174',
-    'https://127.0.0.1:5174',
-];
-const allowedOrigins = (process.env.ALLOWED_ORIGIN || defaultAllowedOrigins.join(','))
-    .split(',')
-    .map(origin => origin.trim())
-    .filter(Boolean);
 const configuredFfmpegPath = String(process.env.FFMPEG_PATH || '').trim();
 const ffmpegCandidates = (
     configuredFfmpegPath && configuredFfmpegPath !== 'ffmpeg'
@@ -434,7 +432,6 @@ const ffmpegCandidates = (
 const ffmpegPath = ffmpegCandidates.find((candidate) => (
     candidate.includes('/') ? fsSync.existsSync(candidate) : true
 )) || 'ffmpeg';
-const pythonAiBaseUrl = (process.env.PYTHON_AI_BASE_URL || 'http://127.0.0.1:5001').replace(/\/+$/, '');
 const isMainModule = process.argv[1] ? path.resolve(process.argv[1]) === currentModuleFile : false;
 const demoForceSignatureVerified = String(process.env.DEMO_FORCE_SIGNATURE_VERIFIED || '').toLowerCase() === 'true';
 const REQUIRED_SUBMISSION_COLUMNS = ['capture_mode', 'capture_mode_signed_supported'];
@@ -499,17 +496,6 @@ if (process.env.NODE_ENV === 'production') {
         }
     }
 }
-const localhostOriginPattern = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
-const publicTunnelOriginPatterns = [
-    /^https:\/\/[a-z0-9-]+\.ngrok-free\.dev$/i,
-    /^https:\/\/[a-z0-9-]+\.ngrok\.app$/i,
-    /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/i,
-];
-const isAllowedOrigin = (origin) => !origin
-    || allowedOrigins.includes(origin)
-    || localhostOriginPattern.test(origin)
-    || publicTunnelOriginPatterns.some((pattern) => pattern.test(origin));
-
 // Enable CORS for frontend
 app.use(cors({
     origin(origin, callback) {
@@ -538,35 +524,7 @@ const swaggerOptions = {
 const swaggerSpecs = swaggerJsdoc(swaggerOptions);
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpecs));
 
-// ACRCloud Configuration
-const config = {
-    host: process.env.ACRCLOUD_HOST,
-    access_key: process.env.ACRCLOUD_ACCESS_KEY,
-    access_secret: process.env.ACRCLOUD_ACCESS_SECRET,
-    foursquare_key: process.env.FOURSQUARE_SERVICE_KEY,
-    groq_key: process.env.GROQ_API_KEY,
-    google_places_key: process.env.GOOGLE_PLACES_API_KEY
-};
-// 2026-07-22: llama-4-scout-17b was decommissioned for this key (Groq 404
-// model_not_found on every enrichMetadataWithAI call). llama-3.3-70b-versatile
-// is the capable model this key can access and supports JSON mode.
-const GROQ_MODEL = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
-const CAPTURE_POLICY = {
-    minSeconds: 15,
-    maxSeconds: 20,
-    maxUploadBytes: MAX_UPLOAD_BYTES,
-    acceptedMimeTypes: ['video/webm', 'video/mp4', 'video/quicktime'],
-    acceptedCaptureModes: ['standard', 'discreet']
-};
-const CLOCK_SKEW_TOLERANCE_MS = 5000;
 const processingSubmissions = new Set();
-const FINGERPRINT_WINDOW_SECONDS = 8;
-const FINGERPRINT_MAX_WINDOWS_PER_SOURCE = 6;
-const FINGERPRINT_MAX_ATTEMPTS = 8;
-const FINGERPRINT_MIN_SPACING_SECONDS = 3.2;
-const FINGERPRINT_VOCAL_PENALTY_WEIGHT = 4;
-const FINGERPRINT_WINDOW_RETRY_ATTEMPTS = 2;
-const AI_TIMEOUT_MS = 20000;
 
 if (isMainModule) {
     console.log('🔐 ACRCloud Configuration:');
