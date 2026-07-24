@@ -148,6 +148,15 @@ import {
     summarizeVenueDistances,
     buildLocationDelta,
 } from './lib/geo.js';
+import { normalizeRightsOrg, parseRightsOrgFromText } from './lib/rightsOrg.js';
+import {
+    buildForensicPrompt,
+    summarizeSourceAnalysisSignals,
+    buildVisualAnalysisPrompt,
+    buildSignageOcrPrompt,
+    buildApplicationAssessmentPrompt,
+    parseModelJson,
+} from './lib/aiPrompts.js';
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
 const currentModuleFile = fileURLToPath(import.meta.url);
@@ -547,37 +556,6 @@ if (isMainModule) {
 
 app.use('/media', express.static(MEDIA_DIR));
 
-const RIGHTS_ORG_ALIASES = [
-    { pattern: /\bASCAP\b|AMERICAN SOCIETY OF COMPOSERS/i, normalized: 'ASCAP' },
-    { pattern: /\bBMI\b|BROADCAST MUSIC/i, normalized: 'BMI' },
-    { pattern: /\bSESAC\b/i, normalized: 'SESAC' },
-    { pattern: /\bGMR\b|GLOBAL MUSIC RIGHTS/i, normalized: 'GMR' },
-    { pattern: /\bPRS\b|PRS FOR MUSIC/i, normalized: 'PRS' },
-    { pattern: /\bGEMA\b/i, normalized: 'GEMA' },
-];
-
-const normalizeRightsOrg = (value) => {
-    if (!value) {
-        return null;
-    }
-
-    const trimmed = value.trim();
-    for (const alias of RIGHTS_ORG_ALIASES) {
-        if (alias.pattern.test(trimmed)) {
-            return alias.normalized;
-        }
-    }
-
-    return trimmed;
-};
-
-const parseRightsOrgFromText = (value) => {
-    if (!value) {
-        return null;
-    }
-
-    return normalizeRightsOrg(value);
-};
 
 const parseInlineDataUrl = (dataUrl) => {
     if (!dataUrl) {
@@ -600,180 +578,6 @@ const bufferToDataUrl = (buffer, mimeType) => (
         ? `data:${mimeType};base64,${buffer.toString('base64')}`
         : null
 );
-
-const buildForensicPrompt = ({ mode = 'detail', peakTime, hasFrame }) => {
-    const lead = mode === 'summary'
-        ? 'You are reviewing a short venue recording excerpt. Provide a concise preliminary audio-only assessment.'
-        : 'You are a forensic audio engineer reviewing venue evidence. Provide a practical, evidence-aware analysis.';
-
-    const visualSection = hasFrame
-        ? `
-Visual frame:
-- Note visible speakers, DJ booth, crowd activity, microphones, or staging.
-- Flag any mismatch between the scene and the audio claim.
-`
-        : `
-No frame was provided:
-- Limit conclusions to audio evidence only.
-`;
-
-    return `
-${lead}
-
-Context:
-- Peak timestamp: ${Number.isFinite(peakTime) ? `${peakTime.toFixed(2)}s` : 'unknown'}
-- Keep conclusions calibrated. If the evidence is weak, say "inconclusive".
-
-${visualSection}
-
-Audio review:
-- Is music clearly audible?
-- Does the audio sound like room playback, direct feed, or an uncertain mix?
-- Note crowd noise, ambience, reverberation, clipping, and low-end characteristics.
-
-Output requirements:
-- Return 3 to 5 bullet points.
-- End with a final line in the form: "Conclusion: ...".
-- Do not use markdown headings.
-`.trim();
-};
-
-const summarizeSourceAnalysisSignals = (signals) => {
-    if (!signals) {
-        return null;
-    }
-
-    return [
-        `reverb decay ${signals.reverbDecayMs}ms (score ${signals.reverbScore})`,
-        `ambient continuity ${signals.ambientContinuity}`,
-        `silence ratio ${signals.silenceRatio}`,
-        `crest factor ${signals.crestFactor}`,
-        `dynamic range ${signals.dynamicRange}`,
-        `sub/mid ${signals.subToMidRatio}, bass/mid ${signals.bassToMidRatio}, high/mid ${signals.highToMidRatio}`,
-        `near-field bloom suspicion: ${signals.nearFieldBloomSuspicion ? 'yes' : 'no'}`,
-    ].join(', ');
-};
-
-const buildVisualAnalysisPrompt = ({ peakWindows = [], song, venue, sourceAnalysis }) => `
-You are reviewing still frames extracted from a short venue evidence clip.
-
-Important:
-- These frames were selected from timestamps where music energy was relatively high.
-- Stay conservative. If the visuals do not clearly support a venue-scale playback claim, say "inconclusive".
-- Do not invent equipment that is not visible.
-- Small wall-mounted, shelf-mounted, or corner-mounted speakers in cafes/restaurants count as valid installed venue playback cues when actually visible.
-- A laptop, AC unit, framed art, or a patron wearing earbuds does not by itself imply replay or private-home capture when strong venue cues are present.
-
-Known context:
-- Peak windows: ${summarizePeakWindows(peakWindows).join(', ') || 'unknown'}
-- Matched song: ${song?.title ? `${song.title} - ${song.artist || 'Unknown Artist'}` : 'unknown'}
-- Matched venue: ${venue?.name || 'unknown'}
-- Audio source classifier: ${sourceAnalysis?.operationalLabel || toOperationalSourceLabel(sourceAnalysis?.sourceClass)} (${sourceAnalysis?.confidence != null ? `${Math.round(Number(sourceAnalysis.confidence) * 100)}% confidence` : 'n/a'})
-- Audio heuristic signals: ${summarizeSourceAnalysisSignals(sourceAnalysis?.signals) || 'unknown'}
-- Classifier reasoning: ${sourceAnalysis?.explanation?.length ? sourceAnalysis.explanation.join(' ') : 'n/a'}
-
-Look for:
-- installed PA speakers, ceiling speakers, compact wall-mounted cafe speakers, DJ booth, mixer, stage, mic setup
-- visible personal device playback like a phone, laptop, or tiny table speaker
-- venue identity cues like signage, menu, branded walls, bar, tables, crowd, service area
-- obstruction or weakness cues like floor-only framing, darkness, blur, blocked camera, irrelevant subject
-
-Return strict JSON with this shape:
-{
-  "playbackContext": "likely_installed_pa|likely_small_portable_speaker|likely_personal_device|inconclusive",
-  "confidence": 0.0,
-  "summary": "one short paragraph",
-  "visibleEquipment": ["..."],
-  "venueIdentitySignals": ["..."],
-  "obstructionFlags": ["..."],
-  "frameObservations": [
-    { "timestampSeconds": 0, "observation": "..." }
-  ]
-}
-`.trim();
-
-// Deliberately blind to any claimed/matched venue name — this is the one
-// signal genuinely hard to spoof without being there, but only if the model
-// never sees what venue it's "supposed" to confirm. Pure verbatim
-// transcription, no speculation about identity.
-const buildSignageOcrPrompt = () => `
-You are transcribing visible text from still frames of a short video clip.
-
-Important:
-- Transcribe ONLY text that is clearly, legibly visible in the frames — signage, menus, branded walls, receipts, posters, screens, price boards, etc.
-- Do not guess, infer, or complete partially-obscured or blurry text. If it is not clearly legible, omit it.
-- Do not speculate about what business, brand, or venue this might be. You have no other context — report only the literal characters you can read.
-- If no legible text is visible in any frame, return an empty array.
-
-Return strict JSON with this shape:
-{
-  "detectedText": ["...verbatim transcribed snippet...", "..."],
-  "confidence": 0.0
-}
-`.trim();
-
-const buildApplicationAssessmentPrompt = (context) => `
-You are an evidence triage assistant for venue music enforcement.
-
-You are not making a legal conclusion. Your job is to classify likely edge cases conservatively using the existing signals already captured.
-
-Important rules:
-- Song identification alone is not proof of venue attribution.
-- Wi-Fi/Bluetooth context is corroborating only, never primary proof.
-- If the evidence looks like a phone, laptop, TV, livestream, or small-speaker replay, raise replay/private-space risk.
-- If the capture appears near a venue but not clearly inside it, prefer "venue_perimeter" or "adjacent_bleed" over "inside_venue".
-- If the property may be correct but the exact outlet is unclear, prefer "outlet_ambiguity".
-- Recommend "attack_now" only when venue attribution is strong and the major edge-case risks stay low.
-- Do not classify a cafe/restaurant/coffeeshop as "private_home" just because an AC unit, laptop, art, tables, or chairs are visible.
-- When strong venue identity cues and aligned geo are present, a laptop by itself should not drive replay risk.
-- Small mounted cafe speakers are valid venue playback cues when visible.
-- radio.bluetooth.audioAccessoryCount counts nearby BLE devices identified as audio accessories (e.g. Fast Pair speakers/headsets). This is corroborating only — a detected accessory could be a patron's own earbuds, not installed venue equipment. Do not treat it as proof of venue playback by itself.
-
-Allowed locationContext values:
-- inside_venue
-- venue_perimeter
-- adjacent_bleed
-- private_home
-- private_hotel_room
-- vehicle
-- screen_replay
-- outlet_ambiguity
-- inconclusive
-
-Allowed recommendedDisposition values:
-- attack_now
-- build_corroboration
-- manual_review
-- do_not_pursue
-
-Known context JSON:
-${JSON.stringify(context, null, 2)}
-
-Return strict JSON only:
-{
-  "locationContext": "inside_venue",
-  "confidence": 0.0,
-  "venueAttributionRisk": 0.0,
-  "privateSpaceRisk": 0.0,
-  "replayRisk": 0.0,
-  "outletAmbiguityRisk": 0.0,
-  "farmingRisk": 0.0,
-  "attackReadiness": 0.0,
-  "recommendedDisposition": "manual_review",
-  "reasons": ["..."],
-  "evidenceGaps": ["..."],
-  "edgeCaseTags": ["..."]
-}
-`.trim();
-
-const parseModelJson = (value) => {
-    if (!value) {
-        return null;
-    }
-
-    const sanitized = value.replace(/```json|```/g, '').trim();
-    return JSON.parse(sanitized);
-};
 
 const runCommand = (command, args = [], timeout = 2500) => new Promise((resolve, reject) => {
     execFile(command, args, { timeout }, (error, stdout, stderr) => {
