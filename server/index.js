@@ -102,10 +102,7 @@ import {
     recomputeCrmReadiness,
     deriveResolutionsFromFks,
 } from './reportContract.js';
-import {
-    canonicalizePayload,
-    buildMobileSignedFinalizePayload,
-} from './signedPayloadContract.js';
+import { buildMobileSignedFinalizePayload } from './signedPayloadContract.js';
 import { getStoreDriver, query as pgQuery, startPgKeepWarm } from './db.js';
 import { getMirrorStatus } from './pgMirror.js';
 import {
@@ -164,6 +161,7 @@ import {
     getVenueProviderLabel,
 } from './lib/venueProviders.js';
 import { clientActivityLogger, connectedClients } from './middleware/clientActivity.js';
+import { verifyInstallSignature } from './services/installSignature.js';
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
 const currentModuleFile = fileURLToPath(import.meta.url);
@@ -470,27 +468,6 @@ const buildHealthPayload = async () => {
 
 // canonicalizePayload now lives in signedPayloadContract.js (shared contract
 // with the mobile client — see the contract test before touching it).
-
-const verifyInstallSignature = async ({ publicKey, payload, signature }) => {
-    if (!publicKey || !signature) {
-        return false;
-    }
-
-    const importedKey = await crypto.webcrypto.subtle.importKey(
-        'spki',
-        Buffer.from(publicKey, 'base64'),
-        { name: 'ECDSA', namedCurve: 'P-256' },
-        false,
-        ['verify']
-    );
-
-    return crypto.webcrypto.subtle.verify(
-        { name: 'ECDSA', hash: 'SHA-256' },
-        importedKey,
-        Buffer.from(signature, 'base64'),
-        new TextEncoder().encode(canonicalizePayload(payload))
-    );
-};
 
 // Function to identify audio using ACRCloud REST API
 async function identifyAudio(audioBuffer, options = {}) {
