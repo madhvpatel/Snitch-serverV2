@@ -144,7 +144,6 @@ import {
     summarizeVenueDistances,
     buildLocationDelta,
 } from './lib/geo.js';
-import { normalizeRightsOrg, parseRightsOrgFromText } from './lib/rightsOrg.js';
 import {
     buildForensicPrompt,
     summarizeSourceAnalysisSignals,
@@ -162,6 +161,8 @@ import {
 import { clientActivityLogger, connectedClients } from './middleware/clientActivity.js';
 import { verifyInstallSignature } from './services/installSignature.js';
 import { buildHealthPayload, findMissingRequiredSubmissionColumns } from './lib/health.js';
+import { generateAIText } from './services/aiAssessments.js';
+import { resolveSongIdentity } from './services/audioIdentity.js';
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
 const currentModuleFile = fileURLToPath(import.meta.url);
@@ -343,103 +344,6 @@ const bufferToDataUrl = (buffer, mimeType) => (
 
 // canonicalizePayload now lives in signedPayloadContract.js (shared contract
 // with the mobile client — see the contract test before touching it).
-
-// Function to identify audio using ACRCloud REST API
-async function identifyAudio(audioBuffer, options = {}) {
-    const current_date = new Date();
-    const timestamp = Math.floor(current_date.getTime() / 1000);
-
-    const stringToSign = `POST\n/v1/identify\n${config.access_key}\naudio\n1\n${timestamp}`;
-    const signature = crypto.createHmac('sha1', config.access_secret)
-        .update(Buffer.from(stringToSign, 'utf-8'))
-        .digest()
-        .toString('base64');
-
-    const formData = new FormData();
-    formData.append('sample', audioBuffer, {
-        filename: options.filename || 'sample.webm',
-        contentType: options.contentType || 'audio/webm'
-    });
-    formData.append('access_key', config.access_key);
-    formData.append('data_type', 'audio');
-    formData.append('signature_version', '1');
-    formData.append('signature', signature);
-    formData.append('sample_bytes', audioBuffer.length.toString());
-    formData.append('timestamp', timestamp.toString());
-
-    const url = `https://${config.host}/v1/identify`;
-
-    const response = await fetch(url, {
-        method: 'POST',
-        body: formData,
-        headers: formData.getHeaders()
-    });
-
-    return await response.json();
-}
-
-async function resolveSongIdentity(audioBuffer, uploadMeta = {}) {
-    const result = await identifyAudio(audioBuffer, uploadMeta);
-
-    if (result.status.code !== 0) {
-        return {
-            ok: false,
-            statusCode: result.status.code === 3001 ? 401 : 404,
-            error: result.status.code === 3001 ? 'Authentication failed' : 'Song not recognized',
-            details: result.status.msg,
-            code: result.status.code
-        };
-    }
-
-    const metadata = result.metadata;
-    if (!metadata || !metadata.music || metadata.music.length === 0) {
-        return {
-            ok: false,
-            statusCode: 404,
-            error: 'No music found in audio'
-        };
-    }
-
-    const song = metadata.music[0];
-    const rightsText = song.external_metadata?.spotify?.album?.copyrights?.[0]?.text || null;
-    const response = {
-        title: song.title,
-        artist: song.artists ? song.artists.map((artist) => artist.name).join(', ') : 'Unknown Artist',
-        label: song.label || 'Unknown Label',
-        matchScore: Number(song.score || 0),
-        rights_org: parseRightsOrgFromText(rightsText),
-        rights_text: rightsText,
-        pro: parseRightsOrgFromText(rightsText),
-        album: song.album?.name,
-        release_date: song.release_date,
-        cover: song.album?.cover || null,
-        external_ids: song.external_ids,
-        external_metadata: song.external_metadata
-    };
-
-    const needsLabel = !response.label || response.label === 'Unknown Label';
-    const needsPRO = !response.rights_org;
-
-    if ((needsLabel || needsPRO) && config.groq_key) {
-        try {
-            const aiMetadata = await enrichMetadataWithAI(response.title, response.artist);
-            if (needsLabel && aiMetadata?.label) {
-                response.label = aiMetadata.label;
-            }
-            if (needsPRO && aiMetadata?.rights_org) {
-                response.rights_org = aiMetadata.rights_org;
-                response.pro = aiMetadata.rights_org;
-            }
-        } catch (error) {
-            console.error('Song enrichment error:', error);
-        }
-    }
-
-    return {
-        ok: true,
-        data: response
-    };
-}
 
 const getDecodedWindowRms = (decoded, startSeconds, endSeconds) => {
     if (!decoded?.samples?.length || !decoded.sampleRate) {
@@ -942,91 +846,6 @@ const loadHistoricalStemJobs = async ({ data, submissionId }) => {
     }
 
     return loaded;
-};
-
-async function enrichMetadataWithAI(title, artist) {
-    try {
-        const groq = new Groq({ apiKey: config.groq_key });
-        const prompt = `Identified Song: "${title}" by "${artist}".
-I need the record label and the primary performing rights organization for this song.
-
-Return STRICT JSON only (no markdown, no explanation):
-{"label": "Record label or null", "rights_org": "PRO acronym like ASCAP, BMI, SESAC, GMR, PRS, or GEMA, or null"}`;
-
-        const completion = await withTimeout(
-            groq.chat.completions.create({
-                model: GROQ_MODEL,
-                messages: [{ role: 'user', content: prompt }],
-            }),
-            AI_TIMEOUT_MS,
-            'metadata enrichment',
-        );
-        const text = completion.choices[0].message.content.replace(/```json|```/g, '').trim();
-        const parsed = JSON.parse(text);
-        return {
-            label: parsed.label || null,
-            rights_org: normalizeRightsOrg(parsed.rights_org),
-        };
-    } catch (error) {
-        console.error('AI metadata enrichment error:', error);
-        return null;
-    }
-}
-
-const withTimeout = async (promise, timeoutMs, label) => {
-    let timer = null;
-    try {
-        return await Promise.race([
-            promise,
-            new Promise((_, reject) => {
-                timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
-            }),
-        ]);
-    } finally {
-        if (timer) {
-            clearTimeout(timer);
-        }
-    }
-};
-
-// Build an OpenAI-compatible content array for Groq from a list of parts.
-// Each part is either { text } or { inlineData: { data, mimeType } }.
-// Audio inlineData is skipped — Groq vision models don't support inline audio.
-const buildGroqContent = (parts) => {
-    const content = [];
-    for (const part of parts) {
-        if (part.text !== undefined) {
-            content.push({ type: 'text', text: part.text });
-        } else if (part.inlineData) {
-            const { mimeType, data } = part.inlineData;
-            if (mimeType.startsWith('image/')) {
-                content.push({ type: 'image_url', image_url: { url: `data:${mimeType};base64,${data}` } });
-            }
-            // audio inlineData intentionally dropped — not supported
-        }
-    }
-    return content;
-};
-
-// jsonMode: true forces Groq to return a valid JSON object (no markdown/prose).
-// Use for all calls where we parseModelJson the result.
-const generateAIText = async ({ parts, label, jsonMode = false }) => {
-    const groq = new Groq({ apiKey: config.groq_key });
-    const content = buildGroqContent(parts);
-    const createParams = {
-        model: GROQ_MODEL,
-        messages: [
-            ...(jsonMode ? [{ role: 'system', content: 'You are a JSON-only response assistant. Return only a valid JSON object. No markdown, no explanation, no text outside the JSON.' }] : []),
-            { role: 'user', content },
-        ],
-        ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
-    };
-    const completion = await withTimeout(
-        groq.chat.completions.create(createParams),
-        AI_TIMEOUT_MS,
-        label,
-    );
-    return completion.choices[0].message.content.trim();
 };
 
 async function generateForensicReport({ frameDataUrl, mode, peakTime }) {
