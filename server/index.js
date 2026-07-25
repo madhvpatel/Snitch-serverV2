@@ -5,7 +5,7 @@ import dotenv from 'dotenv';
 import crypto from 'crypto';
 import fetch from 'node-fetch';
 import FormData from 'form-data';
-import { execFile, spawn } from 'child_process';
+import { spawn } from 'child_process';
 import fsSync from 'fs';
 import fs from 'fs/promises';
 import path from 'path';
@@ -104,7 +104,6 @@ import {
 } from './reportContract.js';
 import { buildMobileSignedFinalizePayload } from './signedPayloadContract.js';
 import { getStoreDriver, query as pgQuery, startPgKeepWarm } from './db.js';
-import { getMirrorStatus } from './pgMirror.js';
 import {
     pipelineMode,
     enqueueQuickId,
@@ -162,6 +161,7 @@ import {
 } from './lib/venueProviders.js';
 import { clientActivityLogger, connectedClients } from './middleware/clientActivity.js';
 import { verifyInstallSignature } from './services/installSignature.js';
+import { buildHealthPayload, findMissingRequiredSubmissionColumns } from './lib/health.js';
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
 const currentModuleFile = fileURLToPath(import.meta.url);
@@ -233,22 +233,6 @@ const ffmpegPath = ffmpegCandidates.find((candidate) => (
 )) || 'ffmpeg';
 const isMainModule = process.argv[1] ? path.resolve(process.argv[1]) === currentModuleFile : false;
 const demoForceSignatureVerified = String(process.env.DEMO_FORCE_SIGNATURE_VERIFIED || '').toLowerCase() === 'true';
-const REQUIRED_SUBMISSION_COLUMNS = ['capture_mode', 'capture_mode_signed_supported'];
-
-const findMissingRequiredSubmissionColumns = async () => {
-    const { rows } = await pgQuery(
-        `SELECT attribute.attname AS column_name
-         FROM pg_catalog.pg_attribute AS attribute
-         WHERE attribute.attrelid = to_regclass('submissions')
-           AND attribute.attnum > 0
-           AND NOT attribute.attisdropped
-           AND attribute.attname = ANY($1::text[])`,
-        [REQUIRED_SUBMISSION_COLUMNS],
-    );
-    const present = new Set(rows.map((row) => row.column_name));
-    return REQUIRED_SUBMISSION_COLUMNS.filter((column) => !present.has(column));
-};
-
 // Fail closed in production: without real JWT secrets the auth modules fall
 // back to hardcoded dev strings (tokens forgeable by anyone who reads the
 // source), and DEMO_FORCE_SIGNATURE_VERIFIED silently voids the chain-of-
@@ -356,115 +340,6 @@ const bufferToDataUrl = (buffer, mimeType) => (
         ? `data:${mimeType};base64,${buffer.toString('base64')}`
         : null
 );
-
-const runCommand = (command, args = [], timeout = 2500) => new Promise((resolve, reject) => {
-    execFile(command, args, { timeout }, (error, stdout, stderr) => {
-        if (error) {
-            reject(error);
-            return;
-        }
-
-        resolve({ stdout, stderr });
-    });
-});
-
-const getFfmpegStatus = async () => {
-    try {
-        const { stdout, stderr } = await runCommand(ffmpegPath, ['-version']);
-        const output = stdout || stderr || '';
-        const versionLine = output.split('\n').find(Boolean) || 'ffmpeg available';
-
-        return {
-            configured: Boolean(ffmpegPath),
-            available: true,
-            version: versionLine.trim()
-        };
-    } catch (error) {
-        return {
-            configured: Boolean(ffmpegPath),
-            available: false,
-            error: error.message
-        };
-    }
-};
-
-const getDatabaseHealth = async () => {
-    const driver = getStoreDriver();
-    if (driver !== 'pg' && driver !== 'dual') {
-        return { required: false, available: true, schema_current: true, missing_columns: [] };
-    }
-
-    try {
-        const missing = await findMissingRequiredSubmissionColumns();
-        return {
-            required: true,
-            available: true,
-            schema_current: missing.length === 0,
-            missing_columns: missing,
-        };
-    } catch (error) {
-        return {
-            required: true,
-            available: false,
-            schema_current: false,
-            missing_columns: REQUIRED_SUBMISSION_COLUMNS,
-            error: error?.message || 'Postgres health check failed',
-        };
-    }
-};
-
-const buildHealthPayload = async () => {
-    const database = await getDatabaseHealth();
-    const healthy = database.available && database.schema_current;
-    return {
-        status: healthy ? 'ok' : 'error',
-        message: healthy ? 'Snitch API is running' : 'Snitch API database is not ready',
-        timestamp: new Date().toISOString(),
-        config: {
-            allowed_origins: allowedOrigins,
-            ffmpeg_path: ffmpegPath,
-            auth_mode: 'local_jwt_totp'
-        },
-        store: {
-            driver: getStoreDriver(),
-            // Where production.* reads are sourced: 'pg' once the read path is cut
-            // over (driver=pg), else the JSON store. Writes follow pg_mirror.mode.
-            production_read_source: getMirrorStatus().mode === 'pg' ? 'pg' : 'json',
-            pg_mirror: getMirrorStatus(),
-            database,
-        },
-        pipeline: await getPipelineStatus(),
-        services: {
-            acrcloud: {
-                required: true,
-                configured: Boolean(config.host && config.access_key && config.access_secret)
-            },
-            foursquare: {
-                required: false,
-                configured: Boolean(config.foursquare_key)
-            },
-            groq: {
-                required: false,
-                configured: Boolean(config.groq_key)
-            },
-            google_places: {
-                required: false,
-                configured: Boolean(config.google_places_key)
-            },
-            storage: {
-                required: true,
-                configured: true,
-                mode: 'local_filesystem'
-            },
-            auth: {
-                required: true,
-                configured: true,
-                mode: 'local_jwt_totp'
-            },
-            ffmpeg: await getFfmpegStatus()
-        }
-    };
-};
 
 // canonicalizePayload now lives in signedPayloadContract.js (shared contract
 // with the mobile client — see the contract test before touching it).
@@ -1208,7 +1083,7 @@ async function generateSignageOcrAssessment({ frames = [] }) {
 // Health check endpoint
 app.get('/health', async (req, res) => {
     try {
-        const payload = await buildHealthPayload();
+        const payload = await buildHealthPayload({ ffmpegPath });
         res.status(payload.status === 'ok' ? 200 : 503).json(payload);
     } catch (error) {
         res.status(500).json({
@@ -7353,7 +7228,7 @@ app.get('/api/mobile/auth/me', requireMobileAuth, asyncRoute(async (req, res) =>
 
 app.get('/api/health', async (req, res) => {
     try {
-        const payload = await buildHealthPayload();
+        const payload = await buildHealthPayload({ ffmpegPath });
         res.status(payload.status === 'ok' ? 200 : 503).json(payload);
     } catch (error) {
         res.status(500).json({
@@ -9502,7 +9377,7 @@ app.post('/api/admin/reports/:id/rescore', requireAuth, requirePlatformAdmin, as
  */
 app.get('/api/admin/health/dependencies', requireAuth, requirePlatformAdmin, async (req, res) => {
     res.json({
-        ...(await buildHealthPayload()),
+        ...(await buildHealthPayload({ ffmpegPath })),
         demoAccounts: process.env.NODE_ENV === 'production' ? [] : await listDemoUsers()
     });
 });
