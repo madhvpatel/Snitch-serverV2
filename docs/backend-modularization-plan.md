@@ -159,6 +159,56 @@ still needs them.
 | Middleware order drift | Snapshot asserts the 5 register in order |
 | `config` reference identity | Read-only — safe |
 
+## Progress + revised ordering (updated 2026-07-26)
+
+Shipped on `refactor/index-modularization` (10 gated commits, Step 0 → E;
+index.js 10,361 → 8,887; UAT full-spine PASS on real Neon + audio):
+A (asyncRoute+httpUpstream), B (config), C.1 geo, C.2 rightsOrg+aiPrompts,
+C.3 venueProviders+clientActivity, C.5 health, D.1 installSignature,
+D.2/D.3 aiAssessments(plumbing+enrich)+audioIdentity, C.4 fingerprint,
+E processingSubmissions.
+
+**Dependency findings that revise the phase ordering — do NOT re-plan without
+these (each was hit empirically):**
+
+1. **aiAssessments before audioIdentity before fingerprint.** `resolveSongIdentity`
+   calls `enrichMetadataWithAI`; `fingerprint` calls `resolveSongIdentity`. Done.
+
+2. **`recomputeSubmissionAssessments` is pipeline-tier, NOT aiAssessments.** It
+   depends on ~10 index.js-resident context-builders + the data model
+   (`buildApplicationAssessmentContext`, `loadStoredSubmissionFrames`,
+   `buildStoredPeakWindows`, `buildFallbackVisualAnalysis`,
+   `buildFallbackApplicationAssessment`, `looksLikeDegenerateVisualRefresh`,
+   `shouldUseAIForRescore`, `findCaseForReport`, `getContributorByInstall`,
+   `buildSongContextForAssessment`). Moving it to `services/aiAssessments.js`
+   re-creates the circular import. **It moves in Phase F with the pipeline**,
+   alongside its context-builders.
+
+3. **Revised D.2b = the pure AI-call layer only:** `generateForensicReport`,
+   `generateVisualEvidenceAssessment`, `generateSignageOcrAssessment`,
+   `generateApplicationAssessment`, `generateAiReviewBrief`, the `sanitize*`
+   quartet, and `parseInlineDataUrl` → `services/aiAssessments.js`. Watch these
+   still-resident helper deps they pull (relocate or confirm importable):
+   `cleanString`, `includesAnyPattern`, `hasDirectFeedReplayCue`, `strList`,
+   `buildReviewBriefPrompt`, `buildFallbackReviewBrief`. `scoreZeroToOne` (geo),
+   the prompt builders (aiPrompts), and `generateAIText` (aiAssessments) are
+   already extracted.
+
+4. **F unblock order:** do revised-D.2b first, then Phase F moves
+   `runQuickIdJob`/`runAdvancedJob`/`rescoreStoredEvidence`/
+   `recomputeSubmissionAssessments` + context-builders into `pipeline/`, with a
+   shared `boot.js` (guards at index.js:244–311, keep-warm, `assertOtpVerifierSafe`).
+   `worker.js` then imports from `pipeline/` + `boot.js` instead of `index.js`.
+   Circular-import check: `pipeline/` → `aiAssessments`/`audioIdentity`/
+   `fingerprint`/stores only; `index.js` → `pipeline/` (embedded worker) — one
+   direction, no cycle.
+
+5. Every step from revised-D.2b onward is AI/pipeline-path — the fast gate
+   (route-stack + in-memory) does NOT exercise Groq/ACRCloud/assessment code.
+   Gate these with `uat-full-spine` (Neon + real audio). Neon serverless
+   cold-suspends between runs; a boot may hit the fail-closed pg guard — retry
+   once to let it wake.
+
 ## Follow-on
 
 After the tree stabilizes, seed **"Backend Module Map"** (one of the 9 docs due
