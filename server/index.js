@@ -165,6 +165,7 @@ import {
     pickBetterBestSongIdentityRecord,
     evaluateFingerprintRun,
 } from './lib/fingerprint.js';
+import { processingSubmissions } from './state/processingSubmissions.js';
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
 const currentModuleFile = fileURLToPath(import.meta.url);
@@ -310,7 +311,6 @@ const swaggerOptions = {
 const swaggerSpecs = swaggerJsdoc(swaggerOptions);
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpecs));
 
-const processingSubmissions = new Set();
 
 if (isMainModule) {
     console.log('🔐 ACRCloud Configuration:');
