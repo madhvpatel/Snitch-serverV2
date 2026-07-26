@@ -333,6 +333,11 @@ waited=163s) and **QUEUE PASS** (`PIPELINE_MODE=queue PIPELINE_WORKER=off` web +
 "[pg-keepwarm]"). First inline attempt FAILed on a Neon cold-suspend connect-timeout mid-advanced
 (a `hydrateProductionFromPg` transient, NOT pipeline code — the whole quick_id path passed);
 re-ran on a warm connection → PASS. `grep -cE "from '\./index\.js'" server/worker.js` == 0 holds.
+Caveat (same as F.2): the `/tmp/tone.wav` fixture has no video stream, so every frame
+extraction returns code 234 and the evidence.js frame-success paths
+(`extractPeakFramesFromVideo`/`extractFrameAtTimestamp` success branches, real
+`generateSignageOcrAssessment`) ran only their fallbacks — covered statically (`node --check`
++ link test + AST-driven prune, no edits inside the moved bodies), not by the spine.
 
 **G.2 (open follow-up):** context.js is 1150 lines, over the 800 ceiling — the committed G
 mapping put the 355-line `buildFallbackApplicationAssessment` there. Natural seam: extract the
