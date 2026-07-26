@@ -15,6 +15,7 @@
 // here exactly as it does on the web process.
 
 import { runBootGuards } from './boot.js';
+import { startPgKeepWarm } from './db.js';
 import { runQuickIdJob, runAdvancedJob } from './pipeline/index.js';
 import { pipelineMode, startPipelineWorker, stopPipeline } from './jobQueue.js';
 
@@ -24,6 +25,13 @@ if (pipelineMode() !== 'queue') {
 }
 
 await runBootGuards();
+// Keep Neon's serverless compute warm. Like runBootGuards, this was previously
+// an index.js-only concern (its listen block, isMainModule-gated) so the worker
+// never got it — but advanced-processing jobs run for minutes with idle gaps
+// between pg writes, and an unpinged Neon connection dies mid-job
+// ("timeout exceeded when trying to connect"). The worker owns its own ping now.
+// No-op unless pg mode; disable via PG_KEEPWARM_MS=0.
+startPgKeepWarm();
 await startPipelineWorker({ runQuickIdJob, runAdvancedJob });
 console.log('🧵 snitch-worker running (quick-id + advanced-processing)');
 

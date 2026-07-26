@@ -266,17 +266,34 @@ back from pipeline.
   env read. `DATABASE_URL` is `.env`-only (not shell-exported), so the worker log's
   "Postgres reachable" is a genuine proof its own `runBootGuards()` ran.
 
+**Worker keep-warm fix (folded into F.2).** `startPgKeepWarm()` was — like the boot guards —
+an index.js-only concern, but gated on `isMainModule` (index.js:6087, its listen block), so
+the worker NEVER got it (before OR after F.2; importing index.js as a non-main module didn't
+trigger it). That is a real durability gap the worker's long jobs expose: an advanced-processing
+job runs for minutes with idle gaps between pg writes, and an unpinged Neon serverless
+connection dies mid-job — observed live as `full_pipeline` failing with
+"timeout exceeded when trying to connect" (08:21→08:27, ~6 min) on the worker while the
+in-process inline run (which HAS keep-warm) passed clean. Added `startPgKeepWarm()` to worker.js
+after `runBootGuards()` (no-op unless pg mode; `PG_KEEPWARM_MS=0` disables). Worker boot log now
+shows both "Postgres reachable" and "[pg-keepwarm] pinging Postgres every 240s".
+
 **F.2 gate results:** index.js 8574 → 6102 lines; `pipeline/index.js` = 2551 lines.
 - **Inline spine: PASS** (`PIPELINE_MODE=inline`, all 8 checks green, reached
   processing_stage=full) — proves the embedded-worker path through pipeline/index.js.
-- **Queue spine: substantively PASS** (`PIPELINE_MODE=queue PIPELINE_WORKER=off node index.js`
-  + `PIPELINE_MODE=queue node worker.js`). Two submissions reached `processing_stage=full` /
-  `full_pipeline:done` processed end-to-end by the **new** worker.js; worker log showed
-  "Postgres reachable" (its explicit runBootGuards fired). The spine's own printout FAIL'd on
-  transient Neon blips only (advanced job "timeout exceeded when trying to connect"; a setup
-  "no session_nonce") plus a default 240s poll shorter than today's Replicate-Demucs + 5×Groq
-  latency — never on pipeline code. Neon was flaky this session; a warm re-run should print
-  green.
+- **Web process after prune: OK** — `/health` 200, `/api-docs` serves (the 31-import prune
+  didn't drop anything the routes still use).
+- **Queue path: proven at the mechanism level, NOT a clean green spine printout this session.**
+  Two submissions reached `processing_stage=full` / `full_pipeline:done` processed end-to-end by
+  the **new** worker.js (direct DB check), and the worker's own `runBootGuards()` fired
+  ("Postgres reachable"). But the queue `uat-full-spine` never printed PASS: attempt 1 hit the
+  ~6-min connect-timeout above (keep-warm root cause, now fixed); attempts 2–3 died in the
+  spine's SETUP path ("no session_nonce", then mobile signup "Account is unavailable") before
+  reaching the pipeline — independent test-harness/mobile-auth flakiness this session, unrelated
+  to F.2. The keep-warm fix is correct by the observed evidence, but a clean green queue spine
+  was NOT captured (setup-path flakiness kept pre-empting it). **Next session: re-run the queue
+  spine on a calm environment to capture the green artifact; expect it to pass now that the
+  worker keeps its own connection warm.** Note the default 240s poll is shorter than today's
+  Replicate-Demucs + 5×Groq latency — use `POLL_TIMEOUT_MS=420000`.
 
 **`pipeline/index.js` is 2551 lines — over the 800 ceiling.** Deliberately NOT split during
 F.2 (the loader loop needs one target file). **Phase G split:** `pipeline/evidence.js`
