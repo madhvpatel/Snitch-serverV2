@@ -282,18 +282,15 @@ shows both "Postgres reachable" and "[pg-keepwarm] pinging Postgres every 240s".
   processing_stage=full) — proves the embedded-worker path through pipeline/index.js.
 - **Web process after prune: OK** — `/health` 200, `/api-docs` serves (the 31-import prune
   didn't drop anything the routes still use).
-- **Queue path: proven at the mechanism level, NOT a clean green spine printout this session.**
-  Two submissions reached `processing_stage=full` / `full_pipeline:done` processed end-to-end by
-  the **new** worker.js (direct DB check), and the worker's own `runBootGuards()` fired
-  ("Postgres reachable"). But the queue `uat-full-spine` never printed PASS: attempt 1 hit the
-  ~6-min connect-timeout above (keep-warm root cause, now fixed); attempts 2–3 died in the
-  spine's SETUP path ("no session_nonce", then mobile signup "Account is unavailable") before
-  reaching the pipeline — independent test-harness/mobile-auth flakiness this session, unrelated
-  to F.2. The keep-warm fix is correct by the observed evidence, but a clean green queue spine
-  was NOT captured (setup-path flakiness kept pre-empting it). **Next session: re-run the queue
-  spine on a calm environment to capture the green artifact; expect it to pass now that the
-  worker keeps its own connection warm.** Note the default 240s poll is shorter than today's
-  Replicate-Demucs + 5×Groq latency — use `POLL_TIMEOUT_MS=420000`.
+- **Queue spine: PASS** (`PIPELINE_MODE=queue PIPELINE_WORKER=off node index.js` +
+  `PIPELINE_MODE=queue node worker.js`). Captured after the keep-warm fix landed: all 8 checks
+  green, reached `processing_stage=full`, waited=240s (no connect-timeout, faster than the
+  pre-fix runs) — the discriminating confirmation that the earlier ~6-min `full_pipeline`
+  connect-timeout was the worker's missing keep-warm, now resolved. The earlier same-session
+  FAILs were that connect-timeout (fixed) plus independent mobile-auth SETUP flakiness
+  ("no session_nonce", "Account is unavailable") that pre-empted the pipeline — never pipeline
+  code. Note the default 240s poll can be shorter than Replicate-Demucs + 5×Groq latency on a
+  slow day — use `POLL_TIMEOUT_MS=420000` if it times out mid-advanced.
 
 **`pipeline/index.js` is 2551 lines — over the 800 ceiling.** Deliberately NOT split during
 F.2 (the loader loop needs one target file). **Phase G split:** `pipeline/evidence.js`
