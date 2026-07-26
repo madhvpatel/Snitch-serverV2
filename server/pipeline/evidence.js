@@ -1,0 +1,732 @@
+// Pipeline evidence leaf — audio → evidence signals (Phase G split from
+// pipeline/index.js). Self-contained leaf: imports lower tiers only
+// (config/stores/lib/services/node builtins), NEVER a sibling (context.js) —
+// that would cycle. The orchestrator (pipeline/index.js) imports FROM here.
+
+import fetch from 'node-fetch';
+import FormData from 'form-data';
+import { spawn } from 'child_process';
+import fs from 'fs/promises';
+import path from 'path';
+import os from 'os';
+
+import {
+    getAssetAbsolutePath,
+    mutatePlatformData,
+    saveAsset,
+} from '../platformStore.js';
+import {
+    analyzeAudioSource,
+    DEFAULT_SOURCE_CLASSIFIER_MODE,
+    toOperationalSourceLabel,
+} from '../sourceAnalysis.js';
+import { requestAudioDeconstructionReplicate } from '../replicateDemucs.js';
+import { blurFramesFailClosed } from '../faceBlur.js';
+import { selectPeakWindows } from '../peakFrameAnalysis.js';
+import {
+    insertAsset as prodInsertAsset,
+} from '../productionStore.js';
+import {
+    config,
+    ffmpegPath,
+    pythonAiBaseUrl,
+} from '../config.js';
+import {
+    generateForensicReport,
+    generateVisualEvidenceAssessment,
+    generateSignageOcrAssessment,
+} from '../services/aiAssessments.js';
+import {
+    summarizeSongIdentityAttempts,
+    buildIsolationPasses,
+    pickBetterFingerprintRun,
+    buildBestSongIdentityRecord,
+    pickBetterBestSongIdentityRecord,
+    evaluateFingerprintRun,
+} from '../lib/fingerprint.js';
+
+const bufferToDataUrl = (buffer, mimeType) => (
+    buffer && mimeType
+        ? `data:${mimeType};base64,${buffer.toString('base64')}`
+        : null
+);
+
+const saveStemAssetsFromDeconstruction = async ({
+    submissionId,
+    reference,
+    deconstructionResult,
+    metadata = {},
+}) => Object.fromEntries(await Promise.all(
+    Object.entries(deconstructionResult.stems).map(async ([stem, artifact]) => ([
+        stem,
+        await saveProductionAsset({
+            buffer: artifact.buffer,
+            fileName: `${reference}-${stem}.wav`,
+            mimeType: artifact.mimeType || 'audio/wav',
+            kind: 'audio-stem',
+            metadata: {
+                submissionId,
+                stem,
+                source: deconstructionResult.provider,
+                model: deconstructionResult.model,
+                device: deconstructionResult.device,
+                pythonJobId: deconstructionResult.jobId,
+                ...metadata,
+            },
+        }),
+    ]))
+));
+
+// Persists an asset's bytes + the legacy on-disk ledger row (saveAsset) AND a
+// production.assets row, so production records reference production asset ids
+// exclusively (no reach-back into legacy data.assets). Returns the legacy
+// record augmented with { productionId } — callers store productionId on the
+// production report/submission. data.assets remains the physical byte ledger.
+const saveProductionAsset = async ({ buffer, fileName, mimeType, kind, metadata = {}, sha256 = null }) => {
+    const asset = await saveAsset({ buffer, fileName, mimeType, kind, metadata });
+    const prodAsset = await mutatePlatformData((draft) => prodInsertAsset(draft, {
+        kind,
+        storage_provider: 'local',
+        bucket: null,
+        object_key: asset.relativePath,
+        file_name: asset.fileName,
+        mime_type: asset.mimeType,
+        size_bytes: asset.sizeBytes,
+        sha256,
+        metadata: { ...metadata, submission_id: metadata.submissionId ?? metadata.submission_id ?? null },
+    }));
+    return { ...asset, productionId: prodAsset.id };
+};
+
+const loadHistoricalStemJobs = async ({ data, submissionId }) => {
+    const groups = new Map();
+    for (const asset of data.assets.filter((entry) => (
+        entry.kind === 'audio-stem'
+        && entry.metadata?.submissionId === submissionId
+    ))) {
+        const jobId = asset.metadata?.pythonJobId || `asset-${asset.id}`;
+        const group = groups.get(jobId) || {
+            provider: asset.metadata?.source || 'demucs-historical',
+            model: asset.metadata?.model || null,
+            device: asset.metadata?.device || null,
+            jobId,
+            createdAt: asset.createdAt,
+            stemAssets: {},
+        };
+        group.stemAssets[asset.metadata?.stem || asset.fileName] = asset;
+        if (asset.createdAt > group.createdAt) {
+            group.createdAt = asset.createdAt;
+        }
+        groups.set(jobId, group);
+    }
+
+    const loaded = [];
+    const orderedGroups = [...groups.values()]
+        .sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime())
+        .slice(0, 8);
+
+    for (const group of orderedGroups) {
+        const stems = {};
+        for (const [stem, asset] of Object.entries(group.stemAssets)) {
+            const absolutePath = await getAssetAbsolutePath(asset.id);
+            if (!absolutePath) {
+                continue;
+            }
+            stems[stem] = {
+                buffer: await fs.readFile(absolutePath),
+                mimeType: asset.mimeType || 'audio/wav',
+                fileName: asset.fileName,
+            };
+        }
+
+        const preferredStem = stems.music
+            ? 'music'
+            : stems.other
+                ? 'other'
+                : Object.keys(stems)[0] || null;
+        if (!preferredStem) {
+            continue;
+        }
+
+        loaded.push({
+            provider: group.provider,
+            model: group.model,
+            device: group.device,
+            jobId: group.jobId,
+            preferredStem,
+            stems,
+        });
+    }
+
+    return loaded;
+};
+
+const fetchBinaryPayload = async (url) => {
+    const response = await fetch(url);
+    if (!response.ok) {
+        throw new Error(`Failed to fetch separated audio artifact: ${response.status} ${response.statusText}`);
+    }
+
+    return {
+        buffer: Buffer.from(await response.arrayBuffer()),
+        mimeType: response.headers.get('content-type') || 'audio/wav',
+    };
+};
+
+const requestAudioDeconstruction = async ({ audioBuffer, fileName = 'input.wav', mimeType = 'audio/wav' }) => {
+    // DEMUCS_BACKEND=replicate routes stem separation to Replicate-hosted Demucs
+    // (no local Python service needed). Default is the self-hosted backend, which
+    // can also be pointed at a tunnel to a local box via PYTHON_AI_BASE_URL.
+    if ((process.env.DEMUCS_BACKEND || 'local').toLowerCase() === 'replicate') {
+        return requestAudioDeconstructionReplicate({ audioBuffer, fileName, mimeType });
+    }
+
+    const formData = new FormData();
+    formData.append('audio', audioBuffer, {
+        filename: fileName,
+        contentType: mimeType,
+    });
+
+    const response = await fetch(`${pythonAiBaseUrl}/api/isolate`, {
+        method: 'POST',
+        headers: formData.getHeaders(),
+        body: formData,
+    });
+
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) {
+        throw new Error(payload?.error || `Python AI isolate failed with status ${response.status}`);
+    }
+
+    if (!payload?.stems || typeof payload.stems !== 'object') {
+        throw new Error('Python AI isolate response did not include any stems');
+    }
+
+    const stems = {};
+    for (const [stem, stemUrl] of Object.entries(payload.stems)) {
+        if (!stemUrl || typeof stemUrl !== 'string') {
+            continue;
+        }
+
+        const artifact = await fetchBinaryPayload(stemUrl);
+        stems[stem] = {
+            ...artifact,
+            fileName: `${stem}.wav`,
+            sourceUrl: stemUrl,
+        };
+    }
+
+    const preferredStem = stems.music
+        ? 'music'
+        : stems.other
+            ? 'other'
+            : Object.keys(stems)[0] || null;
+
+    if (!preferredStem) {
+        throw new Error('Python AI isolate response did not include any downloadable stems');
+    }
+
+    return {
+        provider: 'demucs',
+        model: payload.model || null,
+        device: payload.device || null,
+        jobId: payload.job_id || null,
+        preferredStem,
+        stems,
+    };
+};
+
+const buildAudioDeconstructionRecord = ({
+    attempted = false,
+    deconstruction = null,
+    savedStemAssets = {},
+    fingerprintStem = null,
+    peakSelectionStem = null,
+    fingerprintCandidates = [],
+    fingerprintAttempts = [],
+    error = null,
+    summaryOverride = null,
+}) => {
+    const stemNames = Object.keys(savedStemAssets);
+    const status = deconstruction
+        ? 'completed'
+        : attempted
+            ? 'failed'
+            : 'skipped';
+    const summary = summaryOverride
+        || (deconstruction
+            ? `Demucs separated ${stemNames.join(', ')}. ${peakSelectionStem ? `${peakSelectionStem} was used for peak selection. ` : ''}${fingerprintStem ? `${fingerprintStem} was used for song identification. ` : 'Raw extracted audio remained the fingerprinting fallback. '}${fingerprintCandidates.length ? `${fingerprintCandidates.length} fingerprint candidate(s) were ranked before ACRCloud lookup.` : ''}`.trim()
+            : attempted
+                ? `Audio deconstruction was attempted but unavailable. Raw extracted audio was used instead. ${error || ''}`.trim()
+                : 'Audio deconstruction was skipped. Raw extracted audio was used throughout.');
+
+    return {
+        status,
+        provider: deconstruction?.provider || 'demucs',
+        model: deconstruction?.model || null,
+        device: deconstruction?.device || null,
+        jobId: deconstruction?.jobId || null,
+        preferredStem: deconstruction?.preferredStem || null,
+        peakSelectionStem: peakSelectionStem || null,
+        fingerprintStem: fingerprintStem || null,
+        usedForPeakSelection: Boolean(peakSelectionStem),
+        usedForFingerprinting: Boolean(fingerprintStem),
+        summary,
+        error: error || null,
+        fingerprintCandidates: fingerprintCandidates.map((candidate) => ({
+            stem: candidate.stem,
+            type: candidate.type,
+            startSeconds: candidate.startSeconds,
+            endSeconds: candidate.endSeconds,
+            score: candidate.score,
+            vocalsRms: candidate.vocalsRms,
+            sourceRms: candidate.sourceRms,
+        })),
+        fingerprintAttempts: summarizeSongIdentityAttempts(fingerprintAttempts),
+        stems: Object.entries(savedStemAssets).map(([stem, asset]) => ({
+            stem,
+            assetId: asset.productionId || asset.id,
+        })),
+    };
+};
+
+const extractAudioFromFile = async (inputPath) => {
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'snitch-capture-'));
+    const outputPath = path.join(tempDir, 'audio.wav');
+
+    try {
+        await new Promise((resolve, reject) => {
+            const ffmpeg = spawn(ffmpegPath, [
+                '-i', inputPath,
+                '-vn',
+                '-acodec', 'pcm_s16le',
+                '-ar', '44100',
+                '-ac', '1',
+                '-f', 'wav',
+                outputPath
+            ]);
+
+            ffmpeg.on('close', (code) => {
+                if (code === 0) {
+                    resolve();
+                } else {
+                    reject(new Error(`FFmpeg exited with code ${code}`));
+                }
+            });
+            ffmpeg.on('error', reject);
+        });
+
+        return await fs.readFile(outputPath);
+    } finally {
+        await fs.rm(tempDir, { recursive: true, force: true });
+    }
+};
+
+const extractFrameAtTimestamp = async (inputPath, timestampSeconds) => {
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'snitch-frame-'));
+    const outputPath = path.join(tempDir, 'frame.jpg');
+
+    try {
+        await new Promise((resolve, reject) => {
+            const ffmpeg = spawn(ffmpegPath, [
+                '-ss', `${Math.max(0, Number(timestampSeconds || 0)).toFixed(2)}`,
+                '-i', inputPath,
+                '-frames:v', '1',
+                '-q:v', '2',
+                outputPath
+            ]);
+
+            ffmpeg.on('close', (code) => {
+                if (code === 0) {
+                    resolve();
+                } else {
+                    reject(new Error(`FFmpeg frame extraction exited with code ${code}`));
+                }
+            });
+            ffmpeg.on('error', reject);
+        });
+
+        return await fs.readFile(outputPath);
+    } finally {
+        await fs.rm(tempDir, { recursive: true, force: true });
+    }
+};
+
+const extractPeakFramesFromVideo = async (inputPath, peakWindows = []) => {
+    const frames = [];
+
+    for (const peakWindow of peakWindows) {
+        try {
+            const buffer = await extractFrameAtTimestamp(inputPath, peakWindow.timestampSeconds);
+            frames.push({
+                ...peakWindow,
+                buffer,
+                mimeType: 'image/jpeg',
+                fileName: `peak-${peakWindow.rank}.jpg`
+            });
+        } catch (error) {
+            console.warn(`Frame extraction failed at ${peakWindow.timestampSeconds}s:`, error.message);
+        }
+    }
+
+    return frames;
+};
+
+const buildFallbackSignageOcr = () => ({
+    detectedSignageText: '',
+    rawTextSnippets: [],
+    confidence: 0,
+    modelVersion: 'signage-ocr-v1-fallback',
+});
+
+const buildFallbackVisualAnalysis = ({ peakWindows = [], sourceAnalysis, frames }) => ({
+    playbackContext: 'inconclusive',
+    confidence: 0.3,
+    summary: frames.length
+        ? 'Peak-aligned frames were extracted, but visual AI analysis was unavailable. Review the saved frames alongside the audio/source signals.'
+        : 'Visual AI analysis was unavailable and no peak-aligned frames were extracted.',
+    visibleEquipment: [],
+    venueIdentitySignals: [],
+    obstructionFlags: [],
+    frameObservations: peakWindows.map((window) => ({
+        timestampSeconds: window.timestampSeconds,
+        observation: sourceAnalysis?.sourceClass
+            ? `Frame captured at a higher-energy window while audio source scoring remained ${sourceAnalysis.operationalLabel || toOperationalSourceLabel(sourceAnalysis.sourceClass)}.`
+            : 'Frame captured at a higher-energy window for manual review.'
+    })),
+    modelVersion: 'visual-v1-fallback',
+});
+
+const buildFallbackForensicSummary = (song, submission) => [
+    `- Clip captured for ${submission.durationSeconds.toFixed(1)} seconds.`,
+    song?.title ? `- Identified track candidate: ${song.title} by ${song.artist}.` : '- Track identification is unavailable.',
+    `- Recorder clock skew stayed within ${Math.round(Math.max(Math.abs(submission.measuredStartOffsetMs || 0), Math.abs(submission.measuredEndOffsetMs || 0)))}ms.`,
+    `Conclusion: Evidence package is ready for analyst review.`
+].join('\n');
+
+// Core evidence pipeline shared by both legacy and v2 processing paths.
+// Accepts a resolved rawAssetPath + metadata; returns all computed signals.
+// Caller is responsible for: hash verification, venue resolution, and final writes.
+const runEvidencePipeline = async ({
+    rawAssetPath,
+    reference,
+    submissionId,
+    data,
+    durationSeconds,
+    measuredStartOffsetMs,
+    measuredEndOffsetMs,
+    sourceClassifierMode,
+    bestSongIdentity: initialBestSongIdentity,
+    venue,
+}) => {
+    const audioBuffer = await extractAudioFromFile(rawAssetPath);
+    let analysisAudioBuffer = audioBuffer;
+    let analysisStem = null;
+    let fingerprintStem = null;
+    let audioDeconstruction = null;
+    let deconstructionResult = null;
+    let savedStemAssets = {};
+    let audioDeconstructionError = null;
+    let selectedIsolationPass = 'raw_only';
+    let currentFingerprintRun = null;
+    let historicalFingerprintRun = null;
+    let historicalJobCount = 0;
+    let allFingerprintAttempts = [];
+    let allFingerprintCandidates = [];
+
+    try {
+        const isolationPasses = buildIsolationPasses({ audioBuffer, reference });
+        let firstDeconstructionError = null;
+
+        for (const pass of isolationPasses) {
+            try {
+                const passDeconstruction = await requestAudioDeconstruction({
+                    audioBuffer: pass.audioBuffer,
+                    fileName: pass.fileName,
+                    mimeType: 'audio/wav',
+                });
+                let passRun = {
+                    result: { ok: false },
+                    matchedCandidate: null,
+                    attempts: [],
+                    candidates: [],
+                    fingerprintStem: null,
+                    sourceType: 'current',
+                    passLabel: pass.label,
+                    jobId: passDeconstruction.jobId || null,
+                };
+
+                if (config.host && config.access_key && config.access_secret) {
+                    passRun = await evaluateFingerprintRun({
+                        audioBuffer,
+                        reference,
+                        deconstructionResult: passDeconstruction,
+                        includeRawSource: true,
+                        sourceType: 'current',
+                        passLabel: pass.label,
+                    });
+                }
+
+                passRun.deconstructionResult = passDeconstruction;
+                allFingerprintAttempts.push(...passRun.attempts);
+                allFingerprintCandidates.push(...passRun.candidates);
+                currentFingerprintRun = pickBetterFingerprintRun(currentFingerprintRun, passRun);
+            } catch (error) {
+                if (!firstDeconstructionError) {
+                    firstDeconstructionError = error;
+                }
+            }
+        }
+
+        if (currentFingerprintRun?.deconstructionResult) {
+            deconstructionResult = currentFingerprintRun.deconstructionResult;
+            selectedIsolationPass = currentFingerprintRun.passLabel || 'original';
+            savedStemAssets = await saveStemAssetsFromDeconstruction({
+                submissionId,
+                reference,
+                deconstructionResult,
+            });
+
+            if (deconstructionResult.preferredStem && deconstructionResult.stems[deconstructionResult.preferredStem]) {
+                analysisStem = deconstructionResult.preferredStem;
+                analysisAudioBuffer = deconstructionResult.stems[analysisStem].buffer;
+            }
+        } else if (firstDeconstructionError) {
+            throw firstDeconstructionError;
+        }
+    } catch (error) {
+        audioDeconstructionError = error.message;
+        console.warn('Audio deconstruction unavailable:', error.message);
+    }
+
+    const peakWindows = selectPeakWindows(analysisAudioBuffer);
+    let sourceAnalysis = null;
+    try {
+        sourceAnalysis = analyzeAudioSource(audioBuffer, { mode: sourceClassifierMode || DEFAULT_SOURCE_CLASSIFIER_MODE });
+    } catch (error) {
+        console.warn('Audio source analysis failed:', error.message);
+    }
+
+    // Blur bystander faces before ANY derived frame is persisted or sent to the
+    // visual-analysis LLM (fail-closed: a frame that can't be blurred is dropped,
+    // never shipped). The signed raw-video original is untouched. See faceBlur.js.
+    const extractedFrames = await blurFramesFailClosed(
+        await extractPeakFramesFromVideo(rawAssetPath, peakWindows),
+    );
+    const representativeFrameDataUrl = extractedFrames[0]
+        ? bufferToDataUrl(extractedFrames[0].buffer, extractedFrames[0].mimeType)
+        : null;
+
+    const audioAsset = await saveProductionAsset({
+        buffer: audioBuffer,
+        fileName: `${reference}.wav`,
+        mimeType: 'audio/wav',
+        kind: 'derived-audio',
+        metadata: { submissionId },
+    });
+
+    const frameAssets = await Promise.all(extractedFrames.map((frame) => saveProductionAsset({
+        buffer: frame.buffer,
+        fileName: `${reference}-peak-${frame.rank}.jpg`,
+        mimeType: frame.mimeType,
+        kind: 'video-frame',
+        metadata: {
+            submissionId,
+            timestampSeconds: frame.timestampSeconds,
+            peakRank: frame.rank,
+            relativeIntensity: frame.relativeIntensity,
+        },
+    })));
+
+    let songIdentity = { ok: false };
+    let songIdentityCandidates = allFingerprintCandidates;
+    let songIdentityAttempts = allFingerprintAttempts;
+    let bestSongIdentityRecord = initialBestSongIdentity || null;
+    let chosenFingerprintRun = currentFingerprintRun;
+
+    if (config.host && config.access_key && config.access_secret) {
+        if (!chosenFingerprintRun) {
+            const rawFallbackRun = await evaluateFingerprintRun({
+                audioBuffer,
+                reference,
+                deconstructionResult: null,
+                includeRawSource: true,
+                sourceType: 'raw_fallback',
+                passLabel: 'raw_fallback',
+            });
+            chosenFingerprintRun = rawFallbackRun;
+            allFingerprintAttempts.push(...rawFallbackRun.attempts);
+            allFingerprintCandidates.push(...rawFallbackRun.candidates);
+            songIdentityCandidates = rawFallbackRun.candidates;
+            songIdentityAttempts = rawFallbackRun.attempts;
+        }
+
+        if (!chosenFingerprintRun?.result?.ok) {
+            const historicalStemJobs = await loadHistoricalStemJobs({ data, submissionId });
+            historicalJobCount = historicalStemJobs.length;
+            for (const historicalJob of historicalStemJobs) {
+                const historicalRun = await evaluateFingerprintRun({
+                    audioBuffer,
+                    reference,
+                    deconstructionResult: historicalJob,
+                    includeRawSource: false,
+                    sourceType: 'historical',
+                    passLabel: historicalJob.jobId || 'historical',
+                });
+                allFingerprintAttempts.push(...historicalRun.attempts);
+                historicalFingerprintRun = pickBetterFingerprintRun(historicalFingerprintRun, historicalRun);
+            }
+        }
+
+        chosenFingerprintRun = pickBetterFingerprintRun(chosenFingerprintRun, historicalFingerprintRun);
+        songIdentity = chosenFingerprintRun?.result || { ok: false };
+        songIdentityCandidates = currentFingerprintRun?.candidates || songIdentityCandidates;
+        songIdentityAttempts = allFingerprintAttempts;
+        if (chosenFingerprintRun?.matchedCandidate) {
+            fingerprintStem = chosenFingerprintRun.matchedCandidate.stem === 'raw'
+                ? null
+                : chosenFingerprintRun.matchedCandidate.stem;
+        }
+
+        if (chosenFingerprintRun?.result?.ok) {
+            bestSongIdentityRecord = pickBetterBestSongIdentityRecord(
+                bestSongIdentityRecord,
+                buildBestSongIdentityRecord({
+                    song: chosenFingerprintRun.result.data,
+                    matchedCandidate: chosenFingerprintRun.matchedCandidate,
+                    sourceType: chosenFingerprintRun.sourceType,
+                    jobId: chosenFingerprintRun.jobId,
+                    passLabel: chosenFingerprintRun.passLabel,
+                }),
+            );
+        }
+
+        if (!songIdentity.ok && bestSongIdentityRecord?.song?.title) {
+            songIdentity = { ok: true, data: bestSongIdentityRecord.song };
+            fingerprintStem = bestSongIdentityRecord?.matchedCandidate?.stem === 'raw'
+                ? null
+                : (bestSongIdentityRecord?.matchedCandidate?.stem || fingerprintStem);
+        }
+    }
+
+    const song = songIdentity.ok ? songIdentity.data : null;
+    audioDeconstruction = buildAudioDeconstructionRecord({
+        attempted: Boolean(deconstructionResult || audioDeconstructionError),
+        deconstruction: deconstructionResult,
+        savedStemAssets,
+        fingerprintStem,
+        peakSelectionStem: analysisStem,
+        fingerprintCandidates: songIdentityCandidates,
+        fingerprintAttempts: songIdentityAttempts,
+        error: audioDeconstructionError,
+        summaryOverride: deconstructionResult
+            ? `Demucs ${selectedIsolationPass} pass separated ${Object.keys(savedStemAssets).join(', ')}. ${analysisStem ? `${analysisStem} was used for peak selection. ` : ''}${fingerprintStem ? `${fingerprintStem} produced the strongest fingerprint result. ` : 'No current-pass fingerprint resolved cleanly. '}${historicalJobCount ? `${historicalJobCount} historical stem job(s) were also checked.` : ''}`.trim()
+            : null,
+    });
+
+    const submissionForFallback = { durationSeconds, measuredStartOffsetMs, measuredEndOffsetMs };
+    const forensicSummary = config.groq_key
+        ? await generateForensicReport({
+            mode: 'summary',
+            peakTime: peakWindows[0]?.timestampSeconds ?? durationSeconds / 2,
+            frameDataUrl: representativeFrameDataUrl,
+        }).catch(() => buildFallbackForensicSummary(song, submissionForFallback))
+        : buildFallbackForensicSummary(song, submissionForFallback);
+
+    const visualAnalysis = config.groq_key
+        ? await generateVisualEvidenceAssessment({
+            frames: extractedFrames,
+            peakWindows,
+            song,
+            venue,
+            sourceAnalysis,
+        }).catch(() => buildFallbackVisualAnalysis({ peakWindows, sourceAnalysis, frames: extractedFrames }))
+        : buildFallbackVisualAnalysis({ peakWindows, sourceAnalysis, frames: extractedFrames });
+
+    const signageOcr = config.groq_key
+        ? await generateSignageOcrAssessment({ frames: extractedFrames }).catch(() => buildFallbackSignageOcr())
+        : buildFallbackSignageOcr();
+
+    return {
+        song,
+        audioBuffer,
+        audioDeconstruction,
+        audioAsset,
+        frameAssets,
+        extractedFrames,
+        representativeFrameDataUrl,
+        sourceAnalysis,
+        peakWindows,
+        forensicSummary,
+        visualAnalysis,
+        signageOcr,
+        bestSongIdentityRecord,
+        songIdentityAttempts,
+    };
+};
+
+// ─── MusicBrainz ISRC lookup ───
+// Free, no API key, no account. Called after ACRCloud identifies a song title +
+// artist to resolve an ISRC and MusicBrainz recording ID. Respects the MB rate
+// limit via a 1-second gap (handled by callers). Returns null on any error so
+// the pipeline degrades gracefully to "ISRC unresolved".
+const lookupMusicBrainzIsrc = async (title, artist) => {
+    if (!title || title === 'Unknown Track' || !artist || artist === 'Unknown Artist') {
+        return null;
+    }
+    // MB rate limit: 1 req/sec. We do two steps:
+    // 1. Search for recording MBIDs by title+artist (search API doesn't return ISRCs)
+    // 2. Direct-lookup each candidate MBID with inc=isrcs until one has ISRCs
+    try {
+        const params = new URLSearchParams({
+            query: `recording:"${title}" AND artist:"${artist}"`,
+            fmt: 'json',
+            limit: '25',
+        });
+        const searchRes = await fetch(`https://musicbrainz.org/ws/2/recording/?${params}`, {
+            headers: { 'User-Agent': 'SnitchPlatform/1.0 (maadhav1208@gmail.com)' },
+            signal: AbortSignal.timeout(8000),
+        });
+        if (!searchRes.ok) return null;
+        const searchData = await searchRes.json();
+        const candidates = (searchData.recordings || []).map((r) => ({ id: r.id, score: r.score || 0 }));
+        if (!candidates.length) return null;
+
+        for (const candidate of candidates) {
+            await new Promise((resolve) => setTimeout(resolve, 1100)); // MB rate limit
+            const detailRes = await fetch(
+                `https://musicbrainz.org/ws/2/recording/${candidate.id}?inc=isrcs&fmt=json`,
+                {
+                    headers: { 'User-Agent': 'SnitchPlatform/1.0 (maadhav1208@gmail.com)' },
+                    signal: AbortSignal.timeout(8000),
+                },
+            );
+            if (!detailRes.ok) continue;
+            const detail = await detailRes.json();
+            if (Array.isArray(detail.isrcs) && detail.isrcs.length) {
+                return {
+                    mbid: candidate.id,
+                    isrc: detail.isrcs[0],
+                    allIsrcs: detail.isrcs,
+                    mbScore: candidate.score,
+                };
+            }
+        }
+        return null;
+    } catch (_err) {
+        return null;
+    }
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Public surface — the orchestrator (pipeline/index.js) imports these. Leaf
+// module: never imports a sibling (context.js).
+// ─────────────────────────────────────────────────────────────────────────────
+export {
+    runEvidencePipeline,
+    extractAudioFromFile,
+    lookupMusicBrainzIsrc,
+    buildAudioDeconstructionRecord,
+    requestAudioDeconstruction,
+    buildFallbackVisualAnalysis,
+};

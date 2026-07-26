@@ -295,34 +295,51 @@ shows both "Postgres reachable" and "[pg-keepwarm] pinging Postgres every 240s".
 **`pipeline/index.js` is 2551 lines — over the 800 ceiling.** Deliberately NOT split during
 F.2 (the loader loop needs one target file).
 
-**Phase G split — worked out this session, ready to execute (dependency graph verified,
-NO cycles: `index → {evidence, context}`; evidence and context are independent leaves).**
-Same method as F.2: espree-slice declarations between files, ESLint `no-undef` as the
-enumerator, each new module imports lower tiers (config/stores/lib/services/venueFingerprints)
-— never from a sibling that would cycle. Concrete assignment:
-- **`pipeline/evidence.js`** (audio → evidence signals; self-contained leaf):
-  `bufferToDataUrl`, `saveStemAssetsFromDeconstruction`, `saveProductionAsset`,
-  `loadHistoricalStemJobs`, `fetchBinaryPayload`, `requestAudioDeconstruction`,
-  `buildAudioDeconstructionRecord`, `extractAudioFromFile`, `extractFrameAtTimestamp`,
-  `extractPeakFramesFromVideo`, `buildFallbackSignageOcr`, `buildFallbackVisualAnalysis`,
-  `buildFallbackForensicSummary`, `runEvidencePipeline`, `lookupMusicBrainzIsrc`.
-- **`pipeline/context.js`** (assessment context + heuristics + venue resolution; self-contained
-  leaf): `buildApplicationAssessmentContext`, `buildFallbackApplicationAssessment`,
-  `buildReviewBriefContext`, `buildVenueResolutionReviewV2`, `scoreVenueResolutionCandidates`,
-  `findGoogleNearbyVenues`, `findFoursquareNearbyVenues`, `cleanString`, `getLatestRadioEntry`,
-  `summarizeRadioEntry`, `BLUETOOTH_AUDIO_ACCESSORY_TYPES`, `isUsableWifiCue`,
-  `includesAnyPattern`, `hasDirectFeedReplayCue`, `buildInstallHistorySignals`, and all pattern
-  consts (`privateHomePatterns`, `screenReplayPatterns`, `publicVenuePatterns`,
-  `vehiclePatterns`, `hotelRoomPatterns`, `outdoorPerimeterPatterns`, `propertyAmbiguityPatterns`,
-  `crowdPatterns`, `directFeedReplayPatterns`, `negatedDirectFeedPatterns`).
-- **`pipeline/index.js`** keeps ONLY the orchestrator: `quickIdentifySubmission`,
+**Phase G (SHIPPED, 2026-07-26 session 3) — `pipeline/index.js` split into two
+self-contained leaves + a thin orchestrator.** Executed the mapping below exactly as
+worked out (no re-derivation). Dependency graph held: `index → {evidence, context}`,
+evidence ⊥ context (verified both directions — the two context call sites live only in
+`runAdvancedProcessing`/`quickIdentifySubmission`, i.e. the orchestrator, and no context
+function references an evidence name). Method reused from F.2: throwaway espree slicer
+(`scripts/_split-pipeline.mjs`, deleted before commit) moved exact byte ranges by decl name;
+ESLint `no-unused-vars`/`no-undef` enumerated the import prune; a 19-name ESM link smoke test
+proved the re-export wiring (eslint `no-undef` is intra-file and CANNOT catch a misspelled
+cross-module import — the link test is the load-bearing check).
+- **`pipeline/evidence.js`** (732 lines; audio → evidence signals; leaf): `bufferToDataUrl`,
+  `saveStemAssetsFromDeconstruction`, `saveProductionAsset`, `loadHistoricalStemJobs`,
+  `fetchBinaryPayload`, `requestAudioDeconstruction`, `buildAudioDeconstructionRecord`,
+  `extractAudioFromFile`, `extractFrameAtTimestamp`, `extractPeakFramesFromVideo`,
+  `buildFallbackSignageOcr`, `buildFallbackVisualAnalysis`, `buildFallbackForensicSummary`,
+  `runEvidencePipeline`, `lookupMusicBrainzIsrc`. Exports 6 to the orchestrator.
+- **`pipeline/context.js`** (**1150 lines — STILL over the 800 ceiling; G.2 follow-up**;
+  assessment context + heuristics + venue resolution; leaf): `buildApplicationAssessmentContext`,
+  `buildFallbackApplicationAssessment` (355 lines by itself), `buildReviewBriefContext`,
+  `buildVenueResolutionReviewV2`, `scoreVenueResolutionCandidates`, `findGoogleNearbyVenues`,
+  `findFoursquareNearbyVenues`, `cleanString`, `getLatestRadioEntry`, `summarizeRadioEntry`,
+  `BLUETOOTH_AUDIO_ACCESSORY_TYPES`, `isUsableWifiCue`, `includesAnyPattern`,
+  `hasDirectFeedReplayCue`, `buildInstallHistorySignals`, + the 10 pattern consts. Exports 11.
+- **`pipeline/index.js`** (2551 → **764 lines**; orchestrator only): `quickIdentifySubmission`,
   `runAdvancedProcessing`, `AUTO_ADVANCED`, `inlineQueueQuickIdentify`/`queueQuickIdentify`,
   `inlineQueueAdvancedProcessing`/`queueAdvancedProcessing`, `runQuickIdJob`, `runAdvancedJob`.
-  It imports from evidence.js + context.js; index.js's existing re-import block is unchanged
-  (still imports the same names from `./pipeline/index.js`, which re-exports what it needs from
-  the two new modules — OR point index.js's rescore re-imports directly at context.js). Gate:
-  inline + queue `uat-full-spine` PASS (behavior-identical move; static `node --check` + eslint
-  no-new-undef + an import smoke test are the fast pre-checks before the spine).
+  Imports 6 from evidence.js + 11 from context.js; its bottom re-export block is unchanged in
+  surface (still exports the same 19 names index.js imports). **`index.js` (main) NOT touched** —
+  its re-import block still points at `./pipeline/index.js` (confirmed absent from the diff).
+
+**G gate results:** static — `node --check` PASS ×3; ESLint zero NEW errors (only the
+pre-existing baseline `_err`, now relocated into evidence.js:716; `clientActivity*` stays in the
+main index.js); 19-name ESM link smoke test PASS. Spines — **INLINE PASS** (stage=full, 8/8,
+waited=163s) and **QUEUE PASS** (`PIPELINE_MODE=queue PIPELINE_WORKER=off` web + separate
+`worker.js`; stage=full, 8/8, waited=193s; worker log showed BOTH "Postgres reachable" AND
+"[pg-keepwarm]"). First inline attempt FAILed on a Neon cold-suspend connect-timeout mid-advanced
+(a `hydrateProductionFromPg` transient, NOT pipeline code — the whole quick_id path passed);
+re-ran on a warm connection → PASS. `grep -cE "from '\./index\.js'" server/worker.js` == 0 holds.
+
+**G.2 (open follow-up):** context.js is 1150 lines, over the 800 ceiling — the committed G
+mapping put the 355-line `buildFallbackApplicationAssessment` there. Natural seam: extract the
+heuristics (`buildFallbackApplicationAssessment` + `includesAnyPattern` + `hasDirectFeedReplayCue`
++ the 10 pattern consts, ≈480 lines) to `pipeline/heuristics.js`, leaving context.js ≈670. Same
+slicer/lint/smoke/spine method. Not done in G (would expand the committed scope); flagged for the
+user's call.
 
 **G blind spot (none of the gates catch it):** index.js swagger `apis: [currentModuleFile]`
 reads JSDoc from index.js ONLY. When routes move to `routes/*.js` their `@openapi` blocks
