@@ -209,6 +209,43 @@ these (each was hit empirically):**
    cold-suspends between runs; a boot may hit the fail-closed pg guard — retry
    once to let it wake.
 
+## Progress update (2026-07-26, session 2)
+
+Shipped (gated, on `refactor/index-modularization`):
+- **D.2b** (commit `0ce311e`) — pure AI-call layer → `services/aiAssessments.js`
+  (generate*/sanitize* + `parseInlineDataUrl` + `APPLICATION_*` consts). `cleanString`
+  stays in index.js (inlined the one call site, per `lib/geo.js` precedent).
+  index.js 8887 → 8574. Gate: uat-full-spine PASS (inline).
+- **F.1** (commit `84d61ca`) — boot guards → `boot.js` (`runBootGuards()`).
+
+**Corrections to the plan, verified empirically this session (act on these, not the
+doc's earlier paraphrase):**
+- **boot.js scope = ONLY the old top-level guards (prod-secret + pg store-driver).**
+  Finding #4 bundled "keep-warm + assertOtpVerifierSafe" with them — WRONG. Those two
+  are `isMainModule`-gated (worker does NOT run them today); the top-level guards DO run
+  on import. Guardrail "preserve worker boot-guard behavior" = today's behavior. So
+  keep-warm + `assertOtpVerifierSafe()` stayed in index.js's listen block.
+- **Gate recipe for anything worker-touching (F.2):** inline spine does NOT boot
+  worker.js. Run QUEUE mode: `PIPELINE_MODE=queue PIPELINE_WORKER=off node index.js`
+  (web) + `PIPELINE_MODE=queue node worker.js` (sole consumer), then the spine with a
+  real decodable clip (ffmpeg tone works). Recorded queue baseline + F.1 both PASS this way.
+
+**F.2 (next) — move the pipeline closure to `pipeline/`, repoint worker.js.**
+Boundary rule (use per-helper, don't pre-enumerate the whole graph): a helper moves to
+`pipeline/` only if called EXCLUSIVELY from the pipeline closure; anything shared with a
+staying route goes to a lower-tier module (lib/ or a service) both import — NOT left in
+index.js (that would make pipeline→index while index→pipeline = cycle). The job bodies
+themselves (`quickIdentifySubmission` 2324, `runAdvancedProcessing` 2511,
+`runQuickIdJob`/`runAdvancedJob`, `rescoreStoredEvidence`, `recomputeSubmissionAssessments`
+3895 + context-builders) move to `pipeline/` and export; index.js routes import them
+(index→pipeline, one direction). Then `worker.js` imports `runQuickIdJob`/`runAdvancedJob`
+from `pipeline/` + `runBootGuards` from `boot.js` instead of `index.js`.
+
+**G blind spot (none of the gates catch it):** index.js swagger `apis: [currentModuleFile]`
+reads JSDoc from index.js ONLY. When routes move to `routes/*.js` their `@openapi` blocks
+leave scope and `/api-docs` silently empties. Add the routes glob to `apis` in the same
+commit that moves the first router, and assert a known path appears in the generated spec.
+
 ## Follow-on
 
 After the tree stabilizes, seed **"Backend Module Map"** (one of the 9 docs due
