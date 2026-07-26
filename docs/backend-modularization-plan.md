@@ -293,10 +293,36 @@ shows both "Postgres reachable" and "[pg-keepwarm] pinging Postgres every 240s".
   slow day — use `POLL_TIMEOUT_MS=420000` if it times out mid-advanced.
 
 **`pipeline/index.js` is 2551 lines — over the 800 ceiling.** Deliberately NOT split during
-F.2 (the loader loop needs one target file). **Phase G split:** `pipeline/evidence.js`
-(runEvidencePipeline + audio/asset/frame + Demucs helpers) and `pipeline/context.js`
-(buildApplicationAssessmentContext + buildFallbackApplicationAssessment + pattern consts +
-radio/install-history helpers), leaving `pipeline/index.js` as the job-entry orchestrator.
+F.2 (the loader loop needs one target file).
+
+**Phase G split — worked out this session, ready to execute (dependency graph verified,
+NO cycles: `index → {evidence, context}`; evidence and context are independent leaves).**
+Same method as F.2: espree-slice declarations between files, ESLint `no-undef` as the
+enumerator, each new module imports lower tiers (config/stores/lib/services/venueFingerprints)
+— never from a sibling that would cycle. Concrete assignment:
+- **`pipeline/evidence.js`** (audio → evidence signals; self-contained leaf):
+  `bufferToDataUrl`, `saveStemAssetsFromDeconstruction`, `saveProductionAsset`,
+  `loadHistoricalStemJobs`, `fetchBinaryPayload`, `requestAudioDeconstruction`,
+  `buildAudioDeconstructionRecord`, `extractAudioFromFile`, `extractFrameAtTimestamp`,
+  `extractPeakFramesFromVideo`, `buildFallbackSignageOcr`, `buildFallbackVisualAnalysis`,
+  `buildFallbackForensicSummary`, `runEvidencePipeline`, `lookupMusicBrainzIsrc`.
+- **`pipeline/context.js`** (assessment context + heuristics + venue resolution; self-contained
+  leaf): `buildApplicationAssessmentContext`, `buildFallbackApplicationAssessment`,
+  `buildReviewBriefContext`, `buildVenueResolutionReviewV2`, `scoreVenueResolutionCandidates`,
+  `findGoogleNearbyVenues`, `findFoursquareNearbyVenues`, `cleanString`, `getLatestRadioEntry`,
+  `summarizeRadioEntry`, `BLUETOOTH_AUDIO_ACCESSORY_TYPES`, `isUsableWifiCue`,
+  `includesAnyPattern`, `hasDirectFeedReplayCue`, `buildInstallHistorySignals`, and all pattern
+  consts (`privateHomePatterns`, `screenReplayPatterns`, `publicVenuePatterns`,
+  `vehiclePatterns`, `hotelRoomPatterns`, `outdoorPerimeterPatterns`, `propertyAmbiguityPatterns`,
+  `crowdPatterns`, `directFeedReplayPatterns`, `negatedDirectFeedPatterns`).
+- **`pipeline/index.js`** keeps ONLY the orchestrator: `quickIdentifySubmission`,
+  `runAdvancedProcessing`, `AUTO_ADVANCED`, `inlineQueueQuickIdentify`/`queueQuickIdentify`,
+  `inlineQueueAdvancedProcessing`/`queueAdvancedProcessing`, `runQuickIdJob`, `runAdvancedJob`.
+  It imports from evidence.js + context.js; index.js's existing re-import block is unchanged
+  (still imports the same names from `./pipeline/index.js`, which re-exports what it needs from
+  the two new modules — OR point index.js's rescore re-imports directly at context.js). Gate:
+  inline + queue `uat-full-spine` PASS (behavior-identical move; static `node --check` + eslint
+  no-new-undef + an import smoke test are the fast pre-checks before the spine).
 
 **G blind spot (none of the gates catch it):** index.js swagger `apis: [currentModuleFile]`
 reads JSDoc from index.js ONLY. When routes move to `routes/*.js` their `@openapi` blocks
