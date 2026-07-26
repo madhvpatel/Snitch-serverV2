@@ -7,12 +7,15 @@
 // Pair:  set PIPELINE_WORKER=off on the web service so this is the only
 //        consumer role in the environment.
 //
-// Importing index.js is deliberate: the pipeline implementation and its ~50
-// helpers live there; index.js only starts its HTTP listener / embedded
-// worker when it is the main module, so this import is side-effect-safe
-// (boot guards still run, which a worker wants too).
+// Phase F.2: the pipeline closure now lives in ./pipeline/index.js and the
+// fail-closed boot guards in ./boot.js, so this process no longer imports the
+// HTTP entrypoint (index.js). The guards ran "for free" as an index.js import
+// side effect before — now the worker MUST call runBootGuards() itself (no gate
+// catches its absence), so a mis-migrated schema / unreachable pg fails closed
+// here exactly as it does on the web process.
 
-import { runQuickIdJob, runAdvancedJob } from './index.js';
+import { runBootGuards } from './boot.js';
+import { runQuickIdJob, runAdvancedJob } from './pipeline/index.js';
 import { pipelineMode, startPipelineWorker, stopPipeline } from './jobQueue.js';
 
 if (pipelineMode() !== 'queue') {
@@ -20,6 +23,7 @@ if (pipelineMode() !== 'queue') {
     process.exit(1);
 }
 
+await runBootGuards();
 await startPipelineWorker({ runQuickIdJob, runAdvancedJob });
 console.log('🧵 snitch-worker running (quick-id + advanced-processing)');
 

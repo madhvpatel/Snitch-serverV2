@@ -7,12 +7,26 @@
 // loading .env first, every value below would be undefined. Loading dotenv here
 // (idempotent — index.js's later calls become no-ops) keeps the env available.
 import dotenv from 'dotenv';
+import fsSync from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.join(serverDir, '.env') });
 dotenv.config({ path: path.join(serverDir, '..', '.env') });
+
+// Resolved ffmpeg binary path — shared by the HTTP process (health routes) and
+// the pipeline module (audio/frame extraction). Lives here, not index.js, so
+// both import it from a lower tier (index → pipeline stays one-directional).
+const configuredFfmpegPath = String(process.env.FFMPEG_PATH || '').trim();
+const ffmpegCandidates = (
+    configuredFfmpegPath && configuredFfmpegPath !== 'ffmpeg'
+        ? [configuredFfmpegPath]
+        : ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', 'ffmpeg']
+);
+export const ffmpegPath = ffmpegCandidates.find((candidate) => (
+    candidate.includes('/') ? fsSync.existsSync(candidate) : true
+)) || 'ffmpeg';
 
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 

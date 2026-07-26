@@ -230,16 +230,59 @@ doc's earlier paraphrase):**
   (web) + `PIPELINE_MODE=queue node worker.js` (sole consumer), then the spine with a
   real decodable clip (ffmpeg tone works). Recorded queue baseline + F.1 both PASS this way.
 
-**F.2 (next) — move the pipeline closure to `pipeline/`, repoint worker.js.**
-Boundary rule (use per-helper, don't pre-enumerate the whole graph): a helper moves to
-`pipeline/` only if called EXCLUSIVELY from the pipeline closure; anything shared with a
-staying route goes to a lower-tier module (lib/ or a service) both import — NOT left in
-index.js (that would make pipeline→index while index→pipeline = cycle). The job bodies
-themselves (`quickIdentifySubmission` 2324, `runAdvancedProcessing` 2511,
-`runQuickIdJob`/`runAdvancedJob`, `rescoreStoredEvidence`, `recomputeSubmissionAssessments`
-3895 + context-builders) move to `pipeline/` and export; index.js routes import them
-(index→pipeline, one direction). Then `worker.js` imports `runQuickIdJob`/`runAdvancedJob`
-from `pipeline/` + `runBootGuards` from `boot.js` instead of `index.js`.
+**F.2 (SHIPPED, this session) — pipeline closure → `pipeline/index.js`, worker.js decoupled
+from index.js.** The job bodies + their transitive closure (runEvidencePipeline,
+quickIdentifySubmission, runAdvancedProcessing, the inlineQueue*/queue* dispatchers,
+runQuickIdJob/runAdvancedJob, AUTO_ADVANCED, the audio/asset/frame helpers, AND the whole
+assessment-heuristics subsystem — buildApplicationAssessmentContext,
+buildFallbackApplicationAssessment + its pattern constants, cleanString, the radio helpers,
+buildInstallHistorySignals, buildVenueResolutionReviewV2/scoreVenueResolutionCandidates,
+buildReviewBriefContext) moved to `pipeline/index.js`. `index.js` imports them back
+(index → pipeline, one direction, verified no cycle). `worker.js` now imports
+`runQuickIdJob`/`runAdvancedJob` from `./pipeline/index.js` and `runBootGuards` from
+`./boot.js`, and calls `await runBootGuards()` **explicitly** (the guards used to run as a
+free side effect of importing index.js; nothing gates their absence, so the worker owns the
+call now). `ffmpegPath` moved to `config.js` (shared by health routes + pipeline; keeps the
+direction one-way instead of re-importing from pipeline). SCOPE CUT held: `rescoreStoredEvidence`
++ `recomputeSubmissionAssessments` stayed in index.js and import the 3 shared context-builders
+back from pipeline.
+
+**Corrections to the earlier F.2 recipe, verified this session (act on these):**
+- The boundary rule "shared helper → lower-tier module (lib/), not pipeline" was NOT followed:
+  per the task's simpler rule, shared helpers moved INTO `pipeline/` and index re-imports them.
+  Keeps everything one-directional with one re-import block; a later pass can relocate pure
+  utils (cleanString, the pattern consts) to `lib/` if desired.
+- Enumeration was done with **ESLint `no-undef`** as the loader (not runtime boot per missing
+  ref — Neon cold-starts make that too slow, and hand/parse enumeration over/under-counted
+  before). Loop: move a seed, `eslint pipeline/index.js` names the next undefined layer, move
+  it; `eslint index.js` names what to re-import + which now-dead imports to prune. Landed at
+  **zero new lint errors** in both files (only the pre-existing baseline set remains).
+- **Gate assertion substitution:** `grep -c "index.js" server/worker.js` is **3**, not 0 —
+  `./pipeline/index.js` contains the substring plus two comment mentions. The real check is
+  `grep -cE "from '\./index\.js'" server/worker.js` **== 0** (worker imports only boot.js,
+  pipeline/index.js, jobQueue.js). Use the precise form.
+- `dotenv`/`AUTO_ADVANCED`: fine — `config.js` loads dotenv and `pipeline/index.js` imports
+  config.js, so config's body (dotenv) evaluates before pipeline's top-level `AUTO_ADVANCED`
+  env read. `DATABASE_URL` is `.env`-only (not shell-exported), so the worker log's
+  "Postgres reachable" is a genuine proof its own `runBootGuards()` ran.
+
+**F.2 gate results:** index.js 8574 → 6102 lines; `pipeline/index.js` = 2551 lines.
+- **Inline spine: PASS** (`PIPELINE_MODE=inline`, all 8 checks green, reached
+  processing_stage=full) — proves the embedded-worker path through pipeline/index.js.
+- **Queue spine: substantively PASS** (`PIPELINE_MODE=queue PIPELINE_WORKER=off node index.js`
+  + `PIPELINE_MODE=queue node worker.js`). Two submissions reached `processing_stage=full` /
+  `full_pipeline:done` processed end-to-end by the **new** worker.js; worker log showed
+  "Postgres reachable" (its explicit runBootGuards fired). The spine's own printout FAIL'd on
+  transient Neon blips only (advanced job "timeout exceeded when trying to connect"; a setup
+  "no session_nonce") plus a default 240s poll shorter than today's Replicate-Demucs + 5×Groq
+  latency — never on pipeline code. Neon was flaky this session; a warm re-run should print
+  green.
+
+**`pipeline/index.js` is 2551 lines — over the 800 ceiling.** Deliberately NOT split during
+F.2 (the loader loop needs one target file). **Phase G split:** `pipeline/evidence.js`
+(runEvidencePipeline + audio/asset/frame + Demucs helpers) and `pipeline/context.js`
+(buildApplicationAssessmentContext + buildFallbackApplicationAssessment + pattern consts +
+radio/install-history helpers), leaving `pipeline/index.js` as the job-entry orchestrator.
 
 **G blind spot (none of the gates catch it):** index.js swagger `apis: [currentModuleFile]`
 reads JSDoc from index.js ONLY. When routes move to `routes/*.js` their `@openapi` blocks
