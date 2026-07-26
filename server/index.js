@@ -169,6 +169,7 @@ import {
     scoreVenueResolutionCandidates,
     summarizeRadioEntry,
 } from './pipeline/index.js';
+import healthRouter from './routes/health.js';
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
 const currentModuleFile = fileURLToPath(import.meta.url);
@@ -275,19 +276,8 @@ if (isMainModule) {
 app.use('/media', express.static(MEDIA_DIR));
 
 
-// Health check endpoint
-app.get('/health', async (req, res) => {
-    try {
-        const payload = await buildHealthPayload({ ffmpegPath });
-        res.status(payload.status === 'ok' ? 200 : 503).json(payload);
-    } catch (error) {
-        res.status(500).json({
-            status: 'error',
-            message: 'Failed to build health payload',
-            details: error.message
-        });
-    }
-});
+// Health check endpoints (/health, /api/health) — see routes/health.js
+app.use(healthRouter);
 
 app.get('/python/health', async (req, res) => {
     try {
@@ -3869,18 +3859,6 @@ app.get('/api/mobile/auth/me', requireMobileAuth, asyncRoute(async (req, res) =>
     });
 }));
 
-app.get('/api/health', async (req, res) => {
-    try {
-        const payload = await buildHealthPayload({ ffmpegPath });
-        res.status(payload.status === 'ok' ? 200 : 503).json(payload);
-    } catch (error) {
-        res.status(500).json({
-            status: 'error',
-            message: 'Failed to build health payload',
-            details: error.message
-        });
-    }
-});
 
 app.get('/api/user/profile', requireMobileAuth, asyncRoute(async (req, res) => {
     const data = await readPlatformData();
