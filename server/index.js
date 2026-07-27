@@ -12,7 +12,7 @@ import { fileURLToPath } from 'url';
 import swaggerUi from 'swagger-ui-express';
 import swaggerJsdoc from 'swagger-jsdoc';
 import Groq from 'groq-sdk';
-import { getCurrentTotpCode, getTotpExpiryEpochMs, loginPortalUser, requireAuth, requirePlatformAdmin } from './platformAuth.js';
+import { requireAuth, requirePlatformAdmin } from './platformAuth.js';
 import { requireMobileAuth } from './mobileAuth.js';
 import {
     MEDIA_DIR,
@@ -23,19 +23,12 @@ import {
     listDemoUsers,
     mutatePlatformData,
     readPlatformData,
-    saveAsset,
     saveAssetFromFile,
     stableHash,
 } from './platformStore.js';
 import { readCsvRecords } from './platformCsv.js';
 import {
-    REWARD_STAGE_KEYS,
-    buildRewardHoldDate,
-    calculateOutcomeBonus,
     getCityTier,
-    getStageOneAmount,
-    getStageTwoAmount,
-    getTrustTierPolicy,
     inferVenueType,
 } from './platformRewards.js';
 import {
@@ -105,7 +98,6 @@ import {
     buildGeoBucket,
     toLatLonPoint,
     summarizeVenueDistances,
-    buildLocationDelta,
 } from './lib/geo.js';
 import {
     summarizeSourceAnalysisSignals,
@@ -144,19 +136,19 @@ import {
     findGoogleNearbyVenues,
     findFoursquareNearbyVenues,
     cleanString,
-    getLatestRadioEntry,
     isUsableWifiCue,
     scoreVenueResolutionCandidates,
-    summarizeRadioEntry,
 } from './pipeline/index.js';
 import healthRouter from './routes/health.js';
 import pythonProxyRouter from './routes/pythonProxy.js';
 import userRouter from './routes/user.js';
 import mobileAuthRouter from './routes/mobileAuth.js';
 import mobileIdentityRouter from './routes/mobileIdentity.js';
+import portalRouter from './routes/portal.js';
 import { buildMobileSubmissionSummary } from './services/mobileSummary.js';
+import { buildCaseView, buildContributorPublicView, getContributorByInstall } from './services/caseView.js';
+import { buildReportView, findCaseForReport } from './services/evidencePackage.js';
 import { upload } from './lib/uploads.js';
-import { formatMatchedSong } from './lib/songFormat.js';
 import { maskPhone } from './lib/phoneMask.js';
 import { pickFirstDefined } from './lib/pickFirstDefined.js';
 
@@ -220,7 +212,6 @@ const videoUploadMiddleware = (req, res, next) => {
 
 app.use(clientActivityLogger);
 const isMainModule = process.argv[1] ? path.resolve(process.argv[1]) === currentModuleFile : false;
-const demoForceSignatureVerified = String(process.env.DEMO_FORCE_SIGNATURE_VERIFIED || '').toLowerCase() === 'true';
 
 // Fail-closed boot guards (prod-secret + pg store-driver) — see boot.js.
 // Runs on import so the worker (which imports index.js) gets them too; keep-warm
@@ -551,14 +542,6 @@ const resolveAcceptedCaptureMimeType = ({ requestedMimeType, fallbackMimeType, f
     return null;
 };
 
-const getPresentationSignatureStatus = (submission) => {
-    if (demoForceSignatureVerified) {
-        return 'signed_and_verified';
-    }
-
-    return submission?.hasValidSignature ? 'signed_and_verified' : 'unsigned_or_unverified';
-};
-
 const looksLikeDegenerateVisualRefresh = (visualAnalysis) => {
     if (!visualAnalysis) {
         return true;
@@ -634,147 +617,6 @@ const loadStoredSubmissionFrames = async (data, submission) => {
     };
 };
 
-const isSameCalendarMonth = (left, right) => {
-    const leftDate = new Date(left);
-    const rightDate = new Date(right);
-    return leftDate.getUTCFullYear() === rightDate.getUTCFullYear()
-        && leftDate.getUTCMonth() === rightDate.getUTCMonth();
-};
-
-const buildContributorPublicView = (contributor, data) => {
-    if (!contributor) {
-        return null;
-    }
-
-    const policy = getTrustTierPolicy(contributor.trustTier);
-    const linkedInstalls = data.anonymousInstalls.filter((install) => install.contributorId === contributor.id).length;
-    const currentMonthRewards = data.rewardLedger
-        .filter((reward) => reward.contributorId === contributor.id && reward.status !== 'reversed' && isSameCalendarMonth(reward.createdAt, new Date().toISOString()))
-        .reduce((sum, reward) => sum + Number(reward.amountInr || 0), 0);
-
-    return {
-        id: contributor.id,
-        displayName: contributor.displayName,
-        trustTier: contributor.trustTier,
-        trustTierLabel: policy.label,
-        city: contributor.city || null,
-        status: contributor.status,
-        monthlyPayoutCapInr: policy.monthlyPayoutCapInr,
-        linkedInstalls,
-        currentMonthRewardsInr: currentMonthRewards
-    };
-};
-
-const getContributorByInstall = (data, installId) => {
-    const install = (data.production?.device_installs || []).find((item) => item.install_id === installId);
-    if (!install?.contributor_id) {
-        return null;
-    }
-    return data.contributors.find((item) => item.id === install.contributor_id) || null;
-};
-
-const getContributorMonthRewardTotal = (data, contributorId, referenceDate = new Date().toISOString()) => data.rewardLedger
-    .filter((reward) => reward.contributorId === contributorId && reward.status !== 'reversed' && isSameCalendarMonth(reward.createdAt, referenceDate))
-    .reduce((sum, reward) => sum + Number(reward.amountInr || 0), 0);
-
-const createRewardLedgerEntry = ({ data, caseRecord, report, contributor, stage, amountInr, createdAt, notes = '', metadata = {} }) => {
-    if (!contributor || !amountInr) {
-        return null;
-    }
-
-    const policy = getTrustTierPolicy(contributor.trustTier);
-    const currentTotal = getContributorMonthRewardTotal(data, contributor.id, createdAt);
-    const remainingCap = Math.max(policy.monthlyPayoutCapInr - currentTotal, 0);
-    const finalAmount = Math.min(Number(amountInr || 0), remainingCap);
-
-    if (!finalAmount) {
-        return null;
-    }
-
-    const holdDays = stage === REWARD_STAGE_KEYS.outcomeBonus ? policy.outcomeHoldDays : policy.stage1HoldDays;
-
-    const reward = {
-        id: crypto.randomUUID(),
-        reference: createReference('RWD'),
-        caseId: caseRecord.id,
-        reportId: report?.id || caseRecord.primaryReportId,
-        submissionId: report?.submissionId || caseRecord.primarySubmissionId,
-        contributorId: contributor.id,
-        stage,
-        amountInr: finalAmount,
-        status: 'held',
-        holdUntil: buildRewardHoldDate({ createdAt, holdDays }),
-        trustTier: contributor.trustTier,
-        monthlyPayoutCapInr: policy.monthlyPayoutCapInr,
-        notes,
-        metadata,
-        createdAt,
-        paidAt: null,
-        reversedAt: null,
-        reversalReason: null
-    };
-    data.rewardLedger.push(reward);
-    return reward;
-};
-
-const reverseRewardEntriesForCase = (data, caseId, reason) => {
-    data.rewardLedger.forEach((reward) => {
-        if (reward.caseId === caseId && reward.status === 'held') {
-            reward.status = 'reversed';
-            reward.reversedAt = new Date().toISOString();
-            reward.reversalReason = reason;
-        }
-    });
-};
-
-const findCaseForReport = (data, reportId) => data.caseLedger.find((entry) => entry.reportIds?.includes(reportId)) || null;
-
-const ensureStageRewardsForCase = ({ data, caseRecord, report, contributor, merchant, createdAt, verdict }) => {
-    if (!caseRecord.rewardEligible || !contributor) {
-        return;
-    }
-
-    const existingStage1 = data.rewardLedger.find((reward) => reward.caseId === caseRecord.id && reward.stage === REWARD_STAGE_KEYS.qualifiedProof && reward.status !== 'reversed');
-    if (!existingStage1) {
-        createRewardLedgerEntry({
-            data,
-            caseRecord,
-            report,
-            contributor,
-            stage: REWARD_STAGE_KEYS.qualifiedProof,
-            amountInr: getStageOneAmount(),
-            createdAt,
-            notes: 'Stage 1 qualified proof hold'
-        });
-    }
-
-    if (verdict === 'confirmed') {
-        const existingStage2 = data.rewardLedger.find((reward) => reward.caseId === caseRecord.id && reward.stage === REWARD_STAGE_KEYS.confirmedActionable && reward.status !== 'reversed');
-        if (!existingStage2) {
-            createRewardLedgerEntry({
-                data,
-                caseRecord,
-                report,
-                contributor,
-                stage: REWARD_STAGE_KEYS.confirmedActionable,
-                amountInr: getStageTwoAmount(merchant),
-                createdAt,
-                notes: 'Stage 2 analyst-confirmed actionable proof'
-            });
-        }
-    }
-};
-
-const getRewardBreakdownForCase = (data, caseId) => {
-    const rewards = data.rewardLedger.filter((reward) => reward.caseId === caseId);
-    return {
-        rewards,
-        heldAmountInr: rewards.filter((reward) => reward.status === 'held').reduce((sum, reward) => sum + Number(reward.amountInr || 0), 0),
-        paidAmountInr: rewards.filter((reward) => reward.status === 'paid').reduce((sum, reward) => sum + Number(reward.amountInr || 0), 0),
-        reversedAmountInr: rewards.filter((reward) => reward.status === 'reversed').reduce((sum, reward) => sum + Number(reward.amountInr || 0), 0)
-    };
-};
-
 const findOrCreateVenueFromRecord = (data, record) => {
     let venue = null;
 
@@ -810,28 +652,6 @@ const findOrCreateVenueFromRecord = (data, record) => {
     }
 
     return venue;
-};
-
-const buildCaseView = (data, caseRecord) => {
-    if (!caseRecord) {
-        return null;
-    }
-
-    const merchant = caseRecord.merchantMasterId ? data.merchantMaster.find((item) => item.id === caseRecord.merchantMasterId) || null : null;
-    const contributor = caseRecord.primaryContributorId ? data.contributors.find((item) => item.id === caseRecord.primaryContributorId) || null : null;
-    const rewardBreakdown = getRewardBreakdownForCase(data, caseRecord.id);
-
-    return {
-        ...caseRecord,
-        merchant,
-        contributor: buildContributorPublicView(contributor, data),
-        rewardSummary: {
-            heldAmountInr: rewardBreakdown.heldAmountInr,
-            paidAmountInr: rewardBreakdown.paidAmountInr,
-            reversedAmountInr: rewardBreakdown.reversedAmountInr
-        },
-        rewards: rewardBreakdown.rewards
-    };
 };
 
 const buildRewardsOverview = (data) => {
@@ -898,63 +718,6 @@ const parseMaybeJson = (value) => {
     } catch {
         return null;
     }
-};
-
-const pickStringLike = (value) => typeof value === 'string' && value.trim() ? value.trim() : null;
-const SOURCE_REVIEW_LABELS = new Set([
-    'likely_pa_system',
-    'likely_small_speaker',
-    'likely_personal_device',
-    'inconclusive'
-]);
-
-const normalizeSourceReviewInput = (payload) => {
-    const reviewedClass = pickStringLike(
-        pickFirstDefined(
-            payload?.reviewedClass,
-            payload?.reviewed_class,
-            payload?.label,
-            payload?.sourceClass,
-            payload?.source_class
-        )
-    );
-
-    if (!reviewedClass) {
-        throw new Error('Source review label is required');
-    }
-
-    if (!SOURCE_REVIEW_LABELS.has(reviewedClass)) {
-        throw new Error(`Invalid source review label: ${reviewedClass}`);
-    }
-
-    return {
-        reviewedClass,
-        notes: String(pickFirstDefined(payload?.notes, payload?.note, '') || '').trim(),
-    };
-};
-
-const getSourceReviewsForReport = (data, reportId) => (Array.isArray(data.sourceReviews)
-    ? data.sourceReviews
-        .filter((item) => item.reportId === reportId)
-        .sort((left, right) => new Date(right.reviewedAt || 0) - new Date(left.reviewedAt || 0))
-    : []);
-
-const createSourceReviewEntry = ({ report, reviewerId, input, reviewedAt }) => {
-    const predictedClass = report.sourceAnalysis?.sourceClass || null;
-    return {
-        id: crypto.randomUUID(),
-        reportId: report.id,
-        reviewerId,
-        reviewedClass: input.reviewedClass,
-        notes: input.notes || '',
-        reviewedAt,
-        predictedClass,
-        predictedConfidence: report.sourceAnalysis?.confidence ?? null,
-        predictedScore: report.sourceAnalysis?.score ?? null,
-        predictedModelVersion: report.sourceAnalysis?.modelVersion || null,
-        analystStatusAtReview: report.analystStatus || null,
-        isOverride: Boolean(predictedClass) && input.reviewedClass !== predictedClass,
-    };
 };
 
 const toIdentifierList = (value) => (Array.isArray(value) ? value : [value])
@@ -1158,312 +921,6 @@ export const rescoreStoredEvidence = async ({
         summaries,
     };
 });
-
-const buildVenueHistorySummary = (data, report) => {
-    const sameVenueReports = data.reports.filter((item) => item.venueId === report.venueId);
-    const reports30Days = sameVenueReports.filter((item) => Date.now() - new Date(item.createdAt).getTime() <= 30 * 24 * 60 * 60 * 1000).length;
-    const reports90Days = sameVenueReports.filter((item) => Date.now() - new Date(item.createdAt).getTime() <= 90 * 24 * 60 * 60 * 1000).length;
-
-    return {
-        reports30Days,
-        reports90Days,
-        totalReportsAtVenue: sameVenueReports.length
-    };
-};
-
-const buildEvidencePackage = (req, data, { report, submission, venue, merchant, org, caseRecord, reviews, rawAsset, audioAsset }) => {
-    const contributor = submission?.installId ? getContributorByInstall(data, submission.installId) : null;
-    const songIdentity = submission?.songIdentity || null;
-    const sourceAnalysis = report.sourceAnalysis || submission?.sourceAnalysis || null;
-    const sourceReview = report.sourceReview || null;
-    const visualAnalysis = report.visualAnalysis || submission?.visualAnalysis || null;
-    const radioEvidence = submission?.radioEvidence || null;
-    const locationDelta = buildLocationDelta({ submission, venue });
-    const applicationAssessment = report.applicationAssessment
-        || submission?.applicationAssessment
-        || buildFallbackApplicationAssessment(buildApplicationAssessmentContext({
-            data,
-            report,
-            submission,
-            venue,
-            merchant,
-            caseRecord,
-            contributor,
-            sourceAnalysis,
-            visualAnalysis,
-            forensicSummary: report.forensicSummary || '',
-            radioEvidence,
-        }));
-    const wifiEvidence = getLatestRadioEntry(radioEvidence, 'wifi');
-    const bluetoothEvidence = getLatestRadioEntry(radioEvidence, 'bluetooth');
-    const keyFrameAssets = Array.isArray(submission?.keyFrameAssetIds)
-        ? submission.keyFrameAssetIds
-            .map((assetId) => data.assets.find((item) => item.id === assetId) || null)
-            .filter(Boolean)
-        : [];
-    const audioDeconstructionAssets = Array.isArray(submission?.audioDeconstruction?.stems)
-        ? submission.audioDeconstruction.stems
-            .map((entry) => {
-                const asset = entry?.assetId ? data.assets.find((item) => item.id === entry.assetId) || null : null;
-                if (!asset) {
-                    return null;
-                }
-
-                return {
-                    stem: entry.stem || asset.metadata?.stem || null,
-                    asset,
-                };
-            })
-            .filter(Boolean)
-        : [];
-
-    return {
-        packageVersion: 'evidence-package-v2',
-        captureIntegrity: {
-            submissionReference: submission?.reference || null,
-            captureSessionId: submission?.captureSessionId || null,
-            originSurface: submission?.source || null,
-            consentVersion: submission?.consentVersion || null,
-            durationSeconds: submission?.durationSeconds || null,
-            mediaSha256: submission?.mediaSha256 || null,
-            signatureStatus: getPresentationSignatureStatus(submission),
-            clockSkewStatus: submission?.clockSkewFlag ? 'flagged' : 'clear',
-            measuredOffsetsMs: {
-                start: submission?.measuredStartOffsetMs ?? null,
-                end: submission?.measuredEndOffsetMs ?? null,
-            },
-            timestamps: {
-                localStartTime: submission?.localStartTime || null,
-                localEndTime: submission?.localEndTime || null,
-                finalizedAt: submission?.finalizedAt || null,
-                processingStartedAt: submission?.processingStartedAt || null,
-                processingCompletedAt: submission?.processingCompletedAt || null,
-            },
-            device: {
-                model: submission?.deviceModel || null,
-                osVersion: submission?.osVersion || null,
-                appVersion: submission?.appVersion || null,
-                deviceTrustBand: report.deviceTrustBand || null,
-            },
-            geolocation: {
-                start: submission?.geolocationStart || null,
-                end: submission?.geolocationEnd || null,
-                trackAnalysis: submission?.gpsTrackAnalysis || null,
-            },
-            assets: {
-                rawVideo: rawAsset ? {
-                    assetId: rawAsset.id,
-                    mimeType: rawAsset.mimeType,
-                    sizeBytes: rawAsset.sizeBytes,
-                    url: buildAssetUrl(req, rawAsset),
-                } : null,
-                derivedAudio: audioAsset ? {
-                    assetId: audioAsset.id,
-                    mimeType: audioAsset.mimeType,
-                    sizeBytes: audioAsset.sizeBytes,
-                    url: buildAssetUrl(req, audioAsset),
-                } : null,
-            },
-        },
-        radioContext: {
-            collectionVersion: radioEvidence?.collectionVersion || null,
-            limitations: radioEvidence?.limitations || [],
-            wifi: wifiEvidence ? {
-                ...wifiEvidence,
-                summary: summarizeRadioEntry(wifiEvidence),
-            } : null,
-            bluetooth: bluetoothEvidence ? {
-                ...bluetoothEvidence,
-                summary: summarizeRadioEntry(bluetoothEvidence),
-            } : null,
-        },
-        audioIdentification: {
-            provider: 'ACRCloud',
-            fingerprintSource: submission?.audioDeconstruction?.fingerprintStem
-                ? 'audio_deconstruction_stem'
-                : 'derived_audio',
-            fingerprintStem: submission?.audioDeconstruction?.fingerprintStem || null,
-            matchedSong: submission?.matchedSong || formatMatchedSong(songIdentity) || null,
-            title: songIdentity?.title || report.title || null,
-            artist: songIdentity?.artist || report.artist || null,
-            label: songIdentity?.label || report.label || null,
-            album: songIdentity?.album || null,
-            releaseDate: songIdentity?.release_date || null,
-            isrc: songIdentity?.external_ids?.isrc || null,
-            upc: songIdentity?.external_ids?.upc || null,
-            matchedTrackId: report.matchedTrackId || null,
-            matchedTrackConfidence: report.matchedTrackConfidence ?? null,
-        },
-        audioDeconstruction: submission?.audioDeconstruction ? {
-            status: submission.audioDeconstruction.status || 'unknown',
-            provider: submission.audioDeconstruction.provider || 'demucs',
-            model: submission.audioDeconstruction.model || null,
-            device: submission.audioDeconstruction.device || null,
-            jobId: submission.audioDeconstruction.jobId || null,
-            preferredStem: submission.audioDeconstruction.preferredStem || null,
-            peakSelectionStem: submission.audioDeconstruction.peakSelectionStem || null,
-            fingerprintStem: submission.audioDeconstruction.fingerprintStem || null,
-            usedForPeakSelection: Boolean(submission.audioDeconstruction.usedForPeakSelection),
-            usedForFingerprinting: Boolean(submission.audioDeconstruction.usedForFingerprinting),
-            summary: submission.audioDeconstruction.summary || '',
-            error: submission.audioDeconstruction.error || null,
-            artifacts: audioDeconstructionAssets.map(({ stem, asset }) => ({
-                stem,
-                assetId: asset.id,
-                mimeType: asset.mimeType,
-                sizeBytes: asset.sizeBytes,
-                url: buildAssetUrl(req, asset),
-            })),
-        } : null,
-        sourceAssessment: sourceAnalysis ? {
-            ...sourceAnalysis,
-            requestedMode: submission?.sourceClassifierMode || sourceAnalysis.classifierMode || null,
-            analystNote: sourceAnalysis.explanation?.[0] || null,
-            reviewedSource: sourceReview ? {
-                reviewedClass: sourceReview.reviewedClass,
-                notes: sourceReview.notes || '',
-                reviewedAt: sourceReview.reviewedAt || null,
-                reviewerId: sourceReview.reviewerId || null,
-                isOverride: Boolean(sourceReview.isOverride),
-            } : null,
-        } : null,
-        visualContext: visualAnalysis ? {
-            ...visualAnalysis,
-            peakWindows: visualAnalysis.peakWindows || [],
-            frames: keyFrameAssets.map((asset) => ({
-                assetId: asset.id,
-                timestampSeconds: asset.metadata?.timestampSeconds ?? null,
-                peakRank: asset.metadata?.peakRank ?? null,
-                relativeIntensity: asset.metadata?.relativeIntensity ?? null,
-                mimeType: asset.mimeType,
-                url: buildAssetUrl(req, asset),
-            })),
-        } : (keyFrameAssets.length ? {
-            peakWindows: [],
-            frames: keyFrameAssets.map((asset) => ({
-                assetId: asset.id,
-                timestampSeconds: asset.metadata?.timestampSeconds ?? null,
-                peakRank: asset.metadata?.peakRank ?? null,
-                relativeIntensity: asset.metadata?.relativeIntensity ?? null,
-                mimeType: asset.mimeType,
-                url: buildAssetUrl(req, asset),
-            })),
-        } : null),
-        locationDelta,
-        applicationLayer: applicationAssessment ? {
-            ...applicationAssessment,
-        } : null,
-        venueContext: {
-            selectedVenue: submission?.selectedVenue || null,
-            matchedVenue: venue ? {
-                id: venue.id,
-                name: venue.name,
-                address: venue.address,
-                city: venue.city || null,
-                latitude: venue.latitude ?? null,
-                longitude: venue.longitude ?? null,
-                placeProviderId: venue.placeProviderId || null,
-                placeProvider: venue.placeProvider || null,
-            } : null,
-            merchant: merchant ? {
-                id: merchant.id,
-                venueName: merchant.venueName,
-                legalEntityName: merchant.legalEntityName || null,
-                gstin: merchant.gstin || null,
-                cityTier: merchant.cityTier || null,
-                venueType: merchant.venueType || null,
-                outletCount: merchant.outletCount || null,
-                eventCapability: merchant.eventCapability || null,
-            } : null,
-            venueHistory: buildVenueHistorySummary(data, report),
-        },
-        rightsAndCaseContext: {
-            org: org ? {
-                id: org.id,
-                name: org.name,
-                type: org.type,
-                slug: org.slug,
-            } : null,
-            rightsType: report.rightsType || null,
-            rightsOrg: report.rightsOrg || null,
-            licenseAssessment: report.licenseAssessment || null,
-            analystStatus: report.analystStatus || null,
-            estimatedRecoverableValueInr: report.estimatedRecoverableValueInr || 0,
-            rewardEligibility: Boolean(report.rewardEligibility),
-            rewardDisposition: report.rewardDisposition || null,
-            case: caseRecord ? {
-                id: caseRecord.id,
-                reference: caseRecord.reference,
-                caseStatus: caseRecord.caseStatus,
-                licenseStatus: caseRecord.licenseStatus,
-                evidenceCount: caseRecord.evidenceCount,
-                planningBand: caseRecord.planningBand,
-            } : null,
-        },
-        contributorContext: buildContributorPublicView(contributor, data),
-        reviewTrail: {
-            analystReviews: reviews.map((review) => ({
-                id: review.id,
-                reviewerId: review.reviewerId,
-                verdict: review.verdict,
-                tags: review.tags || [],
-                notes: review.notes || '',
-                reviewedAt: review.reviewedAt,
-            })),
-            sourceReviews: getSourceReviewsForReport(data, report.id).map((review) => ({
-                id: review.id,
-                reviewerId: review.reviewerId,
-                reviewedClass: review.reviewedClass,
-                notes: review.notes || '',
-                reviewedAt: review.reviewedAt,
-                predictedClass: review.predictedClass || null,
-                predictedConfidence: review.predictedConfidence ?? null,
-                predictedScore: review.predictedScore ?? null,
-                predictedModelVersion: review.predictedModelVersion || null,
-                isOverride: Boolean(review.isOverride),
-            })),
-        },
-    };
-};
-
-const buildReportView = (req, data, report) => {
-    const org = report.rightsOwnerOrgId ? data.orgs.find((item) => item.id === report.rightsOwnerOrgId) || null : null;
-    const submission = data.submissions.find((item) => item.id === report.submissionId) || null;
-    const venue = report.venueId ? data.venues.find((item) => item.id === report.venueId) || null : null;
-    const rawAsset = submission?.rawVideoAssetId ? data.assets.find((item) => item.id === submission.rawVideoAssetId) || null : null;
-    const audioAsset = submission?.derivedAudioAssetId ? data.assets.find((item) => item.id === submission.derivedAudioAssetId) || null : null;
-    const reviews = data.analystReviews.filter((item) => item.reportId === report.id);
-    const sourceReviews = getSourceReviewsForReport(data, report.id);
-    const merchant = report.merchantMasterId ? data.merchantMaster.find((item) => item.id === report.merchantMasterId) || null : null;
-    const caseRecord = findCaseForReport(data, report.id);
-    const evidencePackage = buildEvidencePackage(req, data, {
-        report,
-        submission,
-        venue,
-        merchant,
-        org,
-        caseRecord,
-        reviews,
-        rawAsset,
-        audioAsset
-    });
-
-    return {
-        ...report,
-        org,
-        venue,
-        merchant,
-        case: buildCaseView(data, caseRecord),
-        reviews,
-        sourceReviews,
-        evidencePackage,
-        submission: submission ? {
-            ...submission,
-            rawVideoUrl: rawAsset ? buildAssetUrl(req, rawAsset) : null,
-            derivedAudioUrl: audioAsset ? buildAssetUrl(req, audioAsset) : null
-        } : null
-    };
-};
 
 const PROTOTYPE_CASE_STAGES = ['New', 'Monitor / Enrich', 'Bad Case', 'Under Review', 'Agent Assignment', 'Ready For Legal', 'Recovery In Progress', 'Closed'];
 const PROTOTYPE_STAGE_TRANSITIONS = {
@@ -2771,138 +2228,11 @@ const buildPrototypeCaseView = (req, data, caseRecord) => {
     };
 };
 
-const filterReportsForUser = (data, portalUser) => {
-    if (portalUser.isPlatformAdmin) {
-        return data.reports;
-    }
-
-    return data.reports.filter((report) => report.rightsOwnerOrgId === portalUser.orgId);
-};
-
-const computeRepeatOffenderScore = (reports) => {
-    const now = Date.now();
-    let score = 0;
-    const songs = new Set();
-
-    for (const report of reports) {
-        const ageDays = (now - new Date(report.createdAt).getTime()) / (24 * 60 * 60 * 1000);
-        if (ageDays <= 90 && report.analystStatus === 'confirmed') {
-            score += 5;
-        } else if (ageDays <= 30 && report.analystStatus === 'unreviewed' && report.matchedTrackConfidence >= 0.7) {
-            score += 2;
-        }
-        if (ageDays <= 90) {
-            songs.add(`${cleanString(report.title)}::${cleanString(report.artist)}`);
-        }
-    }
-
-    score += songs.size;
-    return score;
-};
-
-const buildDashboardPayload = (data, reports, portalUser) => {
-    const reportsByVenue = new Map();
-    const reportsBySong = new Map();
-    const reportsByCity = new Map();
-    const now = Date.now();
-    const visibleCaseIds = new Set(reports.map((report) => report.caseId).filter(Boolean));
-    const visibleCases = data.caseLedger.filter((entry) => visibleCaseIds.has(entry.id));
-    const visibleRewards = data.rewardLedger.filter((reward) => visibleCases.some((entry) => entry.id === reward.caseId));
-
-    for (const report of reports) {
-        const venue = report.venueId ? data.venues.find((item) => item.id === report.venueId) || null : null;
-        const venueKey = venue?.id || 'unmatched';
-        const venueBucket = reportsByVenue.get(venueKey) || { venue, reports: [] };
-        venueBucket.reports.push(report);
-        reportsByVenue.set(venueKey, venueBucket);
-
-        const songKey = `${report.title}::${report.artist}`;
-        reportsBySong.set(songKey, (reportsBySong.get(songKey) || 0) + 1);
-
-        const cityKey = venue?.city || 'Unknown';
-        reportsByCity.set(cityKey, (reportsByCity.get(cityKey) || 0) + 1);
-    }
-
-    const topRepeatOffenders = [...reportsByVenue.values()]
-        .map(({ venue, reports: venueReports }) => ({
-            venue,
-            reportCount: venueReports.length,
-            confirmedCount: venueReports.filter((report) => report.analystStatus === 'confirmed').length,
-            lastSeenAt: venueReports.reduce((latest, report) => latest > report.createdAt ? latest : report.createdAt, venueReports[0]?.createdAt || null),
-            repeatOffenderScore: computeRepeatOffenderScore(venueReports),
-            uniqueSongs: new Set(venueReports.map((report) => `${report.title}::${report.artist}`)).size
-        }))
-        .sort((left, right) => right.repeatOffenderScore - left.repeatOffenderScore)
-        .slice(0, 10);
-
-    const topSongs = [...reportsBySong.entries()]
-        .map(([key, count]) => {
-            const [title, artist] = key.split('::');
-            return { title, artist, count };
-        })
-        .sort((left, right) => right.count - left.count)
-        .slice(0, 10);
-
-    const topCities = [...reportsByCity.entries()]
-        .map(([city, count]) => ({ city, count }))
-        .sort((left, right) => right.count - left.count)
-        .slice(0, 10);
-
-    const reportsLastDays = (days) => reports.filter((report) => now - new Date(report.createdAt).getTime() <= days * 24 * 60 * 60 * 1000).length;
-    const casePackets = portalUser.isPlatformAdmin
-        ? data.casePackets
-        : data.casePackets.filter((packet) => packet.orgId === portalUser.orgId);
-
-    return {
-        totals: {
-            totalReports: reports.length,
-            confirmedReports: reports.filter((report) => report.analystStatus === 'confirmed').length,
-            uniqueVenues: new Set(reports.map((report) => report.venueId || 'unmatched')).size,
-            exportedCasePackets: casePackets.length,
-            eligibleCases: visibleCases.filter((entry) => entry.rewardEligible).length,
-            estimatedRecoverableValueInr: visibleCases.reduce((sum, entry) => sum + Number(entry.estimatedRecoverableValueInr || 0), 0),
-            realizedValueInr: visibleCases.reduce((sum, entry) => sum + Number(entry.realizedValueInr || 0), 0),
-            heldRewardLiabilityInr: visibleRewards.filter((reward) => reward.status === 'held').reduce((sum, reward) => sum + Number(reward.amountInr || 0), 0),
-            confirmationRate: reports.length ? Number((reports.filter((report) => report.analystStatus === 'confirmed').length / reports.length).toFixed(2)) : 0,
-            reportsLast7Days: reportsLastDays(7),
-            reportsLast30Days: reportsLastDays(30),
-            reportsLast90Days: reportsLastDays(90)
-        },
-        topRepeatOffenders,
-        topSongs,
-        topCities
-    };
-};
-
 const getImportPayload = (req) => req.file?.buffer || req.body.csv || '';
 
-app.post('/api/auth/login', async (req, res) => {
-    try {
-        const session = await loginPortalUser(req.body);
-        res.json(session);
-    } catch (error) {
-        res.status(401).json({ error: error.message });
-    }
-});
-
-app.get('/api/auth/me', requireAuth, (req, res) => {
-    res.json({ user: req.portalUser });
-});
-
-app.get('/api/auth/demo-accounts', async (req, res) => {
-    if (process.env.NODE_ENV === 'production') {
-        return res.status(404).json({ error: 'Unavailable in production' });
-    }
-
-    const accounts = await listDemoUsers();
-    res.json({
-        accounts: accounts.map((account) => ({
-            ...account,
-            currentTotpCode: getCurrentTotpCode(account.totpSecret),
-            currentTotpExpiresAt: new Date(getTotpExpiryEpochMs()).toISOString()
-        }))
-    });
-});
+// Portal auth (/api/auth/*) + dashboard/reports/venues/case-packets/cases —
+// see routes/portal.js.
+app.use(portalRouter);
 
 // Mobile auth (signup/login/complete-setup/me) — see routes/mobileAuth.js.
 app.use(mobileAuthRouter);
@@ -3801,297 +3131,6 @@ app.get('/api/mobile/capture/time', async (req, res) => {
 
 app.post('/api/mobile/capture/time', async (req, res) => {
     res.json(buildTimeSyncPayload());
-});
-
-app.get('/api/portal/dashboard', requireAuth, async (req, res) => {
-    const data = await readPlatformData();
-    const reports = filterReportsForUser(data, req.portalUser);
-    res.json({
-        org: req.portalUser.org,
-        ...buildDashboardPayload(data, reports, req.portalUser)
-    });
-});
-
-app.get('/api/portal/reports', requireAuth, async (req, res) => {
-    const data = await readPlatformData();
-    let reports = filterReportsForUser(data, req.portalUser);
-
-    if (req.query.status) {
-        reports = reports.filter((report) => report.analystStatus === req.query.status);
-    }
-    if (req.query.venueId) {
-        reports = reports.filter((report) => report.venueId === req.query.venueId);
-    }
-
-    res.json({
-        reports: reports
-            .sort((left, right) => new Date(right.createdAt) - new Date(left.createdAt))
-            .map((report) => buildReportView(req, data, report))
-    });
-});
-
-app.get('/api/portal/reports/:id', requireAuth, async (req, res) => {
-    const data = await readPlatformData();
-    const report = filterReportsForUser(data, req.portalUser).find((item) => item.id === req.params.id);
-    if (!report) {
-        return res.status(404).json({ error: 'Report not found' });
-    }
-
-    res.json({ report: buildReportView(req, data, report) });
-});
-
-app.post('/api/portal/reports/:id/review', requireAuth, async (req, res) => {
-    const result = await mutatePlatformData((data) => {
-        const visible = filterReportsForUser(data, req.portalUser);
-        const report = visible.find((item) => item.id === req.params.id);
-        if (!report) {
-            throw new Error('Report not found');
-        }
-
-        report.analystStatus = req.body.verdict;
-        report.updatedAt = new Date().toISOString();
-
-        const review = {
-            id: crypto.randomUUID(),
-            reportId: report.id,
-            reviewerId: req.portalUser.sub,
-            verdict: req.body.verdict,
-            tags: req.body.tags || [],
-            notes: req.body.notes || '',
-            reviewedAt: new Date().toISOString()
-        };
-        data.analystReviews.push(review);
-
-        const caseRecord = report.caseId ? data.caseLedger.find((entry) => entry.id === report.caseId) || null : null;
-        if (caseRecord) {
-            caseRecord.updatedAt = new Date().toISOString();
-            if (req.body.verdict === 'confirmed') {
-                caseRecord.caseStatus = caseRecord.rewardEligible ? 'confirmed_actionable' : caseRecord.caseStatus;
-                const contributor = caseRecord.primaryContributorId
-                    ? data.contributors.find((item) => item.id === caseRecord.primaryContributorId) || null
-                    : null;
-                const merchant = caseRecord.merchantMasterId
-                    ? data.merchantMaster.find((item) => item.id === caseRecord.merchantMasterId) || null
-                    : null;
-                ensureStageRewardsForCase({
-                    data,
-                    caseRecord,
-                    report,
-                    contributor,
-                    merchant,
-                    createdAt: new Date().toISOString(),
-                    verdict: 'confirmed'
-                });
-            } else if (req.body.verdict === 'rejected' && caseRecord.primaryReportId === report.id) {
-                caseRecord.caseStatus = 'rejected';
-                reverseRewardEntriesForCase(data, caseRecord.id, 'Primary report rejected during analyst review');
-            }
-        }
-        return report;
-    }).catch((error) => ({ error }));
-
-    if (result.error) {
-        return res.status(404).json({ error: result.error.message });
-    }
-
-    res.json({ ok: true, reportId: result.id, analystStatus: result.analystStatus });
-});
-
-app.post('/api/portal/reports/:id/source-review', requireAuth, async (req, res) => {
-    let sourceReviewInput;
-    try {
-        sourceReviewInput = normalizeSourceReviewInput(req.body);
-    } catch (error) {
-        return res.status(400).json({ error: error.message });
-    }
-
-    const result = await mutatePlatformData((data) => {
-        const visible = filterReportsForUser(data, req.portalUser);
-        const report = visible.find((item) => item.id === req.params.id);
-        if (!report) {
-            throw new Error('Report not found');
-        }
-
-        const reviewedAt = new Date().toISOString();
-        const sourceReview = createSourceReviewEntry({
-            report,
-            reviewerId: req.portalUser.sub,
-            input: sourceReviewInput,
-            reviewedAt,
-        });
-
-        data.sourceReviews.push(sourceReview);
-        report.sourceReview = sourceReview;
-        report.updatedAt = reviewedAt;
-
-        return {
-            reportId: report.id,
-            sourceReview,
-        };
-    }).catch((error) => ({ error }));
-
-    if (result.error) {
-        return res.status(404).json({ error: result.error.message });
-    }
-
-    res.json({
-        ok: true,
-        reportId: result.reportId,
-        sourceReview: result.sourceReview,
-    });
-});
-
-app.get('/api/portal/venues/:id', requireAuth, async (req, res) => {
-    const data = await readPlatformData();
-    const reports = filterReportsForUser(data, req.portalUser).filter((report) => report.venueId === req.params.id);
-    const venue = data.venues.find((item) => item.id === req.params.id);
-    const coverage = data.venueCoverage.filter((item) => item.venueId === req.params.id);
-    const merchant = data.merchantMaster.find((item) => item.venueId === req.params.id) || null;
-    const licenseStatuses = data.licenseStatus.filter((item) => item.venueId === req.params.id);
-    const cases = data.caseLedger.filter((entry) => entry.venueId === req.params.id);
-
-    if (!venue) {
-        return res.status(404).json({ error: 'Venue not found' });
-    }
-
-    res.json({
-        venue,
-        merchant,
-        coverage,
-        licenseStatuses,
-        metrics: {
-            totalReports: reports.length,
-            confirmedReports: reports.filter((report) => report.analystStatus === 'confirmed').length,
-            repeatOffenderScore: computeRepeatOffenderScore(reports),
-            uniqueSongs: new Set(reports.map((report) => `${report.title}::${report.artist}`)).size,
-            lastSeenAt: reports.reduce((latest, report) => latest > report.createdAt ? latest : report.createdAt, venue.lastSeenAt || null)
-        },
-        reports: reports.map((report) => buildReportView(req, data, report)),
-        cases: cases.map((entry) => buildCaseView(data, entry))
-    });
-});
-
-app.post('/api/portal/case-packets', requireAuth, async (req, res) => {
-    const reportIds = req.body.reportIds || [];
-    if (!Array.isArray(reportIds) || !reportIds.length) {
-        return res.status(400).json({ error: 'reportIds is required' });
-    }
-
-    const data = await readPlatformData();
-    const reports = filterReportsForUser(data, req.portalUser).filter((report) => reportIds.includes(report.id));
-    if (!reports.length) {
-        return res.status(404).json({ error: 'No reports available for export' });
-    }
-
-    const exportReports = reports.map((report) => {
-        const view = buildReportView(req, data, report);
-        return {
-            ...view,
-            venueHistory: buildVenueHistorySummary(data, report)
-        };
-    });
-    const exportedAt = new Date().toISOString();
-    const exportPayload = {
-        casePacketVersion: 'case-packet-v2',
-        exportedAt,
-        exportedBy: {
-            userId: req.portalUser.sub,
-            orgId: req.portalUser.orgId,
-        },
-        reportCount: exportReports.length,
-        reports: exportReports,
-    };
-
-    const asset = await saveAsset({
-        buffer: Buffer.from(JSON.stringify(exportPayload, null, 2)),
-        fileName: `case-packet-${Date.now()}.json`,
-        mimeType: 'application/json',
-        kind: 'case-packets',
-        metadata: { reportIds, casePacketVersion: exportPayload.casePacketVersion, reportCount: exportReports.length }
-    });
-
-    const casePacket = await mutatePlatformData((draft) => {
-        const packet = {
-            id: crypto.randomUUID(),
-            orgId: req.portalUser.orgId,
-            reportIds,
-            exportAssetId: asset.id,
-            exportedBy: req.portalUser.sub,
-            exportedAt
-        };
-        draft.casePackets.push(packet);
-        draft.reports.forEach((report) => {
-            if (reportIds.includes(report.id)) {
-                report.exportStatus = 'exported';
-                report.updatedAt = new Date().toISOString();
-            }
-        });
-        return packet;
-    });
-
-    res.json({
-        casePacketId: casePacket.id,
-        exportUrl: buildAssetUrl(req, asset)
-    });
-});
-
-app.post('/api/portal/cases/:id/outcome', requireAuth, async (req, res) => {
-    const realizedValueInr = Number(req.body.realizedValueInr || 0);
-    if (!Number.isFinite(realizedValueInr) || realizedValueInr <= 0) {
-        return res.status(400).json({ error: 'realizedValueInr must be a positive number' });
-    }
-
-    const result = await mutatePlatformData((data) => {
-        const visibleReportIds = new Set(filterReportsForUser(data, req.portalUser).map((report) => report.id));
-        const caseRecord = data.caseLedger.find((entry) => entry.id === req.params.id && entry.reportIds?.some((reportId) => visibleReportIds.has(reportId)));
-        if (!caseRecord) {
-            throw new Error('Case not found');
-        }
-        if (!caseRecord.rewardEligible) {
-            throw new Error('Case is not reward eligible');
-        }
-
-        caseRecord.realizedValueInr = realizedValueInr;
-        caseRecord.settlementSignedAt = req.body.settlementSignedAt || new Date().toISOString().slice(0, 10);
-        caseRecord.outcomeType = req.body.outcomeType || 'license_signed';
-        caseRecord.caseStatus = 'realized';
-        caseRecord.updatedAt = new Date().toISOString();
-
-        const primaryReport = data.reports.find((report) => report.id === caseRecord.primaryReportId) || null;
-        const contributor = caseRecord.primaryContributorId
-            ? data.contributors.find((item) => item.id === caseRecord.primaryContributorId) || null
-            : null;
-        const merchant = caseRecord.merchantMasterId
-            ? data.merchantMaster.find((item) => item.id === caseRecord.merchantMasterId) || null
-            : null;
-        const existingReward = data.rewardLedger.find((reward) => reward.caseId === caseRecord.id && reward.stage === REWARD_STAGE_KEYS.outcomeBonus && reward.status !== 'reversed');
-
-        if (!existingReward && contributor && merchant) {
-            createRewardLedgerEntry({
-                data,
-                caseRecord,
-                report: primaryReport,
-                contributor,
-                stage: REWARD_STAGE_KEYS.outcomeBonus,
-                amountInr: calculateOutcomeBonus({ merchant, realizedValueInr }),
-                createdAt: new Date().toISOString(),
-                notes: 'Stage 3 realized outcome bonus',
-                metadata: {
-                    outcomeType: caseRecord.outcomeType
-                }
-            });
-        }
-
-        return caseRecord;
-    }).catch((error) => ({ error }));
-
-    if (result.error) {
-        return res.status(400).json({ error: result.error.message });
-    }
-
-    const data = await readPlatformData();
-    const updatedCase = data.caseLedger.find((entry) => entry.id === result.id) || null;
-    res.json({ case: buildCaseView(data, updatedCase) });
 });
 
 app.get('/api/authority-prototype/cases', asyncRoute(async (req, res) => {
