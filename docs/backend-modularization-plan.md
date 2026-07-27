@@ -398,22 +398,31 @@ mobileCapture (18/18 assertions, including signature verification and radio/geo 
 direct functional round-trips for legacyIdentify's `/api/identify-lyrics` (zero external
 dependencies) plus safe validation-branch smoke tests for the rest.
 
-**Real-pg spine check (`scripts/uat-full-spine.mjs`, inline mode, live Neon):** the parts that
-exercise the moved code passed — finalize signature verification, the
-`mirrorMobileUser`/`prodUpsertDeviceInstall`/`prodInsertSubmission`/`prodInsertRadioObservations`
-write chain, and the CRM read-back through `routes/authorityPrototype.js` (case has
-songAssessment/audioDeconstruction/chainOfCustody) all OK. The run did NOT reach
-`processing_stage=full` within the poll window — every request that session was unusually slow
-(10–37s each, including signup, a route untouched by this phase, which rules out a
-mobileCapture-specific regression), and Phase 2's frame-extraction step hit `FFmpeg ... exited
-with code 234` — the same exit code the G-phase caveat above already documents as a fixture/
-environment issue in the frame-extraction step, not a pipeline correctness bug. `git diff` across
-every commit in this phase touching `server/pipeline/`, `replicateDemucs.js`, or
-`services/audioIdentity.js` is empty — none of Phase 2's own code changed. Re-running the spine
-on a normal-latency connection to confirm `processing_stage=full` is still worth doing before the
-next Render rollout, but is not treated as blocking this phase's completion given the above.
+**Real-pg spine check (`scripts/uat-full-spine.mjs`, inline mode, live Neon): PASS.** First
+attempt used a local `data/assets/raw-video/*.mp4` fixture and did NOT reach
+`processing_stage=full` within the poll window — Phase 2's frame-extraction step hit `FFmpeg
+... exited with code 234`. Root-caused (not just attributed to the G-phase caveat by exit-code
+match): `ffprobe` against EVERY file in `data/assets/raw-video/` shows audio-only streams (PCM/
+AAC, one file outright corrupt) — none have a video track despite the folder name and `.mp4`
+extension. This is a local dev-data gap, not a pipeline bug: `extractFrameAtTimestamp`
+(`pipeline/evidence.js:325`) correctly throws when ffmpeg has no video stream to grab a frame
+from, and the caller (`extractPeakFramesFromVideo`) correctly catches and logs it per-window
+rather than crashing. Fixed by generating a real audio+video fixture and re-running:
+```
+ffmpeg -f lavfi -i "testsrc=duration=8:size=640x480:rate=15" -f lavfi -i "sine=frequency=440:duration=8" \
+  -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest synthetic-av-clip.mp4
+```
+Re-run against this fixture: `stage=full`, `waited=180s`, all 8 checks OK (finalize signature
+verification; the `mirrorMobileUser`/`prodUpsertDeviceInstall`/`prodInsertSubmission`/
+`prodInsertRadioObservations` write chain; CRM read-back through `routes/authorityPrototype.js`
+with songAssessment/audioDeconstruction/chainOfCustody all present). `UAT SPINE: PASS`. `git
+diff` across every commit in this phase touching `server/pipeline/`, `replicateDemucs.js`, or
+`services/audioIdentity.js` was empty throughout — Phase 2's own code was never in question, only
+the local fixture used to exercise it. Anyone hitting the same `code 234` locally: check
+`ffprobe -show_entries stream=codec_type` on the fixture before suspecting the pipeline.
 
-`grep -cE "from '\./index\.js'" server/worker.js` == 0 still holds (untouched by this phase).
+`grep -cE "from '\./index\.js'" server/worker.js` == 0 still holds (untouched by this phase;
+verified directly, not inferred from the earlier `grep -c` substring count).
 
 ## Follow-on
 
