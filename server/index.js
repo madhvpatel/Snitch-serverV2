@@ -13,7 +13,7 @@ import swaggerUi from 'swagger-ui-express';
 import swaggerJsdoc from 'swagger-jsdoc';
 import Groq from 'groq-sdk';
 import { getCurrentTotpCode, getTotpExpiryEpochMs, loginPortalUser, requireAuth, requirePlatformAdmin } from './platformAuth.js';
-import { completeAccountSetup, loginMobileUser, requireMobileAuth, signupMobileUser, toMobileUserPublic } from './mobileAuth.js';
+import { requireMobileAuth } from './mobileAuth.js';
 import {
     MEDIA_DIR,
     buildAssetUrl,
@@ -156,9 +156,11 @@ import {
 import healthRouter from './routes/health.js';
 import pythonProxyRouter from './routes/pythonProxy.js';
 import userRouter from './routes/user.js';
+import mobileAuthRouter from './routes/mobileAuth.js';
 import { buildMobileSubmissionSummary } from './services/mobileSummary.js';
 import { upload } from './lib/uploads.js';
 import { formatMatchedSong } from './lib/songFormat.js';
+import { maskPhone } from './lib/phoneMask.js';
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
 const currentModuleFile = fileURLToPath(import.meta.url);
@@ -2906,66 +2908,8 @@ app.get('/api/auth/demo-accounts', async (req, res) => {
     });
 });
 
-// Verified-phone status for a session/user payload. Signup binds a phone
-// (continuity-of-person, spec addendum 2026-07-15); the app gates on this.
-const buildPhoneStatus = (data, mobileUserId) => {
-    const sim = prodFindActiveUserSim(data, mobileUserId);
-    return {
-        phone_verified: Boolean(sim),
-        phone_e164_masked: sim ? maskPhone(sim.phone_e164) : null,
-    };
-};
-
-app.post('/api/mobile/auth/signup', async (req, res) => {
-    try {
-        const session = await signupMobileUser(req.body);
-        // Phone-primary signup: the number is stored on the account but not yet
-        // verified — the app routes straight to the verify-phone step.
-        res.json({ ...session, phone_verified: false, phone_e164_masked: null });
-    } catch (error) {
-        const status = ['Email already registered', 'Phone already registered'].includes(error.message) ? 409 : 400;
-        res.status(status).json({ error: error.message });
-    }
-});
-
-// "Finish account setup" (post-signup, optional): attach email / display name.
-// Email is contact info, not the identifier — skippable, repeatable.
-app.post('/api/mobile/auth/complete-setup', requireMobileAuth, async (req, res) => {
-    try {
-        const user = await completeAccountSetup(req.mobileUser.id, req.body || {});
-        res.json({ user });
-    } catch (error) {
-        const status = error.message === 'Email already registered' ? 409 : 400;
-        res.status(status).json({ error: error.message });
-    }
-});
-
-app.post('/api/mobile/auth/login', async (req, res) => {
-    try {
-        const session = await loginMobileUser(req.body);
-        const data = await readPlatformData();
-        res.json({ ...session, ...buildPhoneStatus(data, session.user_id) });
-    } catch (error) {
-        if (error?.message === 'Invalid credentials') {
-            return res.status(401).json({ error: 'Invalid credentials' });
-        }
-        // Database/schema/network failures are service failures, not bad
-        // passwords. Do not turn them into 401s or leak SQL details to clients.
-        console.error('[mobile-auth] login service failure:', error);
-        res.status(503).json({
-            code: 'auth_service_unavailable',
-            error: 'Authentication service is temporarily unavailable. Please retry shortly.',
-        });
-    }
-});
-
-app.get('/api/mobile/auth/me', requireMobileAuth, asyncRoute(async (req, res) => {
-    const data = await readPlatformData();
-    res.json({
-        user: toMobileUserPublic(req.mobileUser),
-        ...buildPhoneStatus(data, req.mobileUser.id),
-    });
-}));
+// Mobile auth (signup/login/complete-setup/me) — see routes/mobileAuth.js.
+app.use(mobileAuthRouter);
 
 // Mobile user reads (/api/user/profile, /trust, /rewards, /submissions) —
 // see routes/user.js.
@@ -3110,8 +3054,6 @@ app.get('/api/admin/installs/:installId/keys', requireAuth, requirePlatformAdmin
 // ─── OTP-gated re-enrollment (Device Identity & Key Lifecycle v1) ────────────
 
 const E164_RE = /^\+[1-9]\d{6,14}$/;
-const maskPhone = (phone) => (typeof phone === 'string' && phone.length >= 4
-    ? `${phone.slice(0, 3)}••••${phone.slice(-2)}` : '••••');
 
 // Resolve which phone a re-enrollment OTP may go to. Once a verified phone is
 // on file, the OTP MUST go to that number — a reinstalling attacker with stolen
