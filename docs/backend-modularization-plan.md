@@ -350,6 +350,65 @@ user's call.
 reads JSDoc from index.js ONLY. When routes move to `routes/*.js` their `@openapi` blocks
 leave scope and `/api-docs` silently empties. Add the routes glob to `apis` in the same
 commit that moves the first router, and assert a known path appears in the generated spec.
+Addressed in the admin router commit below — `apis` now includes `routes/*.js`.
+
+## Progress update (2026-07-27, routes phase — SHIPPED)
+
+All 10 routers extracted, one per commit, snapshot-gated: `health`, `pythonProxy`, `user`,
+`mobileAuth`, `mobileIdentity`, `portal`, `admin`, `authorityPrototype`, `mobileCapture`,
+`legacyIdentify`. Handlers co-located (no controller layer); each router imports only
+lower-tier services/repos, never `index.js`. `index.js`: 6102 → **218 lines** — beats the
+plan's 150–250 target. It is now just imports, the 5 middleware in order, the 10
+`app.use(...)` mounts in the position of each family's first original route, and the
+`isMainModule`-gated `app.listen` block.
+
+Notable extractions beyond the straightforward ones:
+- **authorityPrototype** (last tangled-trio member, ~1225 lines of helpers) split into
+  `services/authorityPrototypeCase.js` (stage/audit/scoring primitives) +
+  `services/authorityPrototypeView.js` (case-view/narrative assembly, one-directional import
+  of 12 symbols from case.js) + `routes/authorityPrototype.js` (5 routes). The split boundary
+  was verified mechanically (bucket every candidate symbol's call sites by line range) rather
+  than eyeballed — caught a real bug where two view-only constants sat physically inside what
+  looked like the case range.
+- **mobileCapture** (14 routes, ~990 lines) kept as ONE file rather than split: pulling the
+  pure normalizers out still leaves the remainder over the 800-line ceiling, so a split would
+  fail its own justification while producing a helpers file with exactly one consumer. Flagged
+  for a future pass if the router grows further. New `lib/chunkUploadDir.js` holds
+  `CHUNK_UPLOAD_DIR`, shared between this router and index.js's startup chunk-dir sweep.
+- **legacyIdentify** (5 routes) was the simplest family — fully contiguous, no interleaving,
+  no shared state to extract.
+- Post-phase cleanup commit removed 7 dead imports from index.js (`Groq`, `AI_TIMEOUT_MS`, and
+  the pre-existing `lib/geo.js`/`lib/aiPrompts.js` unused imports the routes phase had been
+  carrying but not touching) plus 2 orphaned comment blocks referencing code that had already
+  moved. ESLint problem count for the phase's files dropped 9 → 4 (admin.js's 3 pre-existing
+  `no-undef` + authorityPrototypeCase.js's 1 pre-existing unused-param remain — both predate
+  this phase and are out of its scope).
+
+**Gate results:** route-table snapshot (flattened `METHOD path` set) identical across every
+commit — 72 routes, unchanged from the pre-phase baseline. Body-equivalence proof style varied
+by what was safely testable: real-data curl diffs where Neon had rows (authorityPrototype, 34
+cases byte-identical excluding `generatedAt`); the existing `scripts/verify-v2-capture.mjs` E2E
+harness run against an isolated `SNITCH_STORE_DRIVER=json` + throwaway-data-dir server for
+mobileCapture (18/18 assertions, including signature verification and radio/geo losslessness);
+direct functional round-trips for legacyIdentify's `/api/identify-lyrics` (zero external
+dependencies) plus safe validation-branch smoke tests for the rest.
+
+**Real-pg spine check (`scripts/uat-full-spine.mjs`, inline mode, live Neon):** the parts that
+exercise the moved code passed — finalize signature verification, the
+`mirrorMobileUser`/`prodUpsertDeviceInstall`/`prodInsertSubmission`/`prodInsertRadioObservations`
+write chain, and the CRM read-back through `routes/authorityPrototype.js` (case has
+songAssessment/audioDeconstruction/chainOfCustody) all OK. The run did NOT reach
+`processing_stage=full` within the poll window — every request that session was unusually slow
+(10–37s each, including signup, a route untouched by this phase, which rules out a
+mobileCapture-specific regression), and Phase 2's frame-extraction step hit `FFmpeg ... exited
+with code 234` — the same exit code the G-phase caveat above already documents as a fixture/
+environment issue in the frame-extraction step, not a pipeline correctness bug. `git diff` across
+every commit in this phase touching `server/pipeline/`, `replicateDemucs.js`, or
+`services/audioIdentity.js` is empty — none of Phase 2's own code changed. Re-running the spine
+on a normal-latency connection to confirm `processing_stage=full` is still worth doing before the
+next Render rollout, but is not treated as blocking this phase's completion given the above.
+
+`grep -cE "from '\./index\.js'" server/worker.js` == 0 still holds (untouched by this phase).
 
 ## Follow-on
 

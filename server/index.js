@@ -7,7 +7,6 @@ import { fileURLToPath } from 'url';
 
 import swaggerUi from 'swagger-ui-express';
 import swaggerJsdoc from 'swagger-jsdoc';
-import Groq from 'groq-sdk';
 import {
     MEDIA_DIR,
 } from './platformStore.js';
@@ -21,19 +20,9 @@ import {
 import { asyncRoute } from './lib/asyncRoute.js';
 import {
     config,
-    AI_TIMEOUT_MS,
     allowedOrigins,
     isAllowedOrigin,
 } from './config.js';
-import {
-    namesLikelyMatch,
-    buildGeoBucket,
-    toLatLonPoint,
-    summarizeVenueDistances,
-} from './lib/geo.js';
-import {
-    summarizeSourceAnalysisSignals,
-} from './lib/aiPrompts.js';
 import { clientActivityLogger } from './middleware/clientActivity.js';
 import { runBootGuards } from './boot.js';
 // Pipeline closure now lives in ./pipeline/index.js (Phase F.2). index → pipeline
@@ -163,10 +152,6 @@ app.use(userRouter);
 // — see routes/mobileCapture.js.
 app.use(mobileCaptureRouter);
 
-// Approve a pending device-key rotation (see the write-once policy at the
-// install endpoint). Platform-admin only; append-only identity_events records
-// who approved what. The previously active key is retired, never deleted —
-// historical signatures must remain verifiable against it.
 // Admin: device-key visibility/CSV imports/rewards/pipeline v2/rescore/health —
 // see routes/admin.js.
 app.use(adminRouter);
@@ -179,9 +164,6 @@ app.use(mobileIdentityRouter);
 // — see routes/authorityPrototype.js. Unauthenticated by design.
 app.use(authorityPrototypeRouter);
 
-// Backfill ISRC + MusicBrainz ID for existing reports that were written before the
-// isrc/musicbrainz_id schema fields existed. Runs MusicBrainz lookups for every
-// production report where isrc is null/undefined and a title+artist is known.
 const PORT = process.env.PORT || 3001;
 
 if (isMainModule) {
