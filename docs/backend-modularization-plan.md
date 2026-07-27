@@ -385,7 +385,12 @@ Notable extractions beyond the straightforward ones:
   this phase and are out of its scope).
 
 **Gate results:** route-table snapshot (flattened `METHOD path` set) identical across every
-commit — 72 routes, unchanged from the pre-phase baseline. Body-equivalence proof style varied
+commit — 72 routes, unchanged from the pre-phase baseline. Baseline was captured with
+`server/scripts/_route-snapshot.mjs` (kept on disk, uncommitted — still needed as the
+behavior-gate for the pending dead-cluster-deletion commit below) at commit `8ab4f04`: 76 lines
+/ 72 routes. Reconstructible any time via `git stash -u && git checkout 8ab4f04 -- server/ &&
+node server/scripts/_route-snapshot.mjs > baseline.txt && git checkout HEAD -- server/ && git
+stash pop` if the working copy is ever lost. Body-equivalence proof style varied
 by what was safely testable: real-data curl diffs where Neon had rows (authorityPrototype, 34
 cases byte-identical excluding `generatedAt`); the existing `scripts/verify-v2-capture.mjs` E2E
 harness run against an isolated `SNITCH_STORE_DRIVER=json` + throwaway-data-dir server for
