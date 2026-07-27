@@ -156,6 +156,7 @@ import {
 import healthRouter from './routes/health.js';
 import pythonProxyRouter from './routes/pythonProxy.js';
 import { upload } from './lib/uploads.js';
+import { formatMatchedSong } from './lib/songFormat.js';
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
 const currentModuleFile = fileURLToPath(import.meta.url);
@@ -554,16 +555,6 @@ const getPresentationSignatureStatus = (submission) => {
     }
 
     return submission?.hasValidSignature ? 'signed_and_verified' : 'unsigned_or_unverified';
-};
-
-const formatMatchedSong = (song) => {
-    if (!song?.title) {
-        return null;
-    }
-
-    return song.artist
-        ? `${song.title} - ${song.artist}`
-        : song.title;
 };
 
 const looksLikeDegenerateVisualRefresh = (visualAnalysis) => {
