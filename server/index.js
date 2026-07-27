@@ -12,25 +12,17 @@ import { fileURLToPath } from 'url';
 import swaggerUi from 'swagger-ui-express';
 import swaggerJsdoc from 'swagger-jsdoc';
 import Groq from 'groq-sdk';
-import { requireAuth, requirePlatformAdmin } from './platformAuth.js';
 import { requireMobileAuth } from './mobileAuth.js';
 import {
     MEDIA_DIR,
     buildAssetUrl,
     createReference,
-    getAssetAbsolutePath,
     hashIp,
-    listDemoUsers,
     mutatePlatformData,
     readPlatformData,
     saveAssetFromFile,
     stableHash,
 } from './platformStore.js';
-import { readCsvRecords } from './platformCsv.js';
-import {
-    getCityTier,
-    inferVenueType,
-} from './platformRewards.js';
 import {
     DEFAULT_SOURCE_CLASSIFIER_MODE,
     normalizeSourceClassifierMode,
@@ -58,7 +50,6 @@ import {
     findCaptureSession as prodFindCaptureSession,
     findDeviceInstall as prodFindDeviceInstall,
     recordDeviceKeyEnrollment as prodRecordDeviceKeyEnrollment,
-    approveDeviceKeyRotation as prodApproveDeviceKeyRotation,
     findDeviceKeys as prodFindDeviceKeys,
     findActiveUserSim as prodFindActiveUserSim,
     keyFingerprint as prodKeyFingerprint,
@@ -67,9 +58,6 @@ import {
 } from './productionStore.js';
 import { assertOtpVerifierSafe } from './otpVerifier.js';
 import {
-    makeResolution,
-    RESOLUTION_OWNER,
-    RESOLUTION_STATUS,
     recomputeCrmReadiness,
     deriveResolutionsFromFks,
 } from './reportContract.js';
@@ -78,8 +66,6 @@ import { getStoreDriver, startPgKeepWarm } from './db.js';
 import {
     pipelineMode,
     startPipelineWorker,
-    getPipelineStatus,
-    runReconcilerOnce,
 } from './jobQueue.js';
 import { asyncRoute } from './lib/asyncRoute.js';
 import {
@@ -108,14 +94,11 @@ import {
     getAvailableVenueProviders,
     getVenueProviderLabel,
 } from './lib/venueProviders.js';
-import { clientActivityLogger, connectedClients } from './middleware/clientActivity.js';
+import { clientActivityLogger } from './middleware/clientActivity.js';
 import { verifyInstallSignature } from './services/installSignature.js';
-import { buildHealthPayload } from './lib/health.js';
 import { runBootGuards } from './boot.js';
 import {
     generateForensicReport,
-    generateVisualEvidenceAssessment,
-    generateApplicationAssessment,
     buildFallbackReviewBrief,
 } from './services/aiAssessments.js';
 import { resolveSongIdentity } from './services/audioIdentity.js';
@@ -129,10 +112,6 @@ import {
     queueQuickIdentify,
     queueAdvancedProcessing,
     AUTO_ADVANCED,
-    lookupMusicBrainzIsrc,
-    buildFallbackVisualAnalysis,
-    buildApplicationAssessmentContext,
-    buildFallbackApplicationAssessment,
     findGoogleNearbyVenues,
     findFoursquareNearbyVenues,
     cleanString,
@@ -145,8 +124,8 @@ import userRouter from './routes/user.js';
 import mobileAuthRouter from './routes/mobileAuth.js';
 import mobileIdentityRouter from './routes/mobileIdentity.js';
 import portalRouter from './routes/portal.js';
+import adminRouter from './routes/admin.js';
 import { buildMobileSubmissionSummary } from './services/mobileSummary.js';
-import { buildCaseView, buildContributorPublicView, getContributorByInstall } from './services/caseView.js';
 import { buildReportView, findCaseForReport } from './services/evidencePackage.js';
 import { upload } from './lib/uploads.js';
 import { maskPhone } from './lib/phoneMask.js';
@@ -240,7 +219,7 @@ const swaggerOptions = {
             description: 'Backend server API documentation',
         },
     },
-    apis: [currentModuleFile], // Automatically generate spec from JSDoc blocks in this file
+    apis: [currentModuleFile, path.join(serverDir, 'routes', '*.js')], // JSDoc blocks in this file + routes/*.js
 };
 const swaggerSpecs = swaggerJsdoc(swaggerOptions);
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpecs));
@@ -542,164 +521,6 @@ const resolveAcceptedCaptureMimeType = ({ requestedMimeType, fallbackMimeType, f
     return null;
 };
 
-const looksLikeDegenerateVisualRefresh = (visualAnalysis) => {
-    if (!visualAnalysis) {
-        return true;
-    }
-
-    const summary = cleanString(visualAnalysis.summary || '');
-    return !visualAnalysis.visibleEquipment?.length
-        && !visualAnalysis.venueIdentitySignals?.length
-        && (!summary || summary.includes('no still frames were provided') || summary.includes('visual analysis cannot be performed'));
-};
-
-const getStoredFrameAssetsForSubmission = (data, submission) => {
-    const assetIds = Array.isArray(submission?.keyFrameAssetIds) && submission.keyFrameAssetIds.length
-        ? submission.keyFrameAssetIds
-        : Array.isArray(submission?.assetIds)
-            ? submission.assetIds
-            : [];
-
-    return assetIds
-        .map((assetId) => data.assets.find((asset) => asset.id === assetId) || null)
-        .filter((asset) => asset?.kind === 'video-frame')
-        .sort((left, right) => Number(left.metadata?.timestampSeconds || 0) - Number(right.metadata?.timestampSeconds || 0));
-};
-
-const buildStoredPeakWindows = ({ submission, reports = [], frameAssets = [] }) => {
-    const existingPeakWindows = submission?.visualAnalysis?.peakWindows
-        || reports.find((report) => Array.isArray(report.visualAnalysis?.peakWindows) && report.visualAnalysis.peakWindows.length)?.visualAnalysis?.peakWindows
-        || null;
-    if (existingPeakWindows?.length) {
-        return existingPeakWindows;
-    }
-
-    return frameAssets.map((asset, index) => ({
-        rank: Number(asset.metadata?.peakRank || index + 1),
-        startSeconds: Number(asset.metadata?.startSeconds || asset.metadata?.timestampSeconds || 0),
-        endSeconds: Number(asset.metadata?.endSeconds || asset.metadata?.timestampSeconds || 0),
-        timestampSeconds: Number(asset.metadata?.timestampSeconds || 0),
-        rms: Number(asset.metadata?.rms || 0),
-        relativeIntensity: Number(asset.metadata?.relativeIntensity || 0),
-        clipDurationSeconds: Number(asset.metadata?.clipDurationSeconds || submission?.durationSeconds || 0),
-    }));
-};
-
-const loadStoredSubmissionFrames = async (data, submission) => {
-    const frameAssets = getStoredFrameAssetsForSubmission(data, submission);
-    const frames = [];
-
-    for (const asset of frameAssets) {
-        const assetPath = await getAssetAbsolutePath(asset.id);
-        if (!assetPath) {
-            continue;
-        }
-
-        try {
-            const buffer = await fs.readFile(assetPath);
-            frames.push({
-                assetId: asset.id,
-                buffer,
-                mimeType: asset.mimeType || 'image/jpeg',
-                fileName: asset.fileName || `${asset.id}.jpg`,
-                timestampSeconds: Number(asset.metadata?.timestampSeconds || 0),
-                rank: Number(asset.metadata?.peakRank || 0),
-                relativeIntensity: Number(asset.metadata?.relativeIntensity || 0),
-            });
-        } catch (error) {
-            console.warn(`Stored frame read failed for ${asset.id}:`, error.message);
-        }
-    }
-
-    return {
-        frameAssets,
-        frames,
-    };
-};
-
-const findOrCreateVenueFromRecord = (data, record) => {
-    let venue = null;
-
-    if (record.venue_id) {
-        venue = data.venues.find((item) => item.id === record.venue_id) || null;
-    }
-
-    if (!venue && record.place_provider_id) {
-        venue = data.venues.find((item) => item.placeProviderId === record.place_provider_id) || null;
-    }
-
-    if (!venue && record.venue_name) {
-        venue = data.venues.find((item) => (
-            cleanString(item.name) === cleanString(record.venue_name)
-            && cleanString(item.address) === cleanString(record.address || item.address || '')
-        )) || null;
-    }
-
-    if (!venue && record.venue_name) {
-        venue = {
-            id: crypto.randomUUID(),
-            placeProviderId: record.place_provider_id || null,
-            fallbackKey: stableHash(`${cleanString(record.venue_name)}:${cleanString(record.address || '')}`).slice(0, 12),
-            name: record.venue_name,
-            address: record.address || '',
-            city: record.city || null,
-            latitude: record.latitude ? Number(record.latitude) : null,
-            longitude: record.longitude ? Number(record.longitude) : null,
-            createdAt: new Date().toISOString(),
-            lastSeenAt: new Date().toISOString()
-        };
-        data.venues.push(venue);
-    }
-
-    return venue;
-};
-
-const buildRewardsOverview = (data) => {
-    const totalEstimatedRecoverableValueInr = data.caseLedger.reduce((sum, entry) => sum + Number(entry.estimatedRecoverableValueInr || 0), 0);
-    const totalRealizedValueInr = data.caseLedger.reduce((sum, entry) => sum + Number(entry.realizedValueInr || 0), 0);
-    const heldRewardsInr = data.rewardLedger.filter((reward) => reward.status === 'held').reduce((sum, reward) => sum + Number(reward.amountInr || 0), 0);
-    const paidRewardsInr = data.rewardLedger.filter((reward) => reward.status === 'paid').reduce((sum, reward) => sum + Number(reward.amountInr || 0), 0);
-    const actionableCases = data.caseLedger.filter((entry) => entry.rewardEligible).length;
-    const confirmedCases = data.caseLedger.filter((entry) => {
-        const primaryReport = data.reports.find((report) => report.id === entry.primaryReportId);
-        return primaryReport?.analystStatus === 'confirmed';
-    }).length;
-    const duplicateRate = data.caseLedger.length
-        ? Number((data.caseLedger.filter((entry) => (entry.corroborationReportIds || []).length > 0).length / data.caseLedger.length).toFixed(2))
-        : 0;
-    const confirmationRate = actionableCases ? Number((confirmedCases / actionableCases).toFixed(2)) : 0;
-    const unlicensedHitRate = data.reports.length
-        ? Number((data.caseLedger.filter((entry) => entry.licenseStatus === 'unlicensed' || entry.licenseStatus === 'expired').length / data.reports.length).toFixed(2))
-        : 0;
-
-    return {
-        summary: {
-            contributors: data.contributors.length,
-            linkedInstalls: data.anonymousInstalls.filter((install) => install.contributorId).length,
-            actionableCases,
-            totalEstimatedRecoverableValueInr,
-            totalRealizedValueInr,
-            heldRewardsInr,
-            paidRewardsInr,
-            duplicateRate,
-            confirmationRate,
-            unlicensedHitRate
-        },
-        contributors: data.contributors
-            .map((contributor) => buildContributorPublicView(contributor, data))
-            .sort((left, right) => right.currentMonthRewardsInr - left.currentMonthRewardsInr),
-        recentCases: data.caseLedger
-            .slice()
-            .sort((left, right) => new Date(right.createdAt) - new Date(left.createdAt))
-            .slice(0, 10)
-            .map((entry) => buildCaseView(data, entry)),
-        recentRewards: data.rewardLedger
-            .slice()
-            .sort((left, right) => new Date(right.createdAt) - new Date(left.createdAt))
-            .slice(0, 10)
-    };
-};
-
 const parseMaybeJson = (value) => {
     if (value == null) {
         return null;
@@ -719,208 +540,6 @@ const parseMaybeJson = (value) => {
         return null;
     }
 };
-
-const toIdentifierList = (value) => (Array.isArray(value) ? value : [value])
-    .map((entry) => String(entry || '').trim())
-    .filter(Boolean);
-
-const findReportByIdentifier = (data, identifier) => data.reports.find((report) => report.id === identifier || report.reference === identifier) || null;
-
-const findSubmissionByIdentifier = (data, identifier) => data.submissions.find((submission) => submission.id === identifier || submission.reference === identifier) || null;
-
-const buildSongContextForAssessment = (submission, report) => submission?.songIdentity || {
-    title: report?.title || 'Unknown Track',
-    artist: report?.artist || 'Unknown Artist',
-    label: report?.label || 'Unknown Label',
-};
-
-const shouldUseAIForRescore = (useGemini = true) => useGemini && Boolean(config.groq_key);
-
-async function recomputeSubmissionAssessments({
-    data,
-    submission,
-    refreshVisualAnalysis = true,
-    useGemini = true,
-    requestedAt = new Date().toISOString(),
-}) {
-    if (!submission) {
-        throw new Error('Submission is required for rescore.');
-    }
-
-    const relatedReports = data.reports.filter((report) => report.submissionId === submission.id);
-    if (!relatedReports.length) {
-        throw new Error(`No reports found for submission ${submission.reference || submission.id}.`);
-    }
-
-    const contributor = submission.installId ? getContributorByInstall(data, submission.installId) : null;
-    const sourceAnalysis = submission.sourceAnalysis || relatedReports.find((report) => report.sourceAnalysis)?.sourceAnalysis || null;
-    const primaryReport = relatedReports[0];
-    const primaryVenue = primaryReport?.venueId ? data.venues.find((venue) => venue.id === primaryReport.venueId) || null : null;
-    const merchant = primaryReport?.merchantMasterId
-        ? data.merchantMaster.find((entry) => entry.id === primaryReport.merchantMasterId) || null
-        : null;
-    const song = buildSongContextForAssessment(submission, primaryReport);
-    const { frameAssets, frames } = await loadStoredSubmissionFrames(data, submission);
-    const peakWindows = buildStoredPeakWindows({ submission, reports: relatedReports, frameAssets });
-
-    let visualAnalysis = submission.visualAnalysis
-        || primaryReport.visualAnalysis
-        || buildFallbackVisualAnalysis({ peakWindows, sourceAnalysis, frames });
-    let visualAnalysisRefreshed = false;
-
-    if (refreshVisualAnalysis) {
-        let refreshedVisualAnalysis = null;
-
-        if (shouldUseAIForRescore(useGemini) && frames.length) {
-            refreshedVisualAnalysis = await generateVisualEvidenceAssessment({
-                frames,
-                peakWindows,
-                song,
-                venue: primaryVenue,
-                sourceAnalysis,
-            }).catch((error) => {
-                console.warn(`Visual rescore failed for ${submission.reference || submission.id}:`, error.message);
-                return null;
-            });
-        }
-
-        const normalizedRefresh = refreshedVisualAnalysis
-            ? {
-                ...refreshedVisualAnalysis,
-                peakWindows,
-            }
-            : null;
-
-        if (normalizedRefresh && !looksLikeDegenerateVisualRefresh(normalizedRefresh)) {
-            visualAnalysis = normalizedRefresh;
-            visualAnalysisRefreshed = true;
-        } else if (!visualAnalysis) {
-            visualAnalysis = {
-                ...buildFallbackVisualAnalysis({ peakWindows, sourceAnalysis, frames }),
-                peakWindows,
-            };
-        } else if (!visualAnalysis.peakWindows?.length) {
-            visualAnalysis = {
-                ...visualAnalysis,
-                peakWindows,
-            };
-        }
-    } else if (!visualAnalysis.peakWindows?.length) {
-        visualAnalysis = {
-            ...visualAnalysis,
-            peakWindows,
-        };
-    }
-
-    const reportSummaries = [];
-
-    for (const report of relatedReports) {
-        const venue = report.venueId ? data.venues.find((entry) => entry.id === report.venueId) || null : primaryVenue;
-        const reportMerchant = report.merchantMasterId
-            ? data.merchantMaster.find((entry) => entry.id === report.merchantMasterId) || null
-            : merchant;
-        const caseRecord = findCaseForReport(data, report.id);
-        const context = buildApplicationAssessmentContext({
-            data,
-            report,
-            submission,
-            venue,
-            merchant: reportMerchant,
-            caseRecord,
-            contributor,
-            sourceAnalysis: report.sourceAnalysis || sourceAnalysis,
-            visualAnalysis,
-            forensicSummary: report.forensicSummary || '',
-            radioEvidence: submission.radioEvidence || null,
-        });
-
-        const applicationAssessment = shouldUseAIForRescore(useGemini)
-            ? await generateApplicationAssessment({ context, frames }).catch((error) => {
-                console.warn(`Application rescore failed for ${report.reference || report.id}:`, error.message);
-                return buildFallbackApplicationAssessment(context);
-            })
-            : buildFallbackApplicationAssessment(context);
-
-        report.visualAnalysis = visualAnalysis;
-        report.applicationAssessment = applicationAssessment;
-        report.updatedAt = requestedAt;
-
-        reportSummaries.push({
-            reportId: report.id,
-            reference: report.reference,
-            locationContext: applicationAssessment.locationContext,
-            recommendedDisposition: applicationAssessment.recommendedDisposition,
-            privateSpaceRisk: applicationAssessment.privateSpaceRisk,
-            replayRisk: applicationAssessment.replayRisk,
-            farmingRisk: applicationAssessment.farmingRisk,
-            modelVersion: applicationAssessment.modelVersion,
-        });
-    }
-
-    submission.visualAnalysis = visualAnalysis;
-    submission.applicationAssessment = relatedReports[0]?.applicationAssessment || submission.applicationAssessment || null;
-    submission.updatedAt = requestedAt;
-
-    return {
-        submissionId: submission.id,
-        submissionReference: submission.reference || null,
-        reportCount: relatedReports.length,
-        visualAnalysisRefreshed,
-        visualAnalysisModelVersion: visualAnalysis?.modelVersion || null,
-        frameCount: frames.length,
-        reports: reportSummaries,
-    };
-}
-
-export const rescoreStoredEvidence = async ({
-    reportIdentifiers = [],
-    submissionIdentifiers = [],
-    refreshVisualAnalysis = true,
-    useGemini = true,
-} = {}) => mutatePlatformData(async (data) => {
-    const targetSubmissionIds = new Set();
-
-    toIdentifierList(reportIdentifiers).forEach((identifier) => {
-        const report = findReportByIdentifier(data, identifier);
-        if (!report) {
-            throw new Error(`Report ${identifier} was not found.`);
-        }
-        targetSubmissionIds.add(report.submissionId);
-    });
-
-    toIdentifierList(submissionIdentifiers).forEach((identifier) => {
-        const submission = findSubmissionByIdentifier(data, identifier);
-        if (!submission) {
-            throw new Error(`Submission ${identifier} was not found.`);
-        }
-        targetSubmissionIds.add(submission.id);
-    });
-
-    if (!targetSubmissionIds.size) {
-        throw new Error('Provide at least one report or submission identifier to rescore.');
-    }
-
-    const requestedAt = new Date().toISOString();
-    const summaries = [];
-
-    for (const submissionId of targetSubmissionIds) {
-        const submission = data.submissions.find((entry) => entry.id === submissionId) || null;
-        summaries.push(await recomputeSubmissionAssessments({
-            data,
-            submission,
-            refreshVisualAnalysis,
-            useGemini,
-            requestedAt,
-        }));
-    }
-
-    return {
-        rescoredAt: requestedAt,
-        submissionCount: summaries.length,
-        reportCount: summaries.reduce((sum, entry) => sum + Number(entry.reportCount || 0), 0),
-        summaries,
-    };
-});
 
 const PROTOTYPE_CASE_STAGES = ['New', 'Monitor / Enrich', 'Bad Case', 'Under Review', 'Agent Assignment', 'Ready For Legal', 'Recovery In Progress', 'Closed'];
 const PROTOTYPE_STAGE_TRANSITIONS = {
@@ -2228,8 +1847,6 @@ const buildPrototypeCaseView = (req, data, caseRecord) => {
     };
 };
 
-const getImportPayload = (req) => req.file?.buffer || req.body.csv || '';
-
 // Portal auth (/api/auth/*) + dashboard/reports/venues/case-packets/cases —
 // see routes/portal.js.
 app.use(portalRouter);
@@ -2349,33 +1966,9 @@ app.post('/api/mobile/capture/install', requireMobileAuth, asyncRoute(async (req
 // install endpoint). Platform-admin only; append-only identity_events records
 // who approved what. The previously active key is retired, never deleted —
 // historical signatures must remain verifiable against it.
-app.post('/api/admin/installs/:installId/keys/:keyId/approve', requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
-    const approved = await mutatePlatformData((data) => prodApproveDeviceKeyRotation(data, {
-        installId: req.params.installId,
-        keyRowId: req.params.keyId,
-        approvedBy: req.portalUser?.id || req.user?.id || 'platform_admin',
-    }));
-
-    if (!approved) {
-        return res.status(404).json({ error: 'No matching pending key for this install' });
-    }
-    res.json({
-        install_id: req.params.installId,
-        device_key_id: approved.id,
-        status: approved.status,
-        activated_at: approved.activated_at,
-    });
-}));
-
-// Key history for an install — admin visibility into enrollment/rotations.
-app.get('/api/admin/installs/:installId/keys', requireAuth, requirePlatformAdmin, async (req, res) => {
-    const data = await readPlatformData();
-    const keys = prodFindDeviceKeys(data, req.params.installId).map((row) => ({
-        ...row,
-        public_key: `${String(row.public_key || '').slice(0, 24)}…`,
-    }));
-    res.json({ install_id: req.params.installId, keys });
-});
+// Admin: device-key visibility/CSV imports/rewards/pipeline v2/rescore/health —
+// see routes/admin.js.
+app.use(adminRouter);
 
 // Mobile identity — OTP re-enrollment + signup phone verification
 // (/api/mobile/identity/*). See routes/mobileIdentity.js.
@@ -3377,471 +2970,6 @@ app.post('/api/authority-prototype/cases/:id/resolve-field', async (req, res) =>
 // Backfill ISRC + MusicBrainz ID for existing reports that were written before the
 // isrc/musicbrainz_id schema fields existed. Runs MusicBrainz lookups for every
 // production report where isrc is null/undefined and a title+artist is known.
-app.post('/api/admin/v2/backfill-isrc', async (req, res) => {
-    const data = await readPlatformData();
-    const reports = data.production?.reports || [];
-    const targets = reports.filter((r) => !r.isrc && r.title && r.title !== 'Unknown Track');
-    const results = [];
-
-    for (const report of targets) {
-        const mb = await lookupMusicBrainzIsrc(report.title, report.artist);
-        if (!mb) {
-            results.push({ id: report.id, title: report.title, result: 'not_found' });
-            continue;
-        }
-        await mutatePlatformData((draft) => {
-            const r = (draft.production?.reports || []).find((entry) => entry.id === report.id);
-            if (!r) return;
-            r.isrc = mb.isrc;
-            r.musicbrainz_id = mb.mbid;
-            r.matched_track_id = mb.mbid;
-            r.matched_track_resolution = makeResolution({
-                status: RESOLUTION_STATUS.RESOLVED,
-                owner: RESOLUTION_OWNER.PIPELINE,
-                reason: 'isrc_resolved_via_musicbrainz_backfill',
-                resolved_at: new Date().toISOString(),
-                value: mb.mbid,
-                resolved_value: mb.isrc,
-            });
-            r.crm_readiness = recomputeCrmReadiness(r);
-            r.updated_at = new Date().toISOString();
-        });
-        results.push({ id: report.id, title: report.title, isrc: mb.isrc, mbid: mb.mbid, result: 'resolved' });
-    }
-
-    res.json({ backfilled: results.filter((r) => r.result === 'resolved').length, total: targets.length, results });
-});
-
-app.post('/api/admin/catalog/import', requireAuth, requirePlatformAdmin, upload.single('file'), async (req, res) => {
-    try {
-        const records = readCsvRecords(getImportPayload(req));
-        const inserted = await mutatePlatformData((data) => {
-            const created = records.map((record) => ({
-                id: crypto.randomUUID(),
-                orgId: data.orgs.find((org) => org.slug === record.org_slug)?.id || null,
-                title: record.title,
-                artist: record.artist,
-                isrc: record.isrc || null,
-                externalIds: record.external_ids ? [record.external_ids] : [],
-                activeFrom: record.active_from || new Date().toISOString().slice(0, 10),
-                activeTo: record.active_to || null,
-                createdAt: new Date().toISOString()
-            })).filter((record) => record.orgId && record.title && record.artist);
-            data.catalogTracks.push(...created);
-            return created.length;
-        });
-
-        res.json({ imported: inserted });
-    } catch (error) {
-        res.status(400).json({ error: error.message });
-    }
-});
-
-app.post('/api/admin/rights/import', requireAuth, requirePlatformAdmin, upload.single('file'), async (req, res) => {
-    try {
-        const records = readCsvRecords(getImportPayload(req));
-        const updated = await mutatePlatformData((data) => {
-            let count = 0;
-            for (const record of records) {
-                const org = data.orgs.find((item) => item.slug === record.slug);
-                if (!org) {
-                    continue;
-                }
-                org.type = record.type || org.type;
-                org.name = record.name || org.name;
-                org.portalSettings = {
-                    ...org.portalSettings,
-                    proCode: record.pro_code || org.portalSettings?.proCode || null
-                };
-                count += 1;
-            }
-            return count;
-        });
-
-        res.json({ imported: updated });
-    } catch (error) {
-        res.status(400).json({ error: error.message });
-    }
-});
-
-app.post('/api/admin/venue-coverage/import', requireAuth, requirePlatformAdmin, upload.single('file'), async (req, res) => {
-    try {
-        const records = readCsvRecords(getImportPayload(req));
-        const imported = await mutatePlatformData((data) => {
-            let count = 0;
-            for (const record of records) {
-                const org = data.orgs.find((item) => item.slug === record.org_slug);
-                if (!org) {
-                    continue;
-                }
-
-                let venue = data.venues.find((item) => item.placeProviderId === record.place_provider_id);
-                if (!venue && record.venue_name) {
-                    venue = {
-                        id: crypto.randomUUID(),
-                        placeProviderId: record.place_provider_id || null,
-                        fallbackKey: record.venue_name ? stableHash(record.venue_name.toLowerCase()) : null,
-                        name: record.venue_name,
-                        address: record.address || '',
-                        city: record.city || null,
-                        latitude: record.latitude ? Number(record.latitude) : null,
-                        longitude: record.longitude ? Number(record.longitude) : null,
-                        createdAt: new Date().toISOString(),
-                        lastSeenAt: new Date().toISOString()
-                    };
-                    data.venues.push(venue);
-                }
-
-                if (!venue) {
-                    continue;
-                }
-
-                data.venueCoverage.push({
-                    id: crypto.randomUUID(),
-                    venueId: venue.id,
-                    orgId: org.id,
-                    coverageType: record.coverage_type || 'performance',
-                    validFrom: record.valid_from || new Date().toISOString().slice(0, 10),
-                    validTo: record.valid_to || null,
-                    source: 'admin-import',
-                    createdAt: new Date().toISOString()
-                });
-                count += 1;
-            }
-            return count;
-        });
-
-        res.json({ imported });
-    } catch (error) {
-        res.status(400).json({ error: error.message });
-    }
-});
-
-app.post('/api/admin/merchant-master/import', requireAuth, requirePlatformAdmin, upload.single('file'), async (req, res) => {
-    try {
-        const records = readCsvRecords(getImportPayload(req));
-        const imported = await mutatePlatformData((data) => {
-            let count = 0;
-            for (const record of records) {
-                const venue = findOrCreateVenueFromRecord(data, record);
-                if (!venue) {
-                    continue;
-                }
-
-                const existing = data.merchantMaster.find((merchant) => merchant.venueId === venue.id)
-                    || (record.gstin ? data.merchantMaster.find((merchant) => merchant.gstin === record.gstin) : null);
-
-                const next = existing || {
-                    id: crypto.randomUUID(),
-                    venueId: venue.id,
-                    placeProviderId: venue.placeProviderId || null,
-                    createdAt: new Date().toISOString()
-                };
-
-                next.venueId = venue.id;
-                next.placeProviderId = record.place_provider_id || venue.placeProviderId || null;
-                next.venueName = record.venue_name || venue.name;
-                next.address = record.address || venue.address || '';
-                next.city = record.city || venue.city || null;
-                next.legalEntityName = record.legal_entity_name || next.legalEntityName || null;
-                next.gstin = record.gstin || next.gstin || null;
-                next.cityTier = record.city_tier || next.cityTier || getCityTier(next.city || '');
-                next.venueType = record.venue_type || next.venueType || inferVenueType(next);
-                next.hotelStarClass = record.hotel_star_class ? Number(record.hotel_star_class) : next.hotelStarClass || null;
-                next.outletCount = record.outlet_count ? Number(record.outlet_count) : next.outletCount || 1;
-                next.eventCapability = record.event_capability || next.eventCapability || 'standard';
-                next.rightsLayersApplicable = record.rights_layers
-                    ? record.rights_layers.split('|').map((value) => value.trim()).filter(Boolean)
-                    : next.rightsLayersApplicable || ['label', 'collective'];
-                next.updatedAt = new Date().toISOString();
-
-                if (!existing) {
-                    data.merchantMaster.push(next);
-                }
-
-                count += 1;
-            }
-            return count;
-        });
-
-        res.json({ imported });
-    } catch (error) {
-        res.status(400).json({ error: error.message });
-    }
-});
-
-app.post('/api/admin/license-status/import', requireAuth, requirePlatformAdmin, upload.single('file'), async (req, res) => {
-    try {
-        const records = readCsvRecords(getImportPayload(req));
-        const imported = await mutatePlatformData((data) => {
-            let count = 0;
-            for (const record of records) {
-                const org = data.orgs.find((item) => item.slug === record.org_slug);
-                const venue = findOrCreateVenueFromRecord(data, record);
-                if (!org || !venue) {
-                    continue;
-                }
-
-                const existing = data.licenseStatus.find((entry) => (
-                    entry.venueId === venue.id
-                    && entry.orgId === org.id
-                    && (record.rights_layer ? entry.rightsLayer === record.rights_layer : true)
-                ));
-
-                const next = existing || {
-                    id: crypto.randomUUID(),
-                    venueId: venue.id,
-                    orgId: org.id,
-                    createdAt: new Date().toISOString()
-                };
-
-                next.venueId = venue.id;
-                next.orgId = org.id;
-                next.rightsLayer = record.rights_layer || next.rightsLayer || org.type;
-                next.status = record.status || next.status || 'unknown';
-                next.evidenceSource = record.evidence_source || next.evidenceSource || 'admin-import';
-                next.validFrom = record.valid_from || next.validFrom || null;
-                next.validTo = record.valid_to || next.validTo || null;
-                next.lastVerifiedAt = record.last_verified_at || new Date().toISOString();
-                next.updatedAt = new Date().toISOString();
-
-                if (!existing) {
-                    data.licenseStatus.push(next);
-                }
-
-                count += 1;
-            }
-            return count;
-        });
-
-        res.json({ imported });
-    } catch (error) {
-        res.status(400).json({ error: error.message });
-    }
-});
-
-app.post('/api/admin/tariffs/import', requireAuth, requirePlatformAdmin, upload.single('file'), async (req, res) => {
-    try {
-        const records = readCsvRecords(getImportPayload(req));
-        const imported = await mutatePlatformData((data) => {
-            let count = 0;
-            for (const record of records) {
-                const org = record.org_slug ? data.orgs.find((item) => item.slug === record.org_slug) || null : null;
-                const existing = data.tariffTable.find((entry) => (
-                    entry.id === record.id
-                    || (
-                        entry.orgId === (org?.id || entry.orgId)
-                        && entry.rightsLayer === (record.rights_layer || entry.rightsLayer)
-                        && entry.venueType === (record.venue_type || entry.venueType)
-                        && entry.cityTier === (record.city_tier || entry.cityTier)
-                        && entry.basis === (record.basis || entry.basis)
-                    )
-                ));
-
-                const next = existing || {
-                    id: record.id || crypto.randomUUID(),
-                    createdAt: new Date().toISOString()
-                };
-
-                next.orgId = org?.id || next.orgId || null;
-                next.rightsLayer = record.rights_layer || next.rightsLayer || 'collective';
-                next.venueType = record.venue_type || next.venueType || 'restaurant_bar_lounge';
-                next.cityTier = record.city_tier || next.cityTier || 'tier_1';
-                next.basis = record.basis || next.basis || 'annual';
-                next.minimumFeeInr = record.minimum_fee_inr ? Number(record.minimum_fee_inr) : Number(next.minimumFeeInr || 0);
-                next.sourceUrl = record.source_url || next.sourceUrl || null;
-                next.effectiveFrom = record.effective_from || next.effectiveFrom || new Date().toISOString().slice(0, 10);
-                next.effectiveTo = record.effective_to || next.effectiveTo || null;
-                next.notes = record.notes || next.notes || '';
-
-                if (!existing) {
-                    data.tariffTable.push(next);
-                }
-
-                count += 1;
-            }
-            return count;
-        });
-
-        res.json({ imported });
-    } catch (error) {
-        res.status(400).json({ error: error.message });
-    }
-});
-
-app.get('/api/admin/abuse-queue', requireAuth, requirePlatformAdmin, async (req, res) => {
-    const data = await readPlatformData();
-    const abuseInstalls = (data.production?.device_installs || [])
-        .filter((install) => (install.abuse_score || 0) >= 25)
-        .sort((left, right) => (right.abuse_score || 0) - (left.abuse_score || 0));
-    const rejectedSubmissions = (data.production?.submissions || []).filter((submission) => submission.status === 'rejected_abuse');
-
-    res.json({
-        installs: abuseInstalls,
-        rejectedSubmissions
-    });
-});
-
-app.get('/api/admin/rewards/overview', requireAuth, requirePlatformAdmin, async (req, res) => {
-    const data = await readPlatformData();
-    res.json(buildRewardsOverview(data));
-});
-
-// Phase 2 trigger: run the deferred advanced pass (Demucs + full forensic
-// analysis) on a v2 submission. Enriches the existing Phase 1 quick-ID report in
-// place — does NOT delete it, so the song stays even if the heavy pass re-IDs.
-// Safe to re-run (re-enriches). Demucs backend is chosen by DEMUCS_BACKEND.
-app.post('/api/admin/v2/submissions/:id/process-advanced', requireAuth, requirePlatformAdmin, async (req, res) => {
-    try {
-        const submissionId = req.params.id;
-        const data = await readPlatformData();
-        const sub = prodFindSubmission(data, submissionId);
-        if (!sub) throw new Error(`Production submission not found: ${submissionId}`);
-        queueAdvancedProcessing(submissionId);
-        res.json({ queued: true, submission_id: submissionId, demucs_backend: process.env.DEMUCS_BACKEND || 'local' });
-    } catch (error) {
-        res.status(400).json({ error: error.message });
-    }
-});
-
-// Batch Phase 2: trigger advanced processing for every submission still awaiting
-// it (status 'identified' or 'needs_advanced'). Optional ?status= filter.
-app.post('/api/admin/v2/process-advanced/batch', requireAuth, requirePlatformAdmin, async (req, res) => {
-    try {
-        const data = await readPlatformData();
-        const wanted = req.query.status
-            ? new Set(String(req.query.status).split(','))
-            : new Set(['identified', 'needs_advanced']);
-        const pending = (data.production?.submissions || []).filter((s) => wanted.has(s.status));
-        pending.forEach((s) => queueAdvancedProcessing(s.id));
-        res.json({ queued: pending.length, references: pending.map((s) => s.reference), demucs_backend: process.env.DEMUCS_BACKEND || 'local' });
-    } catch (error) {
-        res.status(400).json({ error: error.message });
-    }
-});
-
-// Pipeline visibility: queue depths, DLQ retention counts, reconciler stats.
-// In queue mode the DLQ queues holding jobs = submissions that exhausted
-// retries and need a human look (the submission row also carries status
-// 'failed' + processingError from the last attempt).
-app.get('/api/admin/v2/pipeline', requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
-    res.json(await getPipelineStatus());
-}));
-
-// Manual reconciler sweep — same logic the worker runs on its interval.
-// Useful right after an incident instead of waiting for the next tick.
-app.post('/api/admin/v2/pipeline/reconcile', requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
-    if (pipelineMode() !== 'queue') {
-        return res.status(409).json({ error: 'Reconciler requires PIPELINE_MODE=queue (inline mode recovery is the process-advanced batch endpoint)' });
-    }
-    res.json(await runReconcilerOnce());
-}));
-
-// Fleet-wide adoption audit for the GPS-track-signing / venue-commitment
-// hardening: counts derived directly from what each finalize call actually
-// verified (see /api/mobile/v2/capture/submissions/:id/finalize), not
-// inferred from client version or indirect signals. `*_supported` = the
-// client build sent the key at all; the bare flag = it sent a real,
-// verified value for that capture.
-app.get('/api/admin/v2/hardening-summary', requireAuth, requirePlatformAdmin, async (req, res) => {
-    const data = await readPlatformData();
-    const finalized = (data.production?.submissions || []).filter((s) => s.has_valid_signature);
-
-    const countWhere = (pred) => finalized.filter(pred).length;
-
-    res.json({
-        total_finalized_submissions: finalized.length,
-        gps_track_signed: {
-            client_supported: countWhere((s) => s.gps_track_signed_supported),
-            verified: countWhere((s) => s.gps_track_signed),
-        },
-        venue_committed: {
-            client_supported: countWhere((s) => s.venue_committed_supported),
-            verified: countWhere((s) => s.venue_committed),
-        },
-        by_submission: finalized
-            .map((s) => ({
-                submission_id: s.id,
-                reference: s.reference,
-                install_id: s.install_id,
-                created_at: s.created_at,
-                gps_track_signed_supported: Boolean(s.gps_track_signed_supported),
-                gps_track_signed: Boolean(s.gps_track_signed),
-                venue_committed_supported: Boolean(s.venue_committed_supported),
-                venue_committed: Boolean(s.venue_committed),
-            }))
-            .sort((a, b) => new Date(b.created_at) - new Date(a.created_at)),
-    });
-});
-
-// Back-compat alias: /reprocess now means "run advanced processing in place".
-app.post('/api/admin/v2/submissions/:id/reprocess', requireAuth, requirePlatformAdmin, async (req, res) => {
-    try {
-        const submissionId = req.params.id;
-        const data = await readPlatformData();
-        if (!prodFindSubmission(data, submissionId)) throw new Error(`Production submission not found: ${submissionId}`);
-        queueAdvancedProcessing(submissionId);
-        res.json({ queued: true, submission_id: submissionId });
-    } catch (error) {
-        res.status(400).json({ error: error.message });
-    }
-});
-
-app.post('/api/admin/reports/:id/rescore', requireAuth, requirePlatformAdmin, async (req, res) => {
-    try {
-        const summary = await rescoreStoredEvidence({
-            reportIdentifiers: [req.params.id],
-            refreshVisualAnalysis: req.body?.refreshVisualAnalysis !== false,
-            useGemini: req.body?.useGemini !== false,
-        });
-
-        res.json(summary);
-    } catch (error) {
-        res.status(400).json({ error: error.message });
-    }
-});
-
-/**
- * @swagger
- * /api/admin/health/dependencies:
- *   get:
- *     summary: Retrieve health dependencies
- *     description: Returns the status of required services like ACRCloud, Foursquare, Gemini, etc.
- *     tags:
- *       - Admin
- *     responses:
- *       200:
- *         description: OK
- */
-app.get('/api/admin/health/dependencies', requireAuth, requirePlatformAdmin, async (req, res) => {
-    res.json({
-        ...(await buildHealthPayload({ ffmpegPath })),
-        demoAccounts: process.env.NODE_ENV === 'production' ? [] : await listDemoUsers()
-    });
-});
-
-app.get('/api/admin/client-activity', requireAuth, requirePlatformAdmin, (req, res) => {
-    const clients = Array.from(connectedClients.values())
-        .sort((a, b) => new Date(b.lastSeenAt).getTime() - new Date(a.lastSeenAt).getTime())
-        .map((client) => ({
-            ...client,
-            routes: Object.entries(client.routes || {})
-                .sort((a, b) => b[1] - a[1])
-                .reduce((summary, [routeFamily, count]) => {
-                    summary[routeFamily] = count;
-                    return summary;
-                }, {}),
-        }));
-
-    res.json({
-        generatedAt: new Date().toISOString(),
-        loggingEnabled: clientActivityLoggingEnabled,
-        logFile: clientActivityLoggingEnabled ? clientActivityLogFile : null,
-        clientCount: clients.length,
-        clients,
-    });
-});
-
 const PORT = process.env.PORT || 3001;
 
 if (isMainModule) {
