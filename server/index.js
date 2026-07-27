@@ -3,8 +3,6 @@ import cors from 'cors';
 import multer from 'multer';
 import dotenv from 'dotenv';
 import crypto from 'crypto';
-import fetch from 'node-fetch';
-import FormData from 'form-data';
 import { spawn } from 'child_process';
 import fs from 'fs/promises';
 import path from 'path';
@@ -95,12 +93,10 @@ import {
     runReconcilerOnce,
 } from './jobQueue.js';
 import { asyncRoute } from './lib/asyncRoute.js';
-import { rewritePythonStemUrl, sendUpstreamResponse } from './lib/httpUpstream.js';
 import {
     MAX_UPLOAD_BYTES,
     config,
     ffmpegPath,
-    pythonAiBaseUrl,
     CAPTURE_POLICY,
     CLOCK_SKEW_TOLERANCE_MS,
     AI_TIMEOUT_MS,
@@ -158,6 +154,8 @@ import {
     summarizeRadioEntry,
 } from './pipeline/index.js';
 import healthRouter from './routes/health.js';
+import pythonProxyRouter from './routes/pythonProxy.js';
+import { upload } from './lib/uploads.js';
 
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
 const currentModuleFile = fileURLToPath(import.meta.url);
@@ -195,8 +193,8 @@ if (process.env.ENABLE_THROW_TEST === '1') {
     app.get('/__throwtest', asyncRoute(async () => { throw new Error('boom (wrapped)'); }));
     app.get('/__throwtest-raw', async () => { throw new Error('boom (unwrapped — guard must keep process alive)'); });
 }
-// Small payloads (CSV imports, legacy web captures) stay on memory storage.
-const upload = multer({ storage: multer.memoryStorage() });
+// Small payloads (CSV imports, legacy web captures) use the shared memory-storage
+// multer instance — see lib/uploads.js.
 // Videos go to disk temp files — buffering whole 20–30MB captures in RAM per
 // concurrent upload was the A2 memory-pressure risk in the migration plan.
 const videoUpload = multer({
@@ -265,70 +263,9 @@ app.use('/media', express.static(MEDIA_DIR));
 // Health check endpoints (/health, /api/health) — see routes/health.js
 app.use(healthRouter);
 
-app.get('/python/health', async (req, res) => {
-    try {
-        const upstreamResponse = await fetch(`${pythonAiBaseUrl}/health`);
-        await sendUpstreamResponse(res, upstreamResponse);
-    } catch (error) {
-        res.status(502).json({
-            error: 'Python AI service is unreachable',
-            details: error.message
-        });
-    }
-});
-
-app.post('/python/api/isolate', upload.single('audio'), async (req, res) => {
-    if (!req.file) {
-        return res.status(400).json({ error: 'No audio file provided' });
-    }
-
-    try {
-        const formData = new FormData();
-        formData.append('audio', req.file.buffer, {
-            filename: req.file.originalname || 'input.webm',
-            contentType: req.file.mimetype || 'application/octet-stream'
-        });
-
-        const upstreamResponse = await fetch(`${pythonAiBaseUrl}/api/isolate`, {
-            method: 'POST',
-            headers: formData.getHeaders(),
-            body: formData
-        });
-
-        const contentType = upstreamResponse.headers.get('content-type') || '';
-        if (!contentType.includes('application/json')) {
-            await sendUpstreamResponse(res, upstreamResponse);
-            return;
-        }
-
-        const payload = await upstreamResponse.json();
-        if (payload?.stems && typeof payload.stems === 'object') {
-            payload.stems = Object.fromEntries(
-                Object.entries(payload.stems).map(([stem, url]) => [stem, rewritePythonStemUrl(req, url, pythonAiBaseUrl)])
-            );
-        }
-
-        res.status(upstreamResponse.status).json(payload);
-    } catch (error) {
-        res.status(502).json({
-            error: 'Python AI isolate proxy failed',
-            details: error.message
-        });
-    }
-});
-
-app.get('/python/separated/:jobId/:fileName', async (req, res) => {
-    try {
-        const upstreamPath = `${pythonAiBaseUrl}/separated/${encodeURIComponent(req.params.jobId)}/${encodeURIComponent(req.params.fileName)}`;
-        const upstreamResponse = await fetch(upstreamPath);
-        await sendUpstreamResponse(res, upstreamResponse);
-    } catch (error) {
-        res.status(502).json({
-            error: 'Python AI media proxy failed',
-            details: error.message
-        });
-    }
-});
+// Python AI proxy endpoints (/python/health, /python/api/isolate,
+// /python/separated/:jobId/:fileName) — see routes/pythonProxy.js.
+app.use(pythonProxyRouter);
 
 // Song identification endpoint
 app.post('/api/identify', upload.single('audio'), async (req, res) => {
