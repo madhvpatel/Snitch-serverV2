@@ -372,7 +372,7 @@ export const makeCase = ({
     updatedAt: now(),
 });
 
-// caseEvents — append-only timeline: stage/status transitions, chain of custody,
+// caseEvents — operational timeline: stage/status transitions, custody-related actions,
 // identifier proposals/approvals, analyst notes. Replaces the scattered
 // auditTrail / chainOfCustody / readiness_reasons arrays with one log.
 export const makeCaseEvent = ({

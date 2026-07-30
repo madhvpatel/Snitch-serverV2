@@ -112,6 +112,12 @@ export function validateProductionSecurityConfig(env = process.env) {
     if (!['local', 'replicate'].includes(String(env.FACE_BLUR_BACKEND || 'local').toLowerCase())) {
         throw new Error('Refusing to start in production with an unsupported FACE_BLUR_BACKEND.');
     }
+    if (!String(env.RELEASE_SHA || '').trim()) {
+        throw new Error('Refusing to start in production without RELEASE_SHA for evidence/software version attribution.');
+    }
+    if (!['evidence-contract-v1', 'evidence-contract-v2'].includes(String(env.MIN_EVIDENCE_CONTRACT_VERSION || ''))) {
+        throw new Error('Refusing to start in production without an explicit supported MIN_EVIDENCE_CONTRACT_VERSION.');
+    }
 
     const portalTtl = parseDurationSeconds(env.PORTAL_JWT_TTL || '30m');
     const mobileTtl = parseDurationSeconds(env.MOBILE_JWT_TTL || '12h');

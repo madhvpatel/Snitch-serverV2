@@ -17,6 +17,7 @@ import {
 } from '../platformStore.js';
 import { isDirectPilotPg, mutatePilotData } from '../repositories/pilotPgRepository.js';
 import { buildDeterministicObjectKey, getObjectStorage } from '../storage/objectStorage.js';
+import { appendCustodyEvent, CUSTODY_EVENT, recordAssetDerivation } from '../evidence/custody.js';
 import crypto from 'node:crypto';
 import {
     analyzeAudioSource,
@@ -54,12 +55,28 @@ const bufferToDataUrl = (buffer, mimeType) => (
         : null
 );
 
+let ffmpegVersionPromise = null;
+const resolveFfmpegVersion = () => {
+    if (!ffmpegVersionPromise) {
+        ffmpegVersionPromise = new Promise((resolve) => {
+            const process = spawn(ffmpegPath, ['-version']);
+            let output = '';
+            process.stdout.on('data', (chunk) => { output += chunk.toString('utf8'); });
+            process.on('error', () => resolve('unavailable'));
+            process.on('close', () => resolve(output.split(/\r?\n/)[0]?.trim() || 'unavailable'));
+        });
+    }
+    return ffmpegVersionPromise;
+};
+
 const saveStemAssetsFromDeconstruction = async ({
     submissionId,
     reference,
     deconstructionResult,
     metadata = {},
     stageVersion = 1,
+    parentAsset = null,
+    isolationPass = null,
 }) => Object.fromEntries(await Promise.all(
     Object.entries(deconstructionResult.stems).map(async ([stem, artifact]) => ([
         stem,
@@ -77,6 +94,21 @@ const saveStemAssetsFromDeconstruction = async ({
                 pythonJobId: deconstructionResult.jobId,
                 stageVersion,
                 assetSlot: `stem-${stem}`,
+                lineage: {
+                    parentAssets: parentAsset ? [{ id: parentAsset.id, sha256: parentAsset.sha256 }] : [],
+                    stageName: 'demucs_stem_separation',
+                    toolName: 'demucs',
+                    toolVersion: deconstructionResult.toolVersion || null,
+                    provider: deconstructionResult.executionProvider || null,
+                    modelVersion: deconstructionResult.model || null,
+                    parameters: {
+                        stem,
+                        preferred_stem: deconstructionResult.preferredStem || null,
+                        isolation_pass: isolationPass,
+                        device: deconstructionResult.device || null,
+                        runtime_versions: deconstructionResult.runtimeVersions || {},
+                    },
+                },
                 ...metadata,
             },
         }),
@@ -89,11 +121,11 @@ const saveStemAssetsFromDeconstruction = async ({
 // record augmented with { productionId } — callers store productionId on the
 // production report/submission. data.assets remains the physical byte ledger.
 const saveProductionAsset = async ({ buffer, fileName, mimeType, kind, metadata = {}, sha256 = null }) => {
+    const digest = sha256 || crypto.createHash('sha256').update(buffer).digest('hex');
     if (isDirectPilotPg()) {
         const submissionId = metadata.submissionId ?? metadata.submission_id;
         const stageVersion = Number(metadata.stageVersion || 1);
         const assetSlot = metadata.assetSlot || kind;
-        const digest = sha256 || crypto.createHash('sha256').update(buffer).digest('hex');
         const assetId = `asset_${crypto.createHash('sha256').update(`${submissionId}:advanced:v${stageVersion}:${assetSlot}`).digest('hex').slice(0, 32)}`;
         const objectKey = buildDeterministicObjectKey({
             kind,
@@ -105,21 +137,66 @@ const saveProductionAsset = async ({ buffer, fileName, mimeType, kind, metadata 
             mimeType,
         });
         const stored = await getObjectStorage().putBuffer({ key: objectKey, buffer, contentType: mimeType });
-        const prodAsset = await mutatePilotData({ submissionId }, (draft) => prodInsertAsset(draft, {
-            id: assetId,
-            kind,
-            storage_provider: stored.provider,
-            bucket: stored.bucket,
-            object_key: stored.key,
-            file_name: fileName,
-            mime_type: mimeType,
-            size_bytes: stored.sizeBytes,
-            sha256: stored.sha256,
-            state: 'ready',
-            stage_version: stageVersion,
-            idempotency_key: `${submissionId}:advanced:v${stageVersion}:${assetSlot}`,
-            metadata: { ...metadata, submission_id: submissionId },
-        }));
+        if (stored.sha256 !== digest) {
+            throw new Error(`Derived ${kind} object hash does not match created bytes`);
+        }
+        const prodAsset = await mutatePilotData({ submissionId }, async (draft, client) => {
+            const row = prodInsertAsset(draft, {
+                id: assetId,
+                kind,
+                storage_provider: stored.provider,
+                bucket: stored.bucket,
+                object_key: stored.key,
+                file_name: fileName,
+                mime_type: mimeType,
+                size_bytes: stored.sizeBytes,
+                sha256: stored.sha256,
+                state: 'ready',
+                stage_version: stageVersion,
+                idempotency_key: `${submissionId}:advanced:v${stageVersion}:${assetSlot}`,
+                metadata: { ...metadata, lineage: undefined, submission_id: submissionId },
+                retention_state: 'retained',
+                legal_hold_status: 'none',
+                deletion_status: 'not_requested',
+            });
+            const lineage = metadata.lineage || {};
+            if (client) {
+                const parentAssets = Array.isArray(lineage.parentAssets) ? lineage.parentAssets : [];
+                await recordAssetDerivation(client, {
+                    submissionId,
+                    parentAssetIds: parentAssets.map((entry) => entry.id).filter(Boolean),
+                    childAssetId: row.id,
+                    stageName: lineage.stageName || 'advanced_processing',
+                    stageVersion,
+                    toolName: lineage.toolName || 'snitch-worker',
+                    toolVersion: lineage.toolVersion || null,
+                    provider: lineage.provider || null,
+                    modelVersion: lineage.modelVersion || null,
+                    inputHashes: parentAssets.map((entry) => ({ asset_id: entry.id, sha256: entry.sha256 || null })),
+                    outputSha256: row.sha256,
+                    parameters: lineage.parameters || {},
+                    startedAt: lineage.startedAt || null,
+                    completedAt: new Date().toISOString(),
+                });
+                await appendCustodyEvent(client, {
+                    submissionId,
+                    eventType: CUSTODY_EVENT.ARTIFACT_DERIVED,
+                    actorType: 'worker',
+                    actorId: process.env.WORKER_INSTANCE_ID || `worker-${process.pid}`,
+                    objectType: 'asset',
+                    objectId: row.id,
+                    objectSha256: row.sha256,
+                    idempotencyKey: `${submissionId}:derived:${row.id}:${row.sha256}`,
+                    payload: {
+                        kind,
+                        stage_name: lineage.stageName || 'advanced_processing',
+                        stage_version: stageVersion,
+                        parent_asset_ids: parentAssets.map((entry) => entry.id).filter(Boolean),
+                    },
+                });
+            }
+            return row;
+        });
         return {
             id: prodAsset.id,
             productionId: prodAsset.id,
@@ -139,10 +216,10 @@ const saveProductionAsset = async ({ buffer, fileName, mimeType, kind, metadata 
         file_name: asset.fileName,
         mime_type: asset.mimeType,
         size_bytes: asset.sizeBytes,
-        sha256,
+        sha256: digest,
         metadata: { ...metadata, submission_id: metadata.submissionId ?? metadata.submission_id ?? null },
     }));
-    return { ...asset, productionId: prodAsset.id };
+    return { ...asset, sha256: digest, productionId: prodAsset.id };
 };
 
 const loadHistoricalStemJobs = async ({ data, submissionId }) => {
@@ -286,7 +363,10 @@ const requestAudioDeconstruction = async ({ audioBuffer, fileName = 'input.wav',
 
     return {
         provider: 'demucs',
+        executionProvider: 'local-python',
         model: payload.model || null,
+        toolVersion: payload.tool_version || null,
+        runtimeVersions: payload.runtime_versions || {},
         device: payload.device || null,
         jobId: payload.job_id || null,
         preferredStem,
@@ -459,7 +539,7 @@ const buildFallbackForensicSummary = (song, submission) => [
     `- Clip captured for ${submission.durationSeconds.toFixed(1)} seconds.`,
     song?.title ? `- Identified track candidate: ${song.title} by ${song.artist}.` : '- Track identification is unavailable.',
     `- Recorder clock skew stayed within ${Math.round(Math.max(Math.abs(submission.measuredStartOffsetMs || 0), Math.abs(submission.measuredEndOffsetMs || 0)))}ms.`,
-    `Conclusion: Evidence package is ready for analyst review.`
+    'Conclusion: Capture-derived signals are available for analyst review; legal sufficiency is not assessed.'
 ].join('\n');
 
 // Core evidence pipeline shared by both legacy and v2 processing paths.
@@ -477,8 +557,28 @@ const runEvidencePipeline = async ({
     bestSongIdentity: initialBestSongIdentity,
     venue,
     stageVersion = 1,
+    rawAsset = null,
 }) => {
+    const ffmpegVersion = await resolveFfmpegVersion();
     const audioBuffer = await extractAudioFromFile(rawAssetPath);
+    const audioAsset = await saveProductionAsset({
+        buffer: audioBuffer,
+        fileName: `${reference}.wav`,
+        mimeType: 'audio/wav',
+        kind: 'derived-audio',
+        metadata: {
+            submissionId,
+            stageVersion,
+            assetSlot: 'derived-audio',
+            lineage: {
+                parentAssets: rawAsset ? [{ id: rawAsset.id, sha256: rawAsset.sha256 }] : [],
+                stageName: 'ffmpeg_audio_extract',
+                toolName: 'ffmpeg',
+                toolVersion: ffmpegVersion,
+                parameters: { codec: 'pcm_s16le', sample_rate_hz: 44100, channels: 1 },
+            },
+        },
+    });
     let analysisAudioBuffer = audioBuffer;
     let analysisStem = null;
     let fingerprintStem = null;
@@ -545,6 +645,8 @@ const runEvidencePipeline = async ({
                 reference,
                 deconstructionResult,
                 stageVersion,
+                parentAsset: audioAsset,
+                isolationPass: selectedIsolationPass,
             });
 
             if (deconstructionResult.preferredStem && deconstructionResult.stems[deconstructionResult.preferredStem]) {
@@ -577,14 +679,6 @@ const runEvidencePipeline = async ({
         ? bufferToDataUrl(extractedFrames[0].buffer, extractedFrames[0].mimeType)
         : null;
 
-    const audioAsset = await saveProductionAsset({
-        buffer: audioBuffer,
-        fileName: `${reference}.wav`,
-        mimeType: 'audio/wav',
-        kind: 'derived-audio',
-        metadata: { submissionId, stageVersion, assetSlot: 'derived-audio' },
-    });
-
     const frameAssets = await Promise.all(extractedFrames.map((frame) => saveProductionAsset({
         buffer: frame.buffer,
         fileName: `${reference}-peak-${frame.rank}.jpg`,
@@ -597,6 +691,13 @@ const runEvidencePipeline = async ({
             relativeIntensity: frame.relativeIntensity,
             stageVersion,
             assetSlot: `frame-${frame.rank}`,
+            lineage: {
+                parentAssets: rawAsset ? [{ id: rawAsset.id, sha256: rawAsset.sha256 }] : [],
+                stageName: 'peak_frame_extract_and_face_blur',
+                toolName: 'ffmpeg+blazeface',
+                toolVersion: `${ffmpegVersion}; blazeface@0.1.0`,
+                parameters: { timestamp_seconds: frame.timestampSeconds, peak_rank: frame.rank, face_blur: 'fail_closed' },
+            },
         },
     })));
 

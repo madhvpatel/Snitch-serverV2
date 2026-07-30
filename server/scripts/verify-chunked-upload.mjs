@@ -53,6 +53,9 @@ async function createSubmissionFlow(token, publicKeyB64, mediaHash) {
         method: 'POST', headers: authHeaders(token),
         body: JSON.stringify({ install_id: install.body.install_id }),
     }));
+    await fetch(`${BASE}/api/mobile/capture/session/${session.body.session_id}/start`, {
+        method: 'POST', headers: authHeaders(token), body: '{}',
+    });
     const sub = await j(await fetch(`${BASE}/api/mobile/v2/capture/submissions`, {
         method: 'POST', headers: authHeaders(token),
         body: JSON.stringify({
@@ -75,7 +78,7 @@ async function main() {
 
     const signup = await j(await fetch(`${BASE}/api/mobile/auth/signup`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: `chunk_${Date.now()}@example.com`, password: 'test-pass-123' }),
+        body: JSON.stringify({ phone_e164: `+91${String(Date.now()).slice(-10)}`, password: 'test-pass-123' }),
     }));
     const token = signup.body.token;
 

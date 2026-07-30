@@ -52,6 +52,9 @@ async function main() {
     }));
     const sessionId = session.session_id, sessionNonce = session.session_nonce;
     if (!sessionNonce) throw new Error('no session_nonce');
+    await fetch(`${BASE}/api/mobile/capture/session/${sessionId}/start`, {
+        method: 'POST', headers: authHeaders(token), body: '{}',
+    });
 
     const mediaBytes = process.env.VERIFY_VIDEO_FILE
         ? await fs.readFile(process.env.VERIFY_VIDEO_FILE)

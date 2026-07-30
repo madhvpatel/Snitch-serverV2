@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import shutil
+from importlib.metadata import PackageNotFoundError, version as package_version
 import numpy as np
 from dotenv import load_dotenv
 
@@ -41,6 +42,15 @@ allowed_origins = [origin.strip() for origin in os.getenv('ALLOWED_ORIGIN', ','.
 app_port = int(os.getenv('PYTHON_AI_PORT', '5001'))
 demucs_model = os.getenv('DEMUCS_MODEL', 'htdemucs')
 demucs_device_preference = os.getenv('DEMUCS_DEVICE', 'auto').strip().lower()
+
+def installed_version(package_name):
+    try:
+        return package_version(package_name)
+    except PackageNotFoundError:
+        return 'unavailable'
+
+demucs_package_version = installed_version('demucs')
+torch_package_version = installed_version('torch')
 
 # Allow CORS for the frontend
 CORS(app, origins=allowed_origins)
@@ -94,6 +104,13 @@ def health():
         'service': 'Snitch Local AI Engine',
         'model_loaded': separator is not None,
         'model': demucs_model,
+        'tool_version': demucs_package_version,
+        'runtime_versions': {
+            'demucs': demucs_package_version,
+            'torch': torch_package_version,
+            'python': sys.version.split()[0],
+            'service_release': os.getenv('RELEASE_SHA', 'unversioned')
+        },
         'device': device,
         'device_preference': demucs_device_preference,
         'demucs_runtime': demucs_runtime,
@@ -196,6 +213,13 @@ def isolate_audio():
             'status': 'success',
             'job_id': job_id,
             'model': demucs_model,
+            'tool_version': demucs_package_version,
+            'runtime_versions': {
+                'demucs': demucs_package_version,
+                'torch': torch_package_version,
+                'python': sys.version.split()[0],
+                'service_release': os.getenv('RELEASE_SHA', 'unversioned')
+            },
             'device': device,
             'stems': results
         })

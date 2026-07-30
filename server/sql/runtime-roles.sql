@@ -34,7 +34,10 @@ GRANT SELECT, INSERT, UPDATE ON
     wifi_observations, bluetooth_observations, submission_events,
     upload_sessions, pipeline_outbox, processing_jobs, service_heartbeats,
     structured_events, analyst_actions, reports,
-    pilot_organizations, pilot_authority_users
+    pilot_organizations, pilot_authority_users,
+    evidence_custody_events, asset_derivations, evidence_report_versions,
+    evidence_access_grants, evidence_access_events, evidence_legal_hold_events,
+    trusted_timestamp_receipts, evidence_exports
 TO snitch_api_runtime;
 GRANT DELETE ON wifi_observations, bluetooth_observations TO snitch_api_runtime;
 
@@ -47,7 +50,9 @@ TO snitch_worker_runtime;
 GRANT SELECT, INSERT, UPDATE ON
     processing_jobs, pipeline_outbox, service_heartbeats
 TO snitch_worker_runtime;
-GRANT SELECT, INSERT ON assets, reports, submission_events, structured_events TO snitch_worker_runtime;
+GRANT SELECT, INSERT ON assets, reports, submission_events, structured_events,
+    evidence_custody_events, asset_derivations, evidence_report_versions
+TO snitch_worker_runtime;
 GRANT UPDATE (status, derived_audio_asset_id, report_ids, integrity_flag, updated_at)
     ON submissions TO snitch_worker_runtime;
 GRANT UPDATE (object_key, bucket, storage_provider, state, updated_at, sha256, size_bytes, metadata)
@@ -61,8 +66,15 @@ GRANT UPDATE (
     venue_resolution_review, matched_track_resolution, venue_resolution,
     rights_owner_resolution, merchant_resolution, license_verdict,
     case_grouping_key, crm_readiness, ai_review_brief, audio_deconstruction,
-    frame_asset_ids, updated_at
+    frame_asset_ids, report_evidence_hash, report_evidence_version,
+    assertion_provenance, updated_at
 ) ON reports TO snitch_worker_runtime;
+
+REVOKE UPDATE, DELETE ON
+    evidence_custody_events, asset_derivations, evidence_report_versions,
+    evidence_access_grants, evidence_access_events, evidence_legal_hold_events,
+    trusted_timestamp_receipts, evidence_exports
+FROM snitch_api_runtime, snitch_worker_runtime;
 
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO snitch_api_runtime, snitch_worker_runtime;
 

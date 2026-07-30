@@ -31,7 +31,11 @@ try {
         SELECT table_schema, column_name
         FROM information_schema.columns
         WHERE table_name = 'submissions'
-          AND column_name IN ('capture_mode', 'capture_mode_signed_supported')
+          AND column_name IN (
+              'capture_mode', 'capture_mode_signed_supported',
+              'evidence_contract_version', 'signed_payload_canonical',
+              'server_media_sha256', 'evidence_strength_grade', 'finalized_at'
+          )
         ORDER BY table_schema, column_name
     `);
     const migrations = await client.query(`
@@ -43,7 +47,7 @@ try {
     console.log(JSON.stringify({
         connection: connection.rows[0],
         submissions_tables: tables.rows,
-        capture_columns: columns.rows,
+        required_submission_columns: columns.rows,
         migrations: migrations.rows,
     }, null, 2));
 } finally {

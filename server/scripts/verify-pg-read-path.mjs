@@ -85,6 +85,9 @@ async function createSubmission() {
         body: JSON.stringify({ install_id: installId, location_lat: 19.076, location_lng: 72.8777 }),
     }));
     const sessionId = session.session_id, sessionNonce = session.session_nonce;
+    await fetch(`${BASE}/api/mobile/capture/session/${sessionId}/start`, {
+        method: 'POST', headers: authHeaders(token), body: '{}',
+    });
 
     const mediaBytes = process.env.VERIFY_VIDEO_FILE
         ? await fs.readFile(process.env.VERIFY_VIDEO_FILE)

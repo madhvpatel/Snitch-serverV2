@@ -68,6 +68,9 @@ async function main() {
     }));
     const sessionId = session.session_id, sessionNonce = session.session_nonce;
     if (!sessionNonce) throw new Error('no session_nonce');
+    await fetch(`${BASE}/api/mobile/capture/session/${sessionId}/start`, {
+        method: 'POST', headers: authHeaders(token), body: '{}',
+    });
 
     const mediaHash = createHash('sha256').update(MEDIA_BYTES).digest('hex');
     const startTime = '2026-06-12T10:00:00.000Z', endTime = '2026-06-12T10:00:18.500Z';

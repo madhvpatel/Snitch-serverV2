@@ -68,6 +68,8 @@ import {
 } from '../services/aiAssessments.js';
 import { resolveSongIdentity } from '../services/audioIdentity.js';
 import { processingSubmissions } from '../state/processingSubmissions.js';
+import { appendCustodyEvent, CUSTODY_EVENT, recordReportVersion } from '../evidence/custody.js';
+import { buildReportAssertionProvenance } from '../evidence/provenance.js';
 
 // Phase G leaf modules — evidence (audio→signals) and context (assessment +
 // heuristics + venue resolution). Both are self-contained leaves; index →
@@ -245,6 +247,11 @@ const quickIdentifySubmission = async (submissionId, { jobContext = null, rethro
             const reportRow = existingReport
                 ? prodUpdateReportFields(draft, existingReport.id, existingFields)
                 : prodInsertReport(draft, reportFields);
+            reportRow.assertion_provenance = buildReportAssertionProvenance(
+                reportRow,
+                reportRow.assertion_provenance,
+                { submission: draft.production?.submissions?.find((entry) => entry.id === submissionId) || null },
+            );
             prodUpdateSubmissionFields(draft, submissionId, {
                 status: song ? 'identified' : 'needs_advanced',
                 report_ids: [reportRow.id],
@@ -265,15 +272,36 @@ const quickIdentifySubmission = async (submissionId, { jobContext = null, rethro
                     finished_at: new Date().toISOString(),
                 });
             }
-            if (client) await appendStructuredEvent(client, {
-                eventType: 'pipeline_stage_completed',
-                aggregateType: 'submission',
-                aggregateId: submissionId,
-                actorType: 'worker',
-                actorId: process.env.WORKER_INSTANCE_ID || `worker-${process.pid}`,
-                idempotencyKey: `${jobContext?.idempotencyKey || jobId}:completed`,
-                payload: { stage: 'quick_id', stage_version: jobContext?.stageVersion || 1, run_id: jobId, recognized: Boolean(song) },
-            });
+            if (client) {
+                const version = await recordReportVersion(client, {
+                    report: reportRow,
+                    submissionId,
+                    assertionProvenance: reportRow.assertion_provenance,
+                    reason: 'quick_id_completed',
+                });
+                reportRow.report_evidence_hash = version.report_sha256;
+                reportRow.report_evidence_version = version.version_no;
+                await appendCustodyEvent(client, {
+                    submissionId,
+                    eventType: CUSTODY_EVENT.REPORT_VERSIONED,
+                    actorType: 'worker',
+                    actorId: process.env.WORKER_INSTANCE_ID || `worker-${process.pid}`,
+                    objectType: 'report',
+                    objectId: reportRow.id,
+                    objectSha256: version.report_sha256,
+                    idempotencyKey: `${jobContext?.idempotencyKey || jobId}:report-version`,
+                    payload: { version_no: version.version_no, reason: 'quick_id_completed' },
+                });
+                await appendStructuredEvent(client, {
+                    eventType: 'pipeline_stage_completed',
+                    aggregateType: 'submission',
+                    aggregateId: submissionId,
+                    actorType: 'worker',
+                    actorId: process.env.WORKER_INSTANCE_ID || `worker-${process.pid}`,
+                    idempotencyKey: `${jobContext?.idempotencyKey || jobId}:completed`,
+                    payload: { stage: 'quick_id', stage_version: jobContext?.stageVersion || 1, run_id: jobId, recognized: Boolean(song) },
+                });
+            }
         });
     } catch (error) {
         console.error('Quick-ID failed:', error);
@@ -484,6 +512,7 @@ const runAdvancedProcessing = async (submissionId, { rethrowOnError = false, job
             bestSongIdentity: null,
             venue,
             stageVersion: jobContext?.stageVersion || 1,
+            rawAsset: rawAssetRow,
         });
 
         const {
@@ -784,6 +813,11 @@ const runAdvancedProcessing = async (submissionId, { rethrowOnError = false, job
                     ...fullFields,
                 });
             }
+            reportRow.assertion_provenance = buildReportAssertionProvenance(
+                reportRow,
+                reportRow.assertion_provenance,
+                { submission: draft.production?.submissions?.find((entry) => entry.id === submissionId) || null },
+            );
 
             prodUpdateSubmissionFields(draft, submissionId, {
                 status: 'ready',
@@ -809,15 +843,36 @@ const runAdvancedProcessing = async (submissionId, { rethrowOnError = false, job
                     finished_at: new Date().toISOString(),
                 });
             }
-            if (client) await appendStructuredEvent(client, {
-                eventType: 'pipeline_stage_completed',
-                aggregateType: 'submission',
-                aggregateId: submissionId,
-                actorType: 'worker',
-                actorId: process.env.WORKER_INSTANCE_ID || `worker-${process.pid}`,
-                idempotencyKey: `${jobContext?.idempotencyKey || jobId}:completed`,
-                payload: { stage: 'advanced', stage_version: jobContext?.stageVersion || 1, run_id: jobId },
-            });
+            if (client) {
+                const version = await recordReportVersion(client, {
+                    report: reportRow,
+                    submissionId,
+                    assertionProvenance: reportRow.assertion_provenance,
+                    reason: 'advanced_processing_completed',
+                });
+                reportRow.report_evidence_hash = version.report_sha256;
+                reportRow.report_evidence_version = version.version_no;
+                await appendCustodyEvent(client, {
+                    submissionId,
+                    eventType: CUSTODY_EVENT.REPORT_VERSIONED,
+                    actorType: 'worker',
+                    actorId: process.env.WORKER_INSTANCE_ID || `worker-${process.pid}`,
+                    objectType: 'report',
+                    objectId: reportRow.id,
+                    objectSha256: version.report_sha256,
+                    idempotencyKey: `${jobContext?.idempotencyKey || jobId}:report-version`,
+                    payload: { version_no: version.version_no, reason: 'advanced_processing_completed' },
+                });
+                await appendStructuredEvent(client, {
+                    eventType: 'pipeline_stage_completed',
+                    aggregateType: 'submission',
+                    aggregateId: submissionId,
+                    actorType: 'worker',
+                    actorId: process.env.WORKER_INSTANCE_ID || `worker-${process.pid}`,
+                    idempotencyKey: `${jobContext?.idempotencyKey || jobId}:completed`,
+                    payload: { stage: 'advanced', stage_version: jobContext?.stageVersion || 1, run_id: jobId },
+                });
+            }
         });
     } catch (error) {
         console.error('V2 submission processing failed:', error);

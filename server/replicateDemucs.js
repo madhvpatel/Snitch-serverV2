@@ -84,7 +84,10 @@ export const requestAudioDeconstructionReplicate = async ({ audioBuffer, fileNam
 
     return {
         provider: 'demucs',
-        model: 'htdemucs',
+        executionProvider: 'replicate',
+        model: REPLICATE_DEMUCS_MODEL,
+        toolVersion: REPLICATE_DEMUCS_MODEL,
+        runtimeVersions: { model_ref: REPLICATE_DEMUCS_MODEL },
         device: 'replicate',
         jobId,
         preferredStem,

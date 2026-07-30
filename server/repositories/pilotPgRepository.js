@@ -10,6 +10,7 @@ import {
     buildValue,
     upsertRowWithClient,
 } from '../pgProductionSpec.js';
+import { appendCustodyEvent, CUSTODY_EVENT } from '../evidence/custody.js';
 
 export const isDirectPilotPg = () => getStoreDriver() === 'pg';
 
@@ -399,7 +400,7 @@ export const findAuthorityUserPg = async ({ id = null, email = null } = {}) => {
 
 export const authorizeMediaObjectPg = async ({ objectKey, viewerType, subjectId }) => withTransaction(async (client) => {
     const assetResult = await client.query(
-        `SELECT id, object_key, storage_provider, bucket, mime_type, size_bytes, state, metadata
+        `SELECT id, object_key, storage_provider, bucket, mime_type, size_bytes, sha256, state, metadata
          FROM assets WHERE object_key = $1 LIMIT 1`,
         [objectKey],
     );
@@ -418,7 +419,7 @@ export const authorizeMediaObjectPg = async ({ objectKey, viewerType, subjectId 
         const user = await client.query('SELECT status FROM mobile_users WHERE id = $1', [subjectId]);
         if (user.rows[0]?.status !== 'active') return { allowed: false, status: 401, asset: null };
         const allowed = submissionResult.rows.some((row) => row.mobile_user_id === subjectId);
-        return { allowed, status: allowed ? 200 : 404, asset: allowed ? asset : null };
+        return { allowed, status: allowed ? 200 : 404, asset: allowed ? asset : null, submissionIds, orgId: null };
     }
 
     const user = await client.query(
@@ -427,14 +428,214 @@ export const authorizeMediaObjectPg = async ({ objectKey, viewerType, subjectId 
     );
     const portalUser = user.rows[0];
     if (portalUser?.status !== 'active') return { allowed: false, status: 401, asset: null };
-    if (portalUser.is_platform_admin) return { allowed: true, status: 200, asset };
+    if (portalUser.is_platform_admin) return { allowed: true, status: 200, asset, submissionIds, orgId: portalUser.org_id };
     const reports = await client.query(
         `SELECT rights_owner_org_id FROM reports
          WHERE submission_id = ANY($1::text[]) OR $2 = ANY(frame_asset_ids)`,
         [submissionIds, asset.id],
     );
     const allowed = reports.rows.some((row) => row.rights_owner_org_id === portalUser.org_id);
-    return { allowed, status: allowed ? 200 : 404, asset: allowed ? asset : null };
+    return { allowed, status: allowed ? 200 : 404, asset: allowed ? asset : null, submissionIds, orgId: portalUser.org_id };
+});
+
+export const issueEvidenceAccessGrantPg = async ({
+    assetId, actorId, requestId = null, purpose, grantId, issuedAt, expiresAt,
+}) => withTransaction(async (client) => {
+    const userResult = await client.query(
+        'SELECT id, org_id, status, is_platform_admin FROM pilot_authority_users WHERE id = $1',
+        [actorId],
+    );
+    const user = userResult.rows[0];
+    if (user?.status !== 'active') return { allowed: false, status: 401 };
+    const assetResult = await client.query(
+        `SELECT id, object_key, sha256, state, metadata FROM assets WHERE id = $1 LIMIT 1`,
+        [assetId],
+    );
+    const asset = assetResult.rows[0];
+    if (!asset || asset.state !== 'ready') return { allowed: false, status: 404 };
+    const submissionResult = await client.query(
+        `SELECT id FROM submissions
+         WHERE raw_video_asset_id = $1 OR derived_audio_asset_id = $1 OR venue_photo_asset_id = $1
+            OR id = coalesce($2, '') LIMIT 1`,
+        [asset.id, asset.metadata?.submission_id || asset.metadata?.submissionId || null],
+    );
+    const submission = submissionResult.rows[0];
+    if (!submission) return { allowed: false, status: 404 };
+    if (!user.is_platform_admin) {
+        const reportResult = await client.query(
+            `SELECT 1 FROM reports WHERE submission_id = $1 AND rights_owner_org_id = $2 LIMIT 1`,
+            [submission.id, user.org_id],
+        );
+        if (!reportResult.rows[0]) return { allowed: false, status: 404 };
+    }
+    await client.query(
+        `INSERT INTO evidence_access_grants
+         (id, submission_id, asset_id, actor_type, actor_id, org_id, request_id, purpose, issued_at, expires_at)
+         VALUES ($1,$2,$3,'authority_user',$4,$5,$6,$7,$8,$9)`,
+        [grantId, submission.id, asset.id, actorId, user.org_id || null, requestId, purpose, issuedAt, expiresAt],
+    );
+    await appendCustodyEvent(client, {
+        submissionId: submission.id,
+        eventType: CUSTODY_EVENT.GRANT_ISSUED,
+        actorType: 'authority_user',
+        actorId,
+        orgId: user.org_id || null,
+        requestId,
+        purpose,
+        objectType: 'asset',
+        objectId: asset.id,
+        objectSha256: asset.sha256,
+        occurredAt: issuedAt,
+        idempotencyKey: `${submission.id}:grant:${grantId}`,
+        payload: { grant_id: grantId, expires_at: expiresAt },
+    });
+    return { allowed: true, status: 200, asset, submissionId: submission.id, orgId: user.org_id || null };
+});
+
+export const recordEvidenceAccessResultPg = async ({
+    grantId = null, submissionId = null, assetId = null, actorType = null, actorId = null,
+    orgId = null, requestId = null, purpose = null, action = 'download', result, reason = null,
+    occurredAt = new Date().toISOString(), objectSha256 = null,
+}) => withTransaction(async (client) => {
+    await client.query(
+        `INSERT INTO evidence_access_events
+         (grant_id, submission_id, asset_id, actor_type, actor_id, org_id, request_id, purpose,
+          action, result, reason, occurred_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [grantId, submissionId, assetId, actorType, actorId, orgId, requestId, purpose,
+            action, result, reason, occurredAt],
+    );
+    if (submissionId) {
+        await appendCustodyEvent(client, {
+            submissionId,
+            eventType: CUSTODY_EVENT.ACCESS_COMPLETED,
+            actorType: actorType || 'unknown',
+            actorId,
+            orgId,
+            requestId,
+            purpose,
+            objectType: assetId ? 'asset' : null,
+            objectId: assetId,
+            objectSha256,
+            occurredAt,
+            idempotencyKey: requestId ? `${submissionId}:access:${requestId}:${result}` : null,
+            payload: { grant_id: grantId, action, result, reason },
+        });
+    }
+});
+
+export const loadEvidenceExportBundlePg = async ({ reportId, actorId }) => withTransaction(async (client) => {
+    const userResult = await client.query(
+        'SELECT id, org_id, status, is_platform_admin FROM pilot_authority_users WHERE id = $1',
+        [actorId],
+    );
+    const user = userResult.rows[0];
+    if (user?.status !== 'active') return { allowed: false, status: 401 };
+    const reportResult = await client.query('SELECT * FROM reports WHERE id = $1 LIMIT 1', [reportId]);
+    const report = reportResult.rows[0];
+    if (!report || (!user.is_platform_admin && report.rights_owner_org_id !== user.org_id)) {
+        return { allowed: false, status: 404 };
+    }
+    const submission = (await client.query('SELECT * FROM submissions WHERE id = $1', [report.submission_id])).rows[0];
+    if (!submission) return { allowed: false, status: 404 };
+    const captureSession = (await client.query('SELECT * FROM capture_sessions WHERE id = $1', [submission.capture_session_id])).rows[0] || null;
+    const deviceInstall = (await client.query('SELECT * FROM device_installs WHERE install_id = $1', [submission.install_id])).rows[0] || null;
+    const keyHistory = (await client.query(
+        'SELECT * FROM device_keys WHERE install_id = $1 ORDER BY created_at, id', [submission.install_id],
+    )).rows;
+    const assets = (await client.query(
+        `SELECT * FROM assets WHERE id = ANY($1::text[]) OR metadata->>'submission_id' = $2 OR metadata->>'submissionId' = $2 ORDER BY id`,
+        [[submission.raw_video_asset_id, submission.derived_audio_asset_id, submission.venue_photo_asset_id].filter(Boolean), submission.id],
+    )).rows;
+    const derivations = (await client.query('SELECT * FROM asset_derivations WHERE submission_id = $1 ORDER BY id', [submission.id])).rows;
+    const custodyEvents = (await client.query('SELECT * FROM evidence_custody_events WHERE submission_id = $1 ORDER BY sequence_no', [submission.id])).rows;
+    const reports = (await client.query('SELECT * FROM reports WHERE submission_id = $1 ORDER BY created_at, id', [submission.id])).rows;
+    const reportVersions = (await client.query('SELECT * FROM evidence_report_versions WHERE submission_id = $1 ORDER BY report_id, version_no', [submission.id])).rows;
+    const analystActions = (await client.query('SELECT * FROM analyst_actions WHERE submission_id = $1 ORDER BY created_at, id', [submission.id])).rows;
+    const accessGrants = (await client.query('SELECT * FROM evidence_access_grants WHERE submission_id = $1 ORDER BY issued_at, id', [submission.id])).rows;
+    const accessEvents = (await client.query('SELECT * FROM evidence_access_events WHERE submission_id = $1 ORDER BY occurred_at, id', [submission.id])).rows;
+    const legalHoldEvents = (await client.query('SELECT * FROM evidence_legal_hold_events WHERE submission_id = $1 ORDER BY occurred_at, id', [submission.id])).rows;
+    const timestampReceipts = (await client.query('SELECT * FROM trusted_timestamp_receipts WHERE submission_id = $1 ORDER BY created_at, id', [submission.id])).rows;
+    return {
+        allowed: true,
+        status: 200,
+        orgId: user.org_id || null,
+        bundle: { submission, captureSession, deviceInstall, keyHistory, assets, derivations, custodyEvents,
+            reports, reportVersions, analystActions, accessGrants, accessEvents, legalHoldEvents, timestampReceipts },
+    };
+});
+
+export const recordEvidenceExportPg = async ({ envelope, reportId, submissionId, orgId, actorId, requestId }) => withTransaction(async (client) => {
+    const exportId = envelope.manifest.export.exportId;
+    await client.query(
+        `INSERT INTO evidence_exports
+         (id, submission_id, report_id, org_id, exported_by, manifest_version, canonicalization_version,
+          manifest_sha256, canonical_manifest, signature_algorithm, signature_base64, signing_key_id,
+          signing_public_key, request_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+        [exportId, submissionId, reportId, orgId, actorId, envelope.manifest.manifestVersion,
+            envelope.canonicalizationVersion, envelope.manifestSha256, envelope.canonicalManifest,
+            envelope.signatureAlgorithm, envelope.signatureBase64, envelope.signingKeyId,
+            envelope.signingPublicKey, requestId],
+    );
+    await appendCustodyEvent(client, {
+        submissionId,
+        eventType: CUSTODY_EVENT.EXPORT_CREATED,
+        actorType: 'authority_user',
+        actorId,
+        orgId,
+        requestId,
+        purpose: 'evidence_export',
+        objectType: 'evidence_manifest',
+        objectId: exportId,
+        objectSha256: envelope.manifestSha256,
+        idempotencyKey: `${submissionId}:export:${exportId}`,
+        payload: { report_id: reportId, signing_key_id: envelope.signingKeyId },
+    });
+    return exportId;
+});
+
+export const recordEvidenceLegalHoldPg = async ({ reportId, actorId, requestId = null, action, reason }) => withTransaction(async (client) => {
+    const userResult = await client.query(
+        'SELECT id, org_id, status, is_platform_admin FROM pilot_authority_users WHERE id = $1', [actorId],
+    );
+    const user = userResult.rows[0];
+    if (user?.status !== 'active') return { allowed: false, status: 401 };
+    const report = (await client.query('SELECT id, submission_id, rights_owner_org_id FROM reports WHERE id = $1', [reportId])).rows[0];
+    if (!report || (!user.is_platform_admin && report.rights_owner_org_id !== user.org_id)) {
+        return { allowed: false, status: 404 };
+    }
+    const occurredAt = new Date().toISOString();
+    await client.query(
+        `INSERT INTO evidence_legal_hold_events
+         (submission_id, asset_id, action, reason, actor_id, org_id, request_id, occurred_at)
+         VALUES ($1,NULL,$2,$3,$4,$5,$6,$7)`,
+        [report.submission_id, action, reason, actorId, user.org_id || null, requestId, occurredAt],
+    );
+    await client.query(
+        `UPDATE assets SET legal_hold_status = $1, updated_at = now()
+         WHERE id IN (
+            SELECT raw_video_asset_id FROM submissions WHERE id = $2
+            UNION SELECT derived_audio_asset_id FROM submissions WHERE id = $2
+            UNION SELECT venue_photo_asset_id FROM submissions WHERE id = $2
+         ) OR metadata->>'submission_id' = $2 OR metadata->>'submissionId' = $2`,
+        [action === 'placed' ? 'held' : 'none', report.submission_id],
+    );
+    await appendCustodyEvent(client, {
+        submissionId: report.submission_id,
+        eventType: action === 'placed' ? CUSTODY_EVENT.HOLD_PLACED : CUSTODY_EVENT.HOLD_RELEASED,
+        actorType: 'authority_user',
+        actorId,
+        orgId: user.org_id || null,
+        requestId,
+        purpose: 'evidence_preservation',
+        objectType: 'submission',
+        objectId: report.submission_id,
+        occurredAt,
+        idempotencyKey: requestId ? `${report.submission_id}:hold:${action}:${requestId}` : null,
+        payload: { action, reason },
+    });
+    return { allowed: true, status: 200, submissionId: report.submission_id, action, occurredAt };
 });
 
 export const appendStructuredEvent = async (client, event) => {

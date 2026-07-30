@@ -337,12 +337,12 @@ export const buildProductionAuthorityCase = (req, data, report) => {
     const chainOfCustody = [];
     if (submission) {
         chainOfCustody.push({
-            timestamp: submission.created_at,
-            event: 'Capture finalized & signed',
+            timestamp: submission.finalized_at || submission.created_at,
+            event: submission.finalized_at ? 'Capture submission sealed' : 'Submission received (legacy/unsealed)',
             actor: `Install ${String(submission.install_id || '').slice(0, 8)}`,
             hash: submission.media_sha256 ? `sha256:${submission.media_sha256.slice(0, 12)}…` : '—',
             deviceId: submission.install_id || '—',
-            status: submission.has_valid_signature ? 'Verified' : 'Failed',
+            status: submission.has_valid_signature ? 'Signature verified' : 'Not verified',
         });
     }
     chainOfCustody.push({
@@ -351,7 +351,7 @@ export const buildProductionAuthorityCase = (req, data, report) => {
         actor: 'ACRCloud',
         hash: `match:${report.matched_track_confidence ?? 0}`,
         deviceId: 'pipeline',
-        status: songResolved ? 'Verified' : 'Pending',
+        status: songResolved ? 'Provider result recorded' : 'Unresolved',
     });
     if (report.processing_stage === 'full') {
         chainOfCustody.push({
@@ -360,7 +360,7 @@ export const buildProductionAuthorityCase = (req, data, report) => {
             actor: 'pipeline',
             hash: '—',
             deviceId: 'pipeline',
-            status: 'Verified',
+            status: 'Derived result recorded',
         });
     }
 
@@ -382,8 +382,16 @@ export const buildProductionAuthorityCase = (req, data, report) => {
         musicLabel: labelResolved ? report.label : '',
         videoProofUrl: videoUrl,
         aiExplanation: brief?.one_line || '', // disposition-free by construction
+        evidenceStrength: submission?.evidence_strength || {
+            version: null,
+            grade: 'legacy_unassessed',
+            limitations: ['historical_control_set_not_recorded'],
+            legalAdmissibilityClaimed: false,
+        },
+        assertionProvenance: report.assertion_provenance || {},
+        custodyDisclaimer: 'Technical event summary only. Consult the protected evidence export for the database-enforced custody ledger; legal sufficiency is not assessed.',
         trustGates: {
-            mediaHashKey: Boolean(submission?.media_sha256),
+            mediaHashKey: Boolean(submission?.server_media_sha256 && submission?.ingestion_verified_at),
             payloadSignature: sigVerified,
             clockSkewDetection: false,          // not computed in the pipeline
             geofencingContinuity: trackHasGps,  // real: continuous GPS track captured

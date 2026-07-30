@@ -9,7 +9,15 @@ import { getStoreDriver, query as pgQuery } from '../db.js';
 import { getMirrorStatus } from '../pgMirror.js';
 import { getPipelineStatus } from '../jobQueue.js';
 
-const REQUIRED_SUBMISSION_COLUMNS = ['capture_mode', 'capture_mode_signed_supported'];
+const REQUIRED_SUBMISSION_COLUMNS = [
+    'capture_mode',
+    'capture_mode_signed_supported',
+    'evidence_contract_version',
+    'signed_payload_canonical',
+    'server_media_sha256',
+    'evidence_strength_grade',
+    'finalized_at',
+];
 
 // Also used by the boot guard in index.js to fail closed when the schema is
 // behind — exported for that reason, not only for the health payload.

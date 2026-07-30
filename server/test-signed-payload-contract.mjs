@@ -2,7 +2,7 @@
 //
 // The signed-payload builder exists in two halves that must stay behaviorally
 // byte-identical:
-//   - client: SnitchV1/frontend/src/services/signedPayloadContract.js
+//   - client: snitch_app_android/src/services/signedPayloadContract.js
 //   - server: server/signedPayloadContract.js
 //
 // A device signs canonicalize(buildSignedFinalizePayload(inputs)); the server
@@ -26,7 +26,7 @@ import {
     canonicalize,
     buildSignedFinalizePayload,
     SIGNED_PAYLOAD_CONTRACT_VERSION as CLIENT_VERSION,
-} from '../SnitchV1/frontend/src/services/signedPayloadContract.js';
+} from '../snitch_app_android/src/services/signedPayloadContract.js';
 
 const jsonRoundTrip = (value) => JSON.parse(JSON.stringify(value));
 
@@ -60,6 +60,10 @@ const fullInputs = {
     selectedVenuePlaceProviderId: 'fsq_4bf58dd8d48988d1e0931735',
     captureMode: 'discreet',
     venuePhotoSha256: 'ba5eba11c5a4a4b8a7f2e0c1d3b6f9a8e7d6c5b4a3928170615243546576889',
+    evidenceContractVersion: 'evidence-contract-v2',
+    signedPayloadContractVersion: 2,
+    canonicalizationVersion: 'sorted-json-v1',
+    submissionId: 'submission_12345',
 };
 
 const sparseInputs = {

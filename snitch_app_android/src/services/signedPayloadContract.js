@@ -12,7 +12,7 @@
 // byte-compare it against the server half in CI. Do not add dependencies.
 // ============================================================================
 
-export const SIGNED_PAYLOAD_CONTRACT_VERSION = 1;
+export const SIGNED_PAYLOAD_CONTRACT_VERSION = 2;
 
 /**
  * Stable stringify used for signing. MUST byte-for-byte match the server's
@@ -61,26 +61,36 @@ export const canonicalize = (value) => {
  *   selectedVenuePlaceProviderId?: string | null,
  *   captureMode?: 'standard' | 'discreet' | null,
  *   venuePhotoSha256?: string | null,
+ *   evidenceContractVersion?: string | null,
+ *   signedPayloadContractVersion?: number | null,
+ *   canonicalizationVersion?: string | null,
+ *   submissionId?: string | null,
  * }} inputs
  */
-export const buildSignedFinalizePayload = (inputs) => ({
-  installId: inputs.installId || null,
-  deviceKeyId: inputs.deviceKeyId || null,
-  sessionId: inputs.sessionId || null,
-  sessionNonce: inputs.sessionNonce || null,
-  mediaSha256: inputs.mediaSha256 || null,
-  localStartTime: inputs.localStartTime || null,
-  localEndTime: inputs.localEndTime || null,
-  durationSeconds: inputs.durationSeconds || null,
-  startLat: inputs.startLat || null,
-  startLng: inputs.startLng || null,
-  endLat: inputs.endLat || null,
-  endLng: inputs.endLng || null,
-  gpsTrackSha256: inputs.gpsTrackSha256 || null,
-  selectedVenuePlaceProviderId: inputs.selectedVenuePlaceProviderId || null,
-  captureMode: inputs.captureMode || null,
-  // Server-confirmed hash of the uploaded bonus venue photo, set only after a
-  // successful upload — never the locally computed hash, so a failed/skipped
-  // upload always signs as "no photo" instead of a hash that never arrived.
-  venuePhotoSha256: inputs.venuePhotoSha256 || null,
-});
+export const buildSignedFinalizePayload = (inputs) => {
+  const payload = {
+    installId: inputs.installId || null,
+    deviceKeyId: inputs.deviceKeyId || null,
+    sessionId: inputs.sessionId || null,
+    sessionNonce: inputs.sessionNonce || null,
+    mediaSha256: inputs.mediaSha256 || null,
+    localStartTime: inputs.localStartTime || null,
+    localEndTime: inputs.localEndTime || null,
+    durationSeconds: inputs.durationSeconds || null,
+    startLat: inputs.startLat || null,
+    startLng: inputs.startLng || null,
+    endLat: inputs.endLat || null,
+    endLng: inputs.endLng || null,
+    gpsTrackSha256: inputs.gpsTrackSha256 || null,
+    selectedVenuePlaceProviderId: inputs.selectedVenuePlaceProviderId || null,
+    captureMode: inputs.captureMode || null,
+    // Server-confirmed hash of the uploaded bonus venue photo, set only after a
+    // successful upload — never the locally computed hash, so a failed/skipped
+    // upload always signs as "no photo" instead of a hash that never arrived.
+    venuePhotoSha256: inputs.venuePhotoSha256 || null,
+  };
+  for (const key of ['evidenceContractVersion', 'signedPayloadContractVersion', 'canonicalizationVersion', 'submissionId']) {
+    if (key in inputs) payload[key] = inputs[key] ?? null;
+  }
+  return payload;
+};

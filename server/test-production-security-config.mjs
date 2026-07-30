@@ -29,6 +29,8 @@ const valid = {
     SNITCH_OTP_VERIFIER: 'none',
     DEMUCS_BACKEND: 'local',
     FACE_BLUR_BACKEND: 'local',
+    RELEASE_SHA: 'test-release-sha',
+    MIN_EVIDENCE_CONTRACT_VERSION: 'evidence-contract-v1',
 };
 
 assert.doesNotThrow(() => validateProductionSecurityConfig(valid));
@@ -57,6 +59,9 @@ const rejected = [
     { MOBILE_JWT_TTL: '2d' },
     { PORTAL_JWT_SECRET: 'short' },
     { MOBILE_JWT_SECRET: valid.PORTAL_JWT_SECRET },
+    { RELEASE_SHA: '' },
+    { MIN_EVIDENCE_CONTRACT_VERSION: '' },
+    { MIN_EVIDENCE_CONTRACT_VERSION: 'evidence-contract-v99' },
 ];
 
 for (const override of rejected) {

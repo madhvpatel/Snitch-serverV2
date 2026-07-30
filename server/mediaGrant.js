@@ -31,12 +31,36 @@ export const createMediaGrant = (req, relativePath) => {
     const ttlSeconds = Number.isFinite(MEDIA_GRANT_TTL_SECONDS) && MEDIA_GRANT_TTL_SECONDS > 0
         ? Math.min(MEDIA_GRANT_TTL_SECONDS, 3600)
         : 600;
+    return createEvidenceMediaGrant({
+        viewerType: viewer.type,
+        subjectId: viewer.id,
+        relativePath: normalizedPath,
+        grantId: crypto.randomUUID(),
+        purpose: 'evidence_review',
+        issuedAtEpochSeconds: Math.floor(Date.now() / 1000),
+        expiresAtEpochSeconds: Math.floor(Date.now() / 1000) + ttlSeconds,
+    });
+};
+
+export const createEvidenceMediaGrant = ({
+    viewerType,
+    subjectId,
+    relativePath,
+    grantId,
+    purpose,
+    issuedAtEpochSeconds,
+    expiresAtEpochSeconds,
+}) => {
+    const normalizedPath = normalizeMediaPath(relativePath);
     const payload = encode(JSON.stringify({
-        v: 1,
-        t: viewer.type,
-        s: viewer.id,
+        v: 2,
+        t: viewerType,
+        s: subjectId,
         p: normalizedPath,
-        e: Math.floor(Date.now() / 1000) + ttlSeconds,
+        g: grantId,
+        u: purpose,
+        i: issuedAtEpochSeconds,
+        e: expiresAtEpochSeconds,
     }));
     return `${payload}.${sign(payload)}`;
 };
@@ -55,12 +79,18 @@ export const verifyMediaGrant = (grant, relativePath) => {
     try {
         const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
         if (
-            claims?.v !== 1
+            ![1, 2].includes(claims?.v)
             || !['portal', 'mobile'].includes(claims?.t)
             || typeof claims?.s !== 'string'
             || claims?.p !== normalizeMediaPath(relativePath)
             || !Number.isFinite(claims?.e)
             || claims.e <= Math.floor(Date.now() / 1000)
+            || (claims.v === 2 && (
+                typeof claims.g !== 'string'
+                || typeof claims.u !== 'string'
+                || !Number.isFinite(claims.i)
+                || claims.i > Math.floor(Date.now() / 1000) + 60
+            ))
         ) {
             return null;
         }

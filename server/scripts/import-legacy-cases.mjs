@@ -174,6 +174,9 @@ async function replayCandidate(candidate, index) {
     }));
     const sessionId = session.session_id, sessionNonce = session.session_nonce;
     if (!sessionNonce) throw new Error(`no session_nonce: ${JSON.stringify(session)}`);
+    await fetch(`${BASE}/api/mobile/capture/session/${sessionId}/start`, {
+        method: 'POST', headers: authHeaders(token), body: '{}',
+    });
 
     const subBody = {
         session_id: sessionId, install_id: installId, device_key_id: deviceKeyId,

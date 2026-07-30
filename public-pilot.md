@@ -92,7 +92,7 @@ Manual review catches crude attempts because contradicting signals (GPS says Mum
 4. **BSSID Sybil-resistance** — `MIN_INDEPENDENT_INSTALLS_TO_TRUST = 2` in `venueFingerprints.js`
 
 ### Mobile changes (in progress)
-5. **GPS track hash in signed payload** — include `gpsTrackSha256` in the ECDSA-signed finalize payload so the full track is tamper-proof, not just the start/end point
+5. **GPS track hash in signed payload** — include `gpsTrackSha256` in the ECDSA-signed finalize payload so later track modification is detectable against the signed commitment; this does not prove sensor truth
 6. **Venue commitment before capture** — UX gate: venue must be selected before the record button appears; `venueId` included in signed payload so it cannot be changed post-signing
 7. **GPS lock required to start capture** — record button disabled if accuracy > 50m or no GPS fix; submission rejected at finalize if no GPS lock was obtained
 

@@ -1,14 +1,67 @@
 import fs from 'node:fs/promises';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import express from 'express';
 
 import { asyncRoute } from '../lib/asyncRoute.js';
-import { verifyMediaGrant, normalizeMediaPath } from '../mediaGrant.js';
+import { createEvidenceMediaGrant, verifyMediaGrant, normalizeMediaPath } from '../mediaGrant.js';
 import { MEDIA_DIR, readPlatformData } from '../platformStore.js';
-import { authorizeMediaObjectPg, isDirectPilotPg } from '../repositories/pilotPgRepository.js';
+import {
+    authorizeMediaObjectPg,
+    isDirectPilotPg,
+    issueEvidenceAccessGrantPg,
+    recordEvidenceAccessResultPg,
+} from '../repositories/pilotPgRepository.js';
 import { getObjectStorage } from '../storage/objectStorage.js';
+import { PORTAL_PERMISSION, requireAuth, requirePermission } from '../platformAuth.js';
 
 const router = express.Router();
+
+router.post(
+    '/api/evidence/assets/:id/access-grants',
+    requireAuth,
+    requirePermission(PORTAL_PERMISSION.AUTHORITY_READ),
+    asyncRoute(async (req, res) => {
+        if (!isDirectPilotPg()) {
+            return res.status(409).json({ error: 'Auditable evidence grants require the direct PostgreSQL pilot store' });
+        }
+        const purpose = String(req.body?.purpose || '').trim();
+        if (purpose.length < 3 || purpose.length > 200) {
+            return res.status(400).json({ error: 'purpose must contain 3 to 200 characters' });
+        }
+        const grantId = crypto.randomUUID();
+        const issuedAt = new Date();
+        const expiresAt = new Date(issuedAt.getTime() + 10 * 60 * 1000);
+        const result = await issueEvidenceAccessGrantPg({
+            assetId: req.params.id,
+            actorId: req.portalUser.id || req.portalUser.sub,
+            requestId: req.id || req.headers['x-request-id'] || null,
+            purpose,
+            grantId,
+            issuedAt: issuedAt.toISOString(),
+            expiresAt: expiresAt.toISOString(),
+        });
+        if (!result.allowed) {
+            return res.status(result.status).json({ error: result.status === 401 ? 'Account is unavailable' : 'Evidence asset not found' });
+        }
+        const grant = createEvidenceMediaGrant({
+            viewerType: 'portal',
+            subjectId: req.portalUser.id || req.portalUser.sub,
+            relativePath: result.asset.object_key,
+            grantId,
+            purpose,
+            issuedAtEpochSeconds: Math.floor(issuedAt.getTime() / 1000),
+            expiresAtEpochSeconds: Math.floor(expiresAt.getTime() / 1000),
+        });
+        res.json({
+            grant_id: grantId,
+            asset_id: result.asset.id,
+            purpose,
+            expires_at: expiresAt.toISOString(),
+            url: `${req.protocol}://${req.get('host')}/media/${result.asset.object_key}?grant=${encodeURIComponent(grant)}`,
+        });
+    }),
+);
 
 const includesAssetId = (report, assetIds) => (
     report?.frame_asset_ids?.some?.((id) => assetIds.has(id))
@@ -104,10 +157,37 @@ router.get('/media/*', asyncRoute(async (req, res) => {
             subjectId: grant.s,
         });
         if (!authorization.allowed) {
+            await recordEvidenceAccessResultPg({
+                grantId: grant.g || null,
+                actorType: grant.t,
+                actorId: grant.s,
+                orgId: authorization.orgId || null,
+                requestId: req.id || req.headers['x-request-id'] || null,
+                purpose: grant.u || 'evidence_review',
+                action: 'download',
+                result: 'denied',
+                reason: authorization.status === 401 ? 'account_unavailable' : 'not_authorized',
+            }).catch(() => {});
             return res.status(authorization.status).json({ error: authorization.status === 401 ? 'Account is unavailable' : 'Media not found' });
         }
         const materialized = await getObjectStorage().materialize(relativePath).catch(() => null);
-        if (!materialized) return res.status(404).json({ error: 'Media not found' });
+        if (!materialized) {
+            await recordEvidenceAccessResultPg({
+                grantId: grant.g || null,
+                submissionId: authorization.submissionIds?.[0] || null,
+                assetId: authorization.asset.id,
+                actorType: grant.t,
+                actorId: grant.s,
+                orgId: authorization.orgId || null,
+                requestId: req.id || req.headers['x-request-id'] || null,
+                purpose: grant.u || 'evidence_review',
+                action: 'download',
+                result: 'failed',
+                reason: 'object_unavailable',
+                objectSha256: authorization.asset.sha256 || null,
+            }).catch(() => {});
+            return res.status(404).json({ error: 'Media not found' });
+        }
         res.set({
             'Cache-Control': 'private, no-store',
             'Referrer-Policy': 'no-referrer',
@@ -116,6 +196,20 @@ router.get('/media/*', asyncRoute(async (req, res) => {
         });
         return res.sendFile(materialized.filePath, async (error) => {
             await materialized.cleanup().catch(() => {});
+            await recordEvidenceAccessResultPg({
+                grantId: grant.g || null,
+                submissionId: authorization.submissionIds?.[0] || null,
+                assetId: authorization.asset.id,
+                actorType: grant.t,
+                actorId: grant.s,
+                orgId: authorization.orgId || null,
+                requestId: req.id || req.headers['x-request-id'] || null,
+                purpose: grant.u || 'evidence_review',
+                action: 'download',
+                result: error ? 'failed' : 'succeeded',
+                reason: error ? `send_error_${error.statusCode || 500}` : null,
+                objectSha256: authorization.asset.sha256 || null,
+            }).catch(() => {});
             if (error && !res.headersSent) res.status(error.statusCode || 500).end();
         });
     }

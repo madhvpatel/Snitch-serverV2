@@ -727,7 +727,7 @@ erDiagram
 
 ## Data Retention
 
-- Raw videos: retain according to legal/evidence policy; store in immutable object storage.
+- Raw videos: retain according to approved legal/evidence policy; use private versioned storage with write/delete controls and external integrity checks.
 - Extracted frames/audio/stems: retain while case is active; archive later.
 - Client activity raw logs: 30-90 days.
 - Processing job payloads: keep compact payloads permanently; archive large provider responses after 180 days.

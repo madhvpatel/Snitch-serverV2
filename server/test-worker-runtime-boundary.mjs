@@ -24,6 +24,8 @@ const base = {
     SNITCH_OTP_VERIFIER: 'none',
     DEMUCS_BACKEND: 'local',
     FACE_BLUR_BACKEND: 'local',
+    RELEASE_SHA: 'test-release-sha',
+    MIN_EVIDENCE_CONTRACT_VERSION: 'evidence-contract-v1',
 };
 
 assert.doesNotThrow(() => validateProductionSecurityConfig({

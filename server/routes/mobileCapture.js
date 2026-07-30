@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import express from 'express';
 import multer from 'multer';
 import fs from 'fs/promises';
+import { createReadStream } from 'node:fs';
 import path from 'path';
 import { requireMobileAuth } from '../mobileAuth.js';
 import {
@@ -48,7 +49,21 @@ import {
     findSigningKeyForSession as prodFindSigningKeyForSession,
     createEnrollmentChallenge as prodCreateEnrollmentChallenge,
 } from '../productionStore.js';
-import { buildMobileSignedFinalizePayload } from '../signedPayloadContract.js';
+import { buildMobileSignedFinalizePayload, canonicalizePayload } from '../signedPayloadContract.js';
+import {
+    EVIDENCE_CONTRACT,
+    EVIDENCE_STRENGTH_VERSION,
+    SIGNATURE_ALGORITHM,
+    assertCaptureSessionUsable,
+    assertMinimumEvidenceContract,
+    assertReceivedMediaHash,
+    evaluateEvidenceStrength,
+    hashGpsTrackCommitment,
+    normalizeSha256,
+    reconcileSignedPayload,
+    validateNewSubmissionContract,
+} from '../evidence/contract.js';
+import { appendCustodyEvent, CUSTODY_EVENT } from '../evidence/custody.js';
 import { asyncRoute } from '../lib/asyncRoute.js';
 import { MAX_UPLOAD_BYTES, CAPTURE_POLICY, CLOCK_SKEW_TOLERANCE_MS } from '../config.js';
 import { analyzeGpsTrack } from '../lib/geo.js';
@@ -106,6 +121,16 @@ const inferMimeTypeFromFileName = (fileName) => {
 const deterministicAssetId = (submissionId, kind) => (
     `asset_${kind.replace(/[^a-z0-9]+/gi, '_')}_${crypto.createHash('sha256').update(`${submissionId}:${kind}:v1`).digest('hex').slice(0, 24)}`
 );
+
+const hashFileSha256 = async (filePath) => {
+    const hash = crypto.createHash('sha256');
+    let sizeBytes = 0;
+    for await (const chunk of createReadStream(filePath)) {
+        hash.update(chunk);
+        sizeBytes += chunk.length;
+    }
+    return { sha256: hash.digest('hex'), sizeBytes };
+};
 
 const saveCaptureAssetFromFile = async ({ submissionId, sourcePath, fileName, mimeType, kind, metadata }) => {
     if (!isDirectPilotPg()) {
@@ -295,6 +320,7 @@ router.post('/api/mobile/capture/session', requireMobileAuth, asyncRoute(async (
     }
 
     const now = new Date();
+    const expiresAt = new Date(now.getTime() + 10 * 60 * 1000).toISOString();
     const geoStart = location_lat != null && location_lng != null
         ? { lat: Number(location_lat), lng: Number(location_lng), capturedAt: now.toISOString() }
         : null;
@@ -310,6 +336,7 @@ router.post('/api/mobile/capture/session', requireMobileAuth, asyncRoute(async (
             mobile_user_id: req.mobileUser.id,
             session_nonce: crypto.randomBytes(12).toString('hex'),
             issued_server_time: now.toISOString(),
+            expires_at: expiresAt,
             geolocation_start: geoStart,
             status: 'session_created',
         });
@@ -319,7 +346,9 @@ router.post('/api/mobile/capture/session', requireMobileAuth, asyncRoute(async (
         session_id: session.id,
         session_nonce: session.session_nonce,
         server_time: session.issued_server_time,
-        expires_at: new Date(now.getTime() + 10 * 60 * 1000).toISOString(),
+        expires_at: expiresAt,
+        supported_evidence_contracts: Object.values(EVIDENCE_CONTRACT),
+        preferred_evidence_contract: EVIDENCE_CONTRACT.V2,
     });
 }));
 
@@ -331,22 +360,51 @@ router.post('/api/mobile/capture/session/:id/start', requireMobileAuth, asyncRou
             throw new Error('Session not found');
         }
 
+        if (session.status !== 'session_created') {
+            const error = new Error('Capture session cannot be started again');
+            error.code = 'session_state_invalid';
+            throw error;
+        }
+        if (session.expires_at && Date.now() >= new Date(session.expires_at).getTime()) {
+            const error = new Error('Capture session has expired');
+            error.code = 'session_expired';
+            throw error;
+        }
+
         session.status = 'recording_started';
         session.start_server_time = new Date().toISOString();
         return session;
     }).catch((error) => ({ error }));
 
     if (result.error) {
-        return res.status(404).json({ error: result.error.message });
+        const status = result.error.code === 'session_expired' ? 410
+            : result.error.code === 'session_state_invalid' ? 409 : 404;
+        return res.status(status).json({ code: result.error.code || undefined, error: result.error.message });
     }
 
     res.json({ status: 'recording', session_id: sessionId });
 }));
 
 const numOrNull = (value) => {
+    if (value == null || value === '') return null;
     const n = Number(value);
     return Number.isFinite(n) ? n : null;
 };
+
+const assertSubmissionSessionUsable = (data, submission) => {
+    const session = prodFindCaptureSession(data, submission?.capture_session_id);
+    assertCaptureSessionUsable(session, {
+        expectedStatus: 'submission_created',
+        installId: submission?.install_id || null,
+    });
+    return session;
+};
+
+const captureSessionErrorStatus = (error) => (
+    error?.code === 'session_expired' ? 410
+        : ['session_replay', 'session_state_invalid'].includes(error?.code) ? 409
+            : 400
+);
 
 const buildGeoRaw = ({ lat, lng, accuracy, altitude, speed, heading, capturedAt }) => {
     if (numOrNull(lat) == null || numOrNull(lng) == null) {
@@ -424,12 +482,32 @@ const cleanEnvelope = (value) => {
 router.post('/api/mobile/v2/capture/submissions', requireMobileAuth, asyncRoute(async (req, res) => {
     const body = req.body || {};
     const p = (snake, camel) => pickFirstDefined(body[snake], body[camel]);
+    let evidenceContract;
+    try {
+        evidenceContract = validateNewSubmissionContract(body);
+        assertMinimumEvidenceContract(
+            evidenceContract.evidenceContractVersion,
+            process.env.MIN_EVIDENCE_CONTRACT_VERSION || EVIDENCE_CONTRACT.LEGACY_V1,
+        );
+    } catch (error) {
+        return res.status(error.code === 'evidence_contract_upgrade_required' ? 426 : 400).json({
+            code: error.code || 'invalid_evidence_contract',
+            error: error.message,
+        });
+    }
     const sessionId = p('session_id', 'sessionId');
     const installId = p('install_id', 'installId');
     const rawCaptureMode = p('capture_mode', 'captureMode');
     const captureMode = rawCaptureMode == null || rawCaptureMode === '' ? 'standard' : String(rawCaptureMode);
     if (!CAPTURE_POLICY.acceptedCaptureModes.includes(captureMode)) {
         return res.status(400).json({ error: 'capture_mode must be standard or discreet' });
+    }
+    const durationSeconds = numOrNull(p('duration_seconds', 'durationSeconds'));
+    if (durationSeconds == null || durationSeconds < CAPTURE_POLICY.minSeconds || durationSeconds > CAPTURE_POLICY.maxSeconds) {
+        return res.status(400).json({
+            code: 'capture_duration_out_of_policy',
+            error: `duration_seconds must be between ${CAPTURE_POLICY.minSeconds} and ${CAPTURE_POLICY.maxSeconds}`,
+        });
     }
 
     const data = await readPilotData({ userId: req.mobileUser.id, sessionId, installId });
@@ -438,6 +516,18 @@ router.post('/api/mobile/v2/capture/submissions', requireMobileAuth, asyncRoute(
     if (!prodSession || prodSession.mobile_user_id !== req.mobileUser.id
         || !prodInstall || prodInstall.mobile_user_id !== req.mobileUser.id) {
         return res.status(404).json({ error: 'Submission context is invalid' });
+    }
+    if (prodInstall.binding_status && prodInstall.binding_status !== 'active') {
+        return res.status(403).json({ code: 'install_not_active', error: 'Device install is not active' });
+    }
+    try {
+        assertCaptureSessionUsable(prodSession, { expectedStatus: 'recording_started', installId });
+    } catch (error) {
+        const status = error.code === 'session_expired' ? 410 : error.code === 'session_replay' ? 409 : 400;
+        return res.status(status).json({ code: error.code, error: error.message });
+    }
+    if ((data.production?.submissions || []).some((entry) => entry.capture_session_id === sessionId)) {
+        return res.status(409).json({ code: 'session_already_used', error: 'Capture session already has a submission' });
     }
 
     const createdAt = new Date().toISOString();
@@ -472,7 +562,7 @@ router.post('/api/mobile/v2/capture/submissions', requireMobileAuth, asyncRoute(
         sessionId,
         installId,
         placeProviderId: selectedVenueContext?.place_provider_id || null,
-    }, (draft) => {
+    }, async (draft, client) => {
         // Auth still owns the canonical user in data.mobileUsers; project it into
         // production.mobile_users for the FK. Install + session already live in
         // production.* (written by the install/session endpoints) — no mirror.
@@ -494,7 +584,8 @@ router.post('/api/mobile/v2/capture/submissions', requireMobileAuth, asyncRoute(
             geolocation_start_raw: startRaw,
             geolocation_end_raw: endRaw,
             device_snapshot: deviceSnapshot,
-            status: 'stored',
+            status: 'submission_created',
+            evidence_contract_version: evidenceContract.evidenceContractVersion,
         });
 
         let venueRow = null;
@@ -518,8 +609,13 @@ router.post('/api/mobile/v2/capture/submissions', requireMobileAuth, asyncRoute(
             capture_session_id: sessionId,
             install_id: installId,
             mobile_user_id: req.mobileUser.id,
-            media_sha256: p('media_hash', 'mediaHash') || null,
-            duration_seconds: numOrNull(p('duration_seconds', 'durationSeconds')) ?? 0,
+            media_sha256: evidenceContract.mediaSha256,
+            evidence_contract_version: evidenceContract.evidenceContractVersion,
+            signed_payload_contract_version: evidenceContract.signedPayloadContractVersion,
+            canonicalization_version: evidenceContract.canonicalizationVersion,
+            local_start_time: p('local_start_time', 'localStartTime') || null,
+            local_end_time: p('local_end_time', 'localEndTime') || null,
+            duration_seconds: durationSeconds,
             capture_mode: captureMode,
             capture_protocol: normalizeCaptureProtocol(p('capture_protocol', 'captureProtocol')),
             evidence_grade: normalizeEvidenceGrade(p('evidence_grade', 'evidenceGrade')),
@@ -555,6 +651,42 @@ router.post('/api/mobile/v2/capture/submissions', requireMobileAuth, asyncRoute(
             radioContext,
         });
 
+        if (client) {
+            await appendCustodyEvent(client, {
+                submissionId: submissionRow.id,
+                eventType: CUSTODY_EVENT.SESSION_ISSUED,
+                actorType: 'system',
+                objectType: 'capture_session',
+                objectId: sessionId,
+                occurredAt: prodSession.issued_server_time || createdAt,
+                idempotencyKey: `${submissionRow.id}:session-issued`,
+                payload: { expires_at: prodSession.expires_at || null },
+            });
+            await appendCustodyEvent(client, {
+                submissionId: submissionRow.id,
+                eventType: CUSTODY_EVENT.SESSION_STARTED,
+                actorType: 'mobile_user',
+                actorId: req.mobileUser.id,
+                objectType: 'capture_session',
+                objectId: sessionId,
+                occurredAt: prodSession.start_server_time || createdAt,
+                idempotencyKey: `${submissionRow.id}:session-started`,
+            });
+            await appendCustodyEvent(client, {
+                submissionId: submissionRow.id,
+                eventType: CUSTODY_EVENT.SUBMISSION_CREATED,
+                actorType: 'mobile_user',
+                actorId: req.mobileUser.id,
+                requestId: req.id || req.headers['x-request-id'] || null,
+                objectType: 'submission',
+                objectId: submissionRow.id,
+                objectSha256: submissionRow.media_sha256,
+                occurredAt: createdAt,
+                idempotencyKey: `${submissionRow.id}:created`,
+                payload: { evidence_contract_version: evidenceContract.evidenceContractVersion },
+            });
+        }
+
         return submissionRow;
     });
 
@@ -563,6 +695,8 @@ router.post('/api/mobile/v2/capture/submissions', requireMobileAuth, asyncRoute(
         reference_id: submission.reference,
         status: submission.status,
         created_at: submission.created_at,
+        evidence_contract_version: submission.evidence_contract_version,
+        signed_payload_contract_version: submission.signed_payload_contract_version,
     });
 }));
 
@@ -581,6 +715,16 @@ router.post('/api/mobile/v2/capture/submissions/:id/upload', requireMobileAuth, 
         await discardTempFile();
         return res.status(404).json({ error: 'Submission not found' });
     }
+    if (submission.raw_video_asset_id) {
+        await discardTempFile();
+        return res.status(409).json({ code: 'raw_asset_already_uploaded', error: 'Raw video is already uploaded' });
+    }
+    try {
+        assertSubmissionSessionUsable(data, submission);
+    } catch (error) {
+        await discardTempFile();
+        return res.status(captureSessionErrorStatus(error)).json({ code: error.code, error: error.message });
+    }
 
     const acceptedMimeType = resolveAcceptedCaptureMimeType({
         requestedMimeType: req.file.mimetype,
@@ -592,9 +736,23 @@ router.post('/api/mobile/v2/capture/submissions/:id/upload', requireMobileAuth, 
         return res.status(400).json({ error: `Unsupported video type: ${req.file.mimetype}` });
     }
 
+    // Hash the exact received temp file before it is moved into private object
+    // storage. This check is independent of the device commitment and applies
+    // equally to local compatibility and direct-PG storage adapters.
+    const receivedDigest = await hashFileSha256(req.file.path);
+    try {
+        assertReceivedMediaHash(submission.media_sha256, receivedDigest.sha256);
+    } catch (error) {
+        await discardTempFile();
+        return res.status(400).json({
+            code: error.code,
+            error: error.message,
+        });
+    }
+
     // Moves the multer temp file into the asset store — the video bytes never
     // sit in this process's heap.
-    const asset = await saveCaptureAssetFromFile({
+    const storedAsset = await saveCaptureAssetFromFile({
         submissionId,
         sourcePath: req.file.path,
         fileName: req.file.originalname || submission.file_name || `${submission.reference}.mp4`,
@@ -602,10 +760,18 @@ router.post('/api/mobile/v2/capture/submissions/:id/upload', requireMobileAuth, 
         kind: 'raw-video',
         metadata: { submissionId, source: 'snitchv1_v2_capture' },
     });
+    const asset = { ...storedAsset, sha256: storedAsset.sha256 || receivedDigest.sha256, sizeBytes: receivedDigest.sizeBytes };
 
-    const result = await attachRawVideoAsset({ submissionId, mobileUserId: req.mobileUser.id, asset, acceptedMimeType });
+    const result = await attachRawVideoAsset({
+        submissionId,
+        mobileUserId: req.mobileUser.id,
+        asset,
+        acceptedMimeType,
+        requestId: req.id || req.headers['x-request-id'] || null,
+    });
     if (result.error) {
-        return res.status(404).json({ error: result.error.message });
+        return res.status(result.error.code ? captureSessionErrorStatus(result.error) : 400)
+            .json({ code: result.error.code || undefined, error: result.error.message });
     }
 
     res.json({
@@ -613,17 +779,22 @@ router.post('/api/mobile/v2/capture/submissions/:id/upload', requireMobileAuth, 
         submission_id: submissionId,
         asset_id: result.asset.id,
         asset_url: buildAssetUrl(req, { relativePath: result.asset.object_key }),
+        sha256: result.asset.sha256,
     });
 }));
 
 // Shared by the single-POST multipart route above and the chunked `complete`
 // route below: registers the stored raw-video asset on the production
 // submission row and flips it to 'uploaded'.
-const attachRawVideoAsset = ({ submissionId, mobileUserId, asset, acceptedMimeType }) => mutatePilotData({ userId: mobileUserId, submissionId }, (draft) => {
+const attachRawVideoAsset = ({ submissionId, mobileUserId, asset, acceptedMimeType, requestId = null }) => mutatePilotData({ userId: mobileUserId, submissionId }, async (draft, client) => {
     const row = prodFindSubmission(draft, submissionId, mobileUserId);
     if (!row) {
         throw new Error('Submission not found');
     }
+    if (!asset.sha256 || asset.sha256 !== row.media_sha256) {
+        throw new Error('Received asset hash does not match submission commitment');
+    }
+    assertSubmissionSessionUsable(draft, row);
     const assetRow = prodInsertAsset(draft, {
         id: isDirectPilotPg() ? asset.id : undefined,
         kind: 'raw-video',
@@ -638,13 +809,32 @@ const attachRawVideoAsset = ({ submissionId, mobileUserId, asset, acceptedMimeTy
         idempotency_key: `${submissionId}:raw-video:v1`,
         stage_version: 1,
         metadata: { submission_id: submissionId },
+        retention_state: 'retained',
+        legal_hold_status: 'none',
+        deletion_status: 'not_requested',
     });
     row.raw_video_asset_id = assetRow.id;
     row.mime_type = acceptedMimeType;
     row.file_name = asset.fileName;
     row.file_size = asset.sizeBytes;
+    row.server_media_sha256 = asset.sha256;
+    row.ingestion_verified_at = new Date().toISOString();
     row.status = 'uploaded';
     row.updated_at = new Date().toISOString();
+    if (client) {
+        await appendCustodyEvent(client, {
+            submissionId,
+            eventType: CUSTODY_EVENT.UPLOAD_HASH_VERIFIED,
+            actorType: 'system',
+            requestId,
+            objectType: 'asset',
+            objectId: assetRow.id,
+            objectSha256: assetRow.sha256,
+            occurredAt: row.ingestion_verified_at,
+            idempotencyKey: `${submissionId}:raw-upload-verified`,
+            payload: { size_bytes: assetRow.size_bytes, mime_type: assetRow.mime_type },
+        });
+    }
     return { submission: row, asset: assetRow };
 }).catch((error) => ({ error }));
 
@@ -693,9 +883,16 @@ router.post('/api/mobile/v2/capture/submissions/:id/venue-photo', requireMobileA
     }
 
     const preCheck = await readPilotData({ userId: req.mobileUser.id, submissionId });
-    if (!prodFindSubmission(preCheck, submissionId, req.mobileUser.id)) {
+    const preCheckSubmission = prodFindSubmission(preCheck, submissionId, req.mobileUser.id);
+    if (!preCheckSubmission) {
         await discardTempFile();
         return res.status(404).json({ error: 'Submission not found' });
+    }
+    try {
+        assertSubmissionSessionUsable(preCheck, preCheckSubmission);
+    } catch (error) {
+        await discardTempFile();
+        return res.status(captureSessionErrorStatus(error)).json({ code: error.code, error: error.message });
     }
 
     const fileBytes = await fs.readFile(req.file.path);
@@ -715,6 +912,7 @@ router.post('/api/mobile/v2/capture/submissions/:id/venue-photo', requireMobileA
         if (!row) {
             throw new Error('Submission not found');
         }
+        assertSubmissionSessionUsable(draft, row);
         const assetRow = prodInsertAsset(draft, {
             id: isDirectPilotPg() ? asset.id : undefined,
             kind: 'venue-photo',
@@ -729,6 +927,9 @@ router.post('/api/mobile/v2/capture/submissions/:id/venue-photo', requireMobileA
             idempotency_key: `${submissionId}:venue-photo:v1`,
             stage_version: 1,
             metadata: { submission_id: submissionId },
+            retention_state: 'retained',
+            legal_hold_status: 'none',
+            deletion_status: 'not_requested',
         });
         row.venue_photo_asset_id = assetRow.id;
         row.venue_photo_sha256 = sha256;
@@ -737,7 +938,8 @@ router.post('/api/mobile/v2/capture/submissions/:id/venue-photo', requireMobileA
     }).catch((error) => ({ error }));
 
     if (result.error) {
-        return res.status(404).json({ error: result.error.message });
+        return res.status(result.error.code ? captureSessionErrorStatus(result.error) : 400)
+            .json({ code: result.error.code || undefined, error: result.error.message });
     }
 
     res.json({
@@ -795,6 +997,11 @@ router.put('/api/mobile/v2/capture/submissions/:id/upload/chunks/:index', requir
     if (submission.raw_video_asset_id) {
         return res.status(409).json({ error: 'already_uploaded' });
     }
+    try {
+        assertSubmissionSessionUsable(data, submission);
+    } catch (error) {
+        return res.status(captureSessionErrorStatus(error)).json({ code: error.code, error: error.message });
+    }
 
     // Cumulative cap: existing parts + this one must stay within the limit.
     const received = await listReceivedChunks(submissionId);
@@ -823,6 +1030,11 @@ router.get('/api/mobile/v2/capture/submissions/:id/upload/chunks', requireMobile
     if (!submission) {
         return res.status(404).json({ error: 'Submission not found' });
     }
+    try {
+        assertSubmissionSessionUsable(data, submission);
+    } catch (error) {
+        return res.status(captureSessionErrorStatus(error)).json({ code: error.code, error: error.message });
+    }
     res.json({
         uploaded: Boolean(submission.raw_video_asset_id),
         received: await listReceivedChunks(submissionId),
@@ -845,6 +1057,11 @@ router.post('/api/mobile/v2/capture/submissions/:id/upload/complete', requireMob
         // Client crashed after a successful complete and retried — that's a
         // success from its point of view, not a conflict.
         return res.json({ status: 'uploaded', submission_id: submissionId, already: true });
+    }
+    try {
+        assertSubmissionSessionUsable(data, submission);
+    } catch (error) {
+        return res.status(captureSessionErrorStatus(error)).json({ code: error.code, error: error.message });
     }
 
     const received = new Set(await listReceivedChunks(submissionId));
@@ -876,7 +1093,9 @@ router.post('/api/mobile/v2/capture/submissions/:id/upload/complete', requireMob
         await fs.appendFile(assembledPath, part);
     }
     const assembledHash = hash.digest('hex');
-    if (submission.media_sha256 && assembledHash !== submission.media_sha256) {
+    try {
+        assertReceivedMediaHash(submission.media_sha256, assembledHash);
+    } catch {
         await fs.rm(assembledPath, { force: true });
         return res.status(400).json({
             error: 'hash_mismatch',
@@ -884,7 +1103,7 @@ router.post('/api/mobile/v2/capture/submissions/:id/upload/complete', requireMob
         });
     }
 
-    const asset = await saveCaptureAssetFromFile({
+    const storedAsset = await saveCaptureAssetFromFile({
         submissionId,
         sourcePath: assembledPath,
         fileName,
@@ -892,9 +1111,17 @@ router.post('/api/mobile/v2/capture/submissions/:id/upload/complete', requireMob
         kind: 'raw-video',
         metadata: { submissionId, source: 'snitchv1_v2_capture_chunked', chunks: totalChunks },
     });
-    const result = await attachRawVideoAsset({ submissionId, mobileUserId: req.mobileUser.id, asset, acceptedMimeType });
+    const asset = { ...storedAsset, sha256: storedAsset.sha256 || assembledHash };
+    const result = await attachRawVideoAsset({
+        submissionId,
+        mobileUserId: req.mobileUser.id,
+        asset,
+        acceptedMimeType,
+        requestId: req.id || req.headers['x-request-id'] || null,
+    });
     if (result.error) {
-        return res.status(404).json({ error: result.error.message });
+        return res.status(result.error.code ? captureSessionErrorStatus(result.error) : 400)
+            .json({ code: result.error.code || undefined, error: result.error.message });
     }
     await fs.rm(chunkDirFor(submissionId), { recursive: true, force: true });
 
@@ -960,15 +1187,17 @@ router.post('/api/mobile/v2/capture/submissions/:id/finalize', requireMobileAuth
             throw new Error('Device install is not enrolled for signing');
         }
         const session = prodFindCaptureSession(draft, submission.capture_session_id);
-        if (!session?.session_nonce || signedPayload.sessionNonce !== session.session_nonce) {
-            throw new Error('Capture session nonce mismatch');
+        if (!session?.session_nonce) {
+            throw new Error('Capture session is unavailable');
         }
-        if (signedPayload.sessionId !== submission.capture_session_id || signedPayload.installId !== submission.install_id) {
-            throw new Error('Signed payload does not match submission');
+        assertCaptureSessionUsable(session, { expectedStatus: 'submission_created', installId: submission.install_id });
+        if (media_hash != null && normalizeSha256(media_hash) !== submission.media_sha256) {
+            throw new Error('Finalize media hash does not match the create commitment');
         }
-        const committedHash = media_hash || submission.media_sha256 || null;
-        if (signedPayload.mediaSha256 !== committedHash) {
-            throw new Error('Signed media hash does not match finalize hash');
+        const rawAsset = (draft.production?.assets || []).find((entry) => entry.id === submission.raw_video_asset_id) || null;
+        if (!rawAsset?.sha256 || rawAsset.sha256 !== submission.media_sha256
+            || submission.server_media_sha256 !== submission.media_sha256) {
+            throw new Error('Raw video bytes were not independently verified against the committed hash');
         }
         // Historical verification (Device Identity & Key Lifecycle v1 §6): verify
         // against the device_keys row whose active window covered this capture
@@ -980,9 +1209,11 @@ router.post('/api/mobile/v2/capture/submissions/:id/finalize', requireMobileAuth
         if (!signingKey?.public_key) {
             throw new Error('invalid_signature_no_window_key: no device key active at capture-session time');
         }
+        const canonicalSignedPayloadObject = buildMobileSignedFinalizePayload(signedPayload);
+        const canonicalSignedPayload = canonicalizePayload(canonicalSignedPayloadObject);
         const valid = await verifyInstallSignature({
             publicKey: signingKey.public_key,
-            payload: buildMobileSignedFinalizePayload(signedPayload),
+            payload: canonicalSignedPayloadObject,
             signature,
         });
         if (!valid) {
@@ -992,6 +1223,14 @@ router.post('/api/mobile/v2/capture/submissions/:id/finalize', requireMobileAuth
         // uses it forever instead of "whatever is active now".
         submission.signing_device_key_id = signingKey.id;
         submission.signing_public_key_fp = prodKeyFingerprint(signingKey.public_key);
+
+        reconcileSignedPayload({
+            signedPayload,
+            submission,
+            session,
+            install,
+            asset: rawAsset,
+        });
 
         // Evidence presentation mode is signed by newer clients. This direct
         // submission field is distinct from device_installs.capture_mode,
@@ -1007,12 +1246,12 @@ router.post('/api/mobile/v2/capture/submissions/:id/finalize', requireMobileAuth
         submission.capture_mode_signed_supported = 'captureMode' in signedPayload;
 
         // GPS track integrity: if the client signed a track hash, the submitted track must match it.
-        if (Array.isArray(rawGpsTrack) && rawGpsTrack.length >= 2 && signedPayload.gpsTrackSha256) {
-            const canonical = rawGpsTrack
-                .map((p) => `${p.capturedAt}|${Number(p.lat).toFixed(8)}|${Number(p.lng ?? p.lon).toFixed(8)}`)
-                .join('\n');
-            const expectedHash = crypto.createHash('sha256').update(canonical, 'utf8').digest('hex');
-            if (expectedHash !== signedPayload.gpsTrackSha256) {
+        if (signedPayload.gpsTrackSha256) {
+            if (!Array.isArray(rawGpsTrack) || rawGpsTrack.length < 2) {
+                throw new Error('Signed GPS track is missing from finalize payload');
+            }
+            const expectedHash = hashGpsTrackCommitment(rawGpsTrack);
+            if (expectedHash !== normalizeSha256(signedPayload.gpsTrackSha256)) {
                 throw new Error('GPS track hash does not match signed payload');
             }
         }
@@ -1036,11 +1275,22 @@ router.post('/api/mobile/v2/capture/submissions/:id/finalize', requireMobileAuth
             }
         }
 
-        submission.media_sha256 = media_hash || submission.media_sha256 || null;
         submission.has_valid_signature = true;
         submission.signature_status = 'signed_and_verified';
         submission.payload_signature = true;
         submission.signature_verified_at = new Date().toISOString();
+        submission.signed_payload = canonicalSignedPayloadObject;
+        submission.signed_payload_canonical = canonicalSignedPayload;
+        submission.signature_base64 = signature;
+        submission.signature_algorithm = SIGNATURE_ALGORITHM;
+        submission.signature_verification = {
+            result: 'verified',
+            verified_at: submission.signature_verified_at,
+            signing_device_key_id: signingKey.id,
+            signing_public_key_fingerprint: submission.signing_public_key_fp,
+            verifier_release: process.env.RELEASE_SHA || 'unversioned',
+        };
+        submission.finalized_at = submission.signature_verified_at;
         submission.gps_track = gpsTrack;
         submission.gps_track_analysis = gpsTrackAnalysis;
         // Fleet-auditable hardening signals — set ONLY after the checks above
@@ -1054,11 +1304,21 @@ router.post('/api/mobile/v2/capture/submissions/:id/finalize', requireMobileAuth
         submission.gps_track_signed_supported = 'gpsTrackSha256' in signedPayload;
         submission.venue_committed = Boolean(signedPayload.selectedVenuePlaceProviderId);
         submission.venue_committed_supported = 'selectedVenuePlaceProviderId' in signedPayload;
+        const strength = evaluateEvidenceStrength({ submission, signedPayload, install });
+        submission.evidence_strength_version = EVIDENCE_STRENGTH_VERSION;
+        submission.evidence_strength_grade = strength.grade;
+        submission.evidence_strength = strength;
+        submission.hardware_attestation_status = strength.controls.hardwareAttestation;
+        submission.trusted_timestamp_status = strength.controls.trustedTimestamp;
         if (clientTimings) {
             submission.client_timings = clientTimings;
         }
         submission.status = 'stored';
         submission.updated_at = new Date().toISOString();
+        session.consumed_at = submission.finalized_at;
+        session.finalized_submission_id = submission.id;
+        session.end_server_time = submission.finalized_at;
+        session.status = 'finalized';
 
         if (client) {
             const stageVersion = 1;
@@ -1100,14 +1360,46 @@ router.post('/api/mobile/v2/capture/submissions/:id/finalize', requireMobileAuth
                 idempotencyKey: `${submission.id}:finalized:${inputFingerprint}`,
                 payload: { stage_version: stageVersion, input_fingerprint: inputFingerprint },
             });
+            await appendCustodyEvent(client, {
+                submissionId: submission.id,
+                eventType: CUSTODY_EVENT.SIGNATURE_VERIFIED,
+                actorType: 'system',
+                requestId: req.id || req.headers['x-request-id'] || null,
+                objectType: 'signed_payload',
+                objectId: submission.id,
+                objectSha256: crypto.createHash('sha256').update(canonicalSignedPayload, 'utf8').digest('hex'),
+                occurredAt: submission.signature_verified_at,
+                idempotencyKey: `${submission.id}:signature-verified`,
+                payload: {
+                    algorithm: SIGNATURE_ALGORITHM,
+                    signing_device_key_id: signingKey.id,
+                    evidence_contract_version: submission.evidence_contract_version,
+                },
+            });
+            await appendCustodyEvent(client, {
+                submissionId: submission.id,
+                eventType: CUSTODY_EVENT.SUBMISSION_SEALED,
+                actorType: 'system',
+                requestId: req.id || req.headers['x-request-id'] || null,
+                objectType: 'submission',
+                objectId: submission.id,
+                objectSha256: submission.server_media_sha256,
+                occurredAt: submission.finalized_at,
+                idempotencyKey: `${submission.id}:sealed`,
+                payload: { evidence_strength_grade: submission.evidence_strength_grade },
+            });
         }
         return submission;
     }).catch((error) => ({ error }));
 
     if (result.error) {
         const message = result.error.message || 'Finalize failed';
-        const status = /not found/i.test(message) ? 404 : 400;
-        return res.status(status).json({ error: message });
+        const status = result.error.code === 'session_expired'
+            ? 410
+            : (result.error.code === 'session_replay' || result.error.code === 'session_state_invalid')
+                ? 409
+                : /not found/i.test(message) ? 404 : 400;
+        return res.status(status).json({ code: result.error.code || undefined, error: message });
     }
 
     // Latency baseline: one greppable line per finalized capture.

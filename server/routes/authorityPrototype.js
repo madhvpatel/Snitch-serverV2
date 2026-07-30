@@ -6,7 +6,14 @@ import crypto from 'crypto';
 import express from 'express';
 import { asyncRoute } from '../lib/asyncRoute.js';
 import { canAccessOrg, PORTAL_PERMISSION, requireAuth, requirePermission } from '../platformAuth.js';
-import { isDirectPilotPg, mutatePilotData, readPilotData } from '../repositories/pilotPgRepository.js';
+import {
+    isDirectPilotPg,
+    loadEvidenceExportBundlePg,
+    mutatePilotData,
+    readPilotData,
+    recordEvidenceExportPg,
+    recordEvidenceLegalHoldPg,
+} from '../repositories/pilotPgRepository.js';
 import { recomputeCrmReadiness, deriveResolutionsFromFks } from '../reportContract.js';
 import { stageToLabel, labelToStage, makeCaseEvent, CASE_EVENT_TYPE, ACTOR_TYPE } from '../schema.js';
 import { queueAdvancedProcessing, AUTO_ADVANCED } from '../pipeline/index.js';
@@ -24,6 +31,13 @@ import {
     PROD_STATUS_TO_STAGE,
     STAGE_TO_PROD_STATUS,
 } from '../services/authorityPrototypeView.js';
+import { appendCustodyEvent, CUSTODY_EVENT, recordReportVersion } from '../evidence/custody.js';
+import { buildReportAssertionProvenance } from '../evidence/provenance.js';
+import {
+    buildEvidenceManifest,
+    createEvidenceExportSigner,
+    protectEvidenceManifest,
+} from '../evidence/manifest.js';
 
 const router = express.Router();
 
@@ -151,6 +165,33 @@ router.post(
                             JSON.stringify(previous), JSON.stringify({ analyst_stage: nextStage, analyst_status: prodReport.analyst_status }),
                             req.id || req.headers['x-request-id'] || null],
                     );
+                    prodReport.assertion_provenance = buildReportAssertionProvenance(
+                        prodReport,
+                        prodReport.assertion_provenance,
+                        { submission: draft.production?.submissions?.find((entry) => entry.id === prodReport.submission_id) || null },
+                    );
+                    const version = await recordReportVersion(client, {
+                        report: prodReport,
+                        submissionId: prodReport.submission_id,
+                        assertionProvenance: prodReport.assertion_provenance,
+                        reason: 'analyst_stage_changed',
+                    });
+                    prodReport.report_evidence_hash = version.report_sha256;
+                    prodReport.report_evidence_version = version.version_no;
+                    await appendCustodyEvent(client, {
+                        submissionId: prodReport.submission_id,
+                        eventType: CUSTODY_EVENT.REPORT_VERSIONED,
+                        actorType: 'authority_user',
+                        actorId: req.portalUser.id || req.portalUser.sub,
+                        orgId: req.portalUser.orgId || null,
+                        requestId: req.id || req.headers['x-request-id'] || null,
+                        purpose: 'analyst_review',
+                        objectType: 'report',
+                        objectId: prodReport.id,
+                        objectSha256: version.report_sha256,
+                        idempotencyKey: req.id ? `${prodReport.submission_id}:stage:${req.id}` : null,
+                        payload: { version_no: version.version_no, previous_stage: currentStage, next_stage: nextStage },
+                    });
                 }
             }
             return { production: true, id: prodReport.id };
@@ -363,6 +404,33 @@ router.post('/api/authority-prototype/cases/:id/resolve-field', requireAuth, req
                     JSON.stringify(previous), JSON.stringify({ [fkField]: r[fkField], reason: reason || null }),
                     req.id || req.headers['x-request-id'] || null],
             );
+            r.assertion_provenance = buildReportAssertionProvenance(
+                r,
+                r.assertion_provenance,
+                { submission: draft.production?.submissions?.find((entry) => entry.id === r.submission_id) || null },
+            );
+            const version = await recordReportVersion(client, {
+                report: r,
+                submissionId: r.submission_id,
+                assertionProvenance: r.assertion_provenance,
+                reason: 'analyst_field_resolved',
+            });
+            r.report_evidence_hash = version.report_sha256;
+            r.report_evidence_version = version.version_no;
+            await appendCustodyEvent(client, {
+                submissionId: r.submission_id,
+                eventType: CUSTODY_EVENT.REPORT_VERSIONED,
+                actorType: 'authority_user',
+                actorId: req.portalUser.id || req.portalUser.sub,
+                orgId: req.portalUser.orgId || null,
+                requestId: req.id || req.headers['x-request-id'] || null,
+                purpose: 'analyst_resolution',
+                objectType: 'report',
+                objectId: r.id,
+                objectSha256: version.report_sha256,
+                idempotencyKey: req.id ? `${r.submission_id}:resolve:${req.id}` : null,
+                payload: { version_no: version.version_no, field: fkField },
+            });
         }
         return r.id;
     }).catch((error) => ({ error }));
@@ -375,5 +443,92 @@ router.post('/api/authority-prototype/cases/:id/resolve-field', requireAuth, req
     const updatedCase = updatedReport ? buildProductionAuthorityCase(req, refreshed, updatedReport) : null;
     res.json({ ok: true, case: updatedCase });
 }));
+
+router.post(
+    '/api/authority-prototype/cases/:id/legal-hold',
+    requireAuth,
+    requirePermission(PORTAL_PERMISSION.PORTAL_EXPORT),
+    asyncRoute(async (req, res) => {
+        if (!isDirectPilotPg()) {
+            return res.status(409).json({ error: 'Evidence legal holds require the direct PostgreSQL pilot store' });
+        }
+        const action = req.body?.action;
+        const reason = String(req.body?.reason || '').trim();
+        if (!['placed', 'released'].includes(action)) {
+            return res.status(400).json({ error: 'action must be placed or released' });
+        }
+        if (reason.length < 5 || reason.length > 500) {
+            return res.status(400).json({ error: 'reason must contain 5 to 500 characters' });
+        }
+        const result = await recordEvidenceLegalHoldPg({
+            reportId: req.params.id,
+            actorId: req.portalUser.id || req.portalUser.sub,
+            requestId: req.id || req.headers['x-request-id'] || null,
+            action,
+            reason,
+        });
+        if (!result.allowed) {
+            return res.status(result.status).json({ error: result.status === 401 ? 'Account is unavailable' : 'Case not found' });
+        }
+        res.json({ ok: true, submission_id: result.submissionId, action, occurred_at: result.occurredAt });
+    }),
+);
+
+router.post(
+    '/api/authority-prototype/cases/:id/evidence-export',
+    requireAuth,
+    requirePermission(PORTAL_PERMISSION.PORTAL_EXPORT),
+    asyncRoute(async (req, res) => {
+        if (!isDirectPilotPg()) {
+            return res.status(409).json({ error: 'Protected evidence exports require the direct PostgreSQL pilot store' });
+        }
+        const encodedPrivateKey = String(process.env.EVIDENCE_EXPORT_PRIVATE_KEY_B64 || '').trim();
+        if (!encodedPrivateKey) {
+            return res.status(503).json({
+                code: 'evidence_export_signer_unavailable',
+                error: 'Evidence export signing is not configured',
+            });
+        }
+        let signer;
+        try {
+            signer = createEvidenceExportSigner({
+                privateKeyPem: Buffer.from(encodedPrivateKey, 'base64').toString('utf8'),
+                keyId: process.env.EVIDENCE_EXPORT_KEY_ID || null,
+            });
+        } catch {
+            return res.status(503).json({
+                code: 'evidence_export_signer_invalid',
+                error: 'Evidence export signing is unavailable',
+            });
+        }
+        const actorId = req.portalUser.id || req.portalUser.sub;
+        const loaded = await loadEvidenceExportBundlePg({ reportId: req.params.id, actorId });
+        if (!loaded.allowed) {
+            return res.status(loaded.status).json({ error: loaded.status === 401 ? 'Account is unavailable' : 'Case not found' });
+        }
+        const exportId = crypto.randomUUID();
+        const generatedAt = new Date().toISOString();
+        const manifest = buildEvidenceManifest(loaded.bundle, {
+            exportId,
+            generatedAt,
+            generatedBy: actorId,
+            orgId: loaded.orgId,
+        });
+        const envelope = protectEvidenceManifest(manifest, signer);
+        await recordEvidenceExportPg({
+            envelope,
+            reportId: req.params.id,
+            submissionId: loaded.bundle.submission.id,
+            orgId: loaded.orgId,
+            actorId,
+            requestId: req.id || req.headers['x-request-id'] || null,
+        });
+        res.set({
+            'Cache-Control': 'private, no-store',
+            'Content-Disposition': `attachment; filename="evidence-${loaded.bundle.submission.reference || loaded.bundle.submission.id}-${exportId}.json"`,
+        });
+        res.json(envelope);
+    }),
+);
 
 export default router;

@@ -9,7 +9,7 @@
 // after app restarts, and wait out dead venue networks (NetInfo kicks the
 // engine when connectivity returns).
 //
-// Chain of custody is UNCHANGED by this: the media hash was computed at
+// Capture-byte integrity is unchanged by this: the media hash was computed at
 // capture, the ECDSA payload is built by the shared signing contract from
 // capture-time values, and the server verifies the assembled bytes against
 // the committed hash at upload-complete AND at finalize/Phase 1. Only *when*
@@ -157,6 +157,10 @@ const computeGpsTrackSha256 = async (track: Record<string, unknown>[] | null): P
   return Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, canonical);
 };
 
+const EVIDENCE_CONTRACT_VERSION = 'evidence-contract-v2';
+const SIGNED_PAYLOAD_CONTRACT_VERSION = 2;
+const CANONICALIZATION_VERSION = 'sorted-json-v1';
+
 // ── Enqueue ──
 // Builds the exact createSubmission body the old upload-progress screen built
 // (from the same review-screen route params), moves the video to durable app
@@ -197,6 +201,8 @@ export const enqueueFromReviewParams = async (
   }
 
   const subData = {
+    evidence_contract_version: EVIDENCE_CONTRACT_VERSION,
+    signed_payload_contract_version: SIGNED_PAYLOAD_CONTRACT_VERSION,
     session_id: params.sessionId,
     install_id: auth.installId,
     device_key_id: auth.deviceKeyId,
@@ -473,6 +479,12 @@ const stepEntry = async (entry: OutboxEntry) => {
       captureMode: s.captureMode || 'standard',
       // Server-confirmed hash only — see the OutboxEntry field comment.
       venuePhotoSha256: entry.venuePhotoHash || null,
+      ...(entry.subData?.evidence_contract_version === EVIDENCE_CONTRACT_VERSION ? {
+        evidenceContractVersion: EVIDENCE_CONTRACT_VERSION,
+        signedPayloadContractVersion: SIGNED_PAYLOAD_CONTRACT_VERSION,
+        canonicalizationVersion: CANONICALIZATION_VERSION,
+        submissionId: entry.submissionId,
+      } : {}),
     });
     const attestation = await signPayload(signed)
       .then((signature) => ({ signature, signed }))

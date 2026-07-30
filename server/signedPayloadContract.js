@@ -13,7 +13,7 @@
 // Do not change anything here without updating the client half and the test.
 // ============================================================================
 
-export const SIGNED_PAYLOAD_CONTRACT_VERSION = 1;
+export const SIGNED_PAYLOAD_CONTRACT_VERSION = 2;
 
 // Stable stringify used for signing: object keys sorted recursively,
 // JSON.stringify for primitives. Values are signed as strings client-side to
@@ -64,5 +64,9 @@ export const buildMobileSignedFinalizePayload = (payload) => {
     if ('selectedVenuePlaceProviderId' in payload) canonical.selectedVenuePlaceProviderId = payload.selectedVenuePlaceProviderId ?? null;
     if ('captureMode' in payload) canonical.captureMode = payload.captureMode ?? null;
     if ('venuePhotoSha256' in payload) canonical.venuePhotoSha256 = payload.venuePhotoSha256 ?? null;
+    if ('evidenceContractVersion' in payload) canonical.evidenceContractVersion = payload.evidenceContractVersion ?? null;
+    if ('signedPayloadContractVersion' in payload) canonical.signedPayloadContractVersion = payload.signedPayloadContractVersion ?? null;
+    if ('canonicalizationVersion' in payload) canonical.canonicalizationVersion = payload.canonicalizationVersion ?? null;
+    if ('submissionId' in payload) canonical.submissionId = payload.submissionId ?? null;
     return canonical;
 };
