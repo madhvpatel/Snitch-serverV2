@@ -1,4 +1,4 @@
-package com.anonymous.frontend
+package com.madhvpatel.snitch
 import expo.modules.splashscreen.SplashScreenManager
 
 import android.os.Build

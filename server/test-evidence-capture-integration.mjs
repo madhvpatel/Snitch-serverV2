@@ -35,6 +35,7 @@ const child = spawn(process.execPath, ['index.js'], {
         RATE_LIMIT_CAPTURE_UPLOAD_MAX: '100',
         RATE_LIMIT_LOGIN_IP_MAX: '100',
         RATE_LIMIT_LOGIN_IDENTITY_MAX: '100',
+        MIN_MOBILE_APP_VERSION: '1.0.0',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
 });
@@ -90,6 +91,7 @@ try {
         local_start_time: '2026-07-30T10:00:00.000Z', local_end_time: '2026-07-30T10:00:18.000Z',
         duration_seconds: 18, start_lat: 19.076, start_lng: 72.8777, end_lat: 19.0761, end_lng: 72.8778,
         file_size: media.length, mime_type: 'video/mp4', file_name: 'fixture.mp4', capture_mode: 'standard',
+        app_version: '2.0.0',
     };
     const beforeStart = await request('/api/mobile/v2/capture/submissions', {
         method: 'POST', headers: jsonHeaders(token), body: JSON.stringify(baseSubmissionBody),
@@ -108,11 +110,31 @@ try {
     assert.equal(minimumClient.status, 426);
     assert.equal(minimumClient.payload.code, 'evidence_contract_upgrade_required');
 
+    const minimumApp = await request('/api/mobile/v2/capture/submissions', {
+        method: 'POST', headers: jsonHeaders(token),
+        body: JSON.stringify({ ...baseSubmissionBody, app_version: '0.9.0' }),
+    });
+    assert.equal(minimumApp.status, 426);
+    assert.equal(minimumApp.payload.code, 'app_upgrade_required');
+
     const created = await request('/api/mobile/v2/capture/submissions', {
         method: 'POST', headers: jsonHeaders(token), body: JSON.stringify(baseSubmissionBody),
     });
     assert.equal(created.status, 200);
     const submissionId = created.payload.submission_id;
+
+    // A mobile process can lose the 200 response after the server commits.
+    // Retry remains a 409, but now supplies enough immutable identity for the
+    // native outbox to adopt only the matching submission instead of creating
+    // a duplicate or guessing.
+    const ambiguousCreateRetry = await request('/api/mobile/v2/capture/submissions', {
+        method: 'POST', headers: jsonHeaders(token), body: JSON.stringify(baseSubmissionBody),
+    });
+    assert.equal(ambiguousCreateRetry.status, 409);
+    assert.equal(ambiguousCreateRetry.payload.code, 'session_already_used');
+    assert.equal(ambiguousCreateRetry.payload.submission_id, submissionId);
+    assert.equal(ambiguousCreateRetry.payload.media_sha256, mediaSha256);
+    assert.equal(ambiguousCreateRetry.payload.evidence_contract_version, 'evidence-contract-v2');
 
     const badForm = new FormData();
     badForm.append('video', new Blob([Buffer.from('wrong-bytes')], { type: 'video/mp4' }), 'fixture.mp4');
@@ -160,7 +182,17 @@ try {
     const signature = await sign(signed);
     const finalized = await request(`/api/mobile/v2/capture/submissions/${submissionId}/finalize`, {
         method: 'POST', headers: jsonHeaders(token),
-        body: JSON.stringify({ media_hash: mediaSha256, signature, signed_payload: signed }),
+        body: JSON.stringify({
+            media_hash: mediaSha256,
+            signature,
+            signed_payload: signed,
+            client_timings: {
+                durable_save_ms: 42, queue_age_ms: 1_250, upload_attempts: 2,
+                resume_attempts: 1, bytes_sent: media.length, network_type: 'wifi',
+                os_termination_recovered: true,
+                bearer_token: 'must-not-persist', exact_location: 'must-not-persist', grant_url: 'must-not-persist',
+            },
+        }),
     });
     assert.equal(finalized.status, 200);
     assert.equal(finalized.payload.has_valid_signature, true);
@@ -180,6 +212,12 @@ try {
     assert.equal(stored.signature_base64, signature);
     assert.equal(stored.signature_algorithm, 'ECDSA-P256-SHA256');
     assert.equal(stored.evidence_strength_grade, 'software_key_signed');
+    assert.equal(stored.client_timings.durable_save_ms, 42);
+    assert.equal(stored.client_timings.network_type, 'wifi');
+    assert.equal(stored.client_timings.os_termination_recovered, true);
+    assert.equal('bearer_token' in stored.client_timings, false);
+    assert.equal('exact_location' in stored.client_timings, false);
+    assert.equal('grant_url' in stored.client_timings, false);
     assert.equal(storedSession.finalized_submission_id, submissionId);
     assert.ok(storedSession.consumed_at);
 

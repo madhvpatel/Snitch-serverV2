@@ -4,6 +4,30 @@ apply plugin: "com.facebook.react"
 
 def projectRoot = rootDir.getAbsoluteFile().getParentFile().getAbsolutePath()
 
+// Production identity is owned by app.json and mirrored here because this
+// repository checks in the native Android project. Release signing is
+// deliberately fail-closed: a release artifact must never fall back to the
+// debug keystore. CI/EAS must provide these values as Gradle properties or
+// environment variables backed by its credential store.
+def releaseSigningValue = { String name ->
+    def value = findProperty(name) ?: System.getenv(name)
+    value == null ? null : value.toString()
+}
+def releaseStorePath = releaseSigningValue('SNITCH_ANDROID_KEYSTORE_PATH')
+def releaseStorePassword = releaseSigningValue('SNITCH_ANDROID_KEYSTORE_PASSWORD')
+def releaseKeyAlias = releaseSigningValue('SNITCH_ANDROID_KEY_ALIAS')
+def releaseKeyPassword = releaseSigningValue('SNITCH_ANDROID_KEY_PASSWORD')
+def releaseSigningConfigured = [releaseStorePath, releaseStorePassword, releaseKeyAlias, releaseKeyPassword].every { it }
+def releaseTaskRequested = gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }
+
+if (releaseTaskRequested && !releaseSigningConfigured) {
+    throw new GradleException(
+        'Release signing is not configured. Provide SNITCH_ANDROID_KEYSTORE_PATH, ' +
+        'SNITCH_ANDROID_KEYSTORE_PASSWORD, SNITCH_ANDROID_KEY_ALIAS and ' +
+        'SNITCH_ANDROID_KEY_PASSWORD through the protected build environment.'
+    )
+}
+
 /**
  * This is the configuration block to customize your React Native Android app.
  * By default you don't need to apply any configuration, just uncomment the lines you need.
@@ -87,9 +111,9 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace 'com.anonymous.frontend'
+    namespace 'com.madhvpatel.snitch'
     defaultConfig {
-        applicationId 'com.anonymous.frontend'
+        applicationId 'com.madhvpatel.snitch'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
@@ -104,15 +128,23 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        if (releaseSigningConfigured) {
+            release {
+                storeFile file(releaseStorePath)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            if (releaseSigningConfigured) {
+                signingConfig signingConfigs.release
+            }
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds
@@ -129,6 +161,9 @@ android {
     }
     androidResources {
         ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~'
+    }
+    testOptions {
+        unitTests.includeAndroidResources = true
     }
 }
 
@@ -155,6 +190,13 @@ android {
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
+    // Durable, OS-scheduled continuation for the native evidence queue.
+    implementation("androidx.work:work-runtime-ktx:2.11.2")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("androidx.test:core:1.7.0")
+    testImplementation("androidx.work:work-testing:2.11.2")
+    testImplementation("org.json:json:20240303")
+    testImplementation("org.robolectric:robolectric:4.16.1")
 
     def isGifEnabled = (findProperty('expo.gif.enabled') ?: "") == "true";
     def isWebpEnabled = (findProperty('expo.webp.enabled') ?: "") == "true";
@@ -178,5 +220,34 @@ dependencies {
         implementation("com.facebook.react:hermes-android")
     } else {
         implementation jscFlavor
+    }
+}
+
+tasks.register("verifyProductionGuards") {
+    group = "verification"
+    description = "Checks package identity, backup/cleartext policy, and fail-closed release signing."
+    doLast {
+        if (android.namespace != 'com.madhvpatel.snitch' || android.defaultConfig.applicationId != 'com.madhvpatel.snitch') {
+            throw new GradleException('Expo/native production package identity drifted')
+        }
+        if (android.buildTypes.release.signingConfig == android.signingConfigs.debug) {
+            throw new GradleException('Release is configured with the debug signing key')
+        }
+        def manifestText = file('src/main/AndroidManifest.xml').getText('UTF-8')
+        if (!manifestText.contains('android:allowBackup="false"')) {
+            throw new GradleException('Production evidence backup must remain disabled')
+        }
+        if (!manifestText.contains('android:dataExtractionRules="@xml/data_extraction_rules"')) {
+            throw new GradleException('Android 12+ evidence transfer exclusions must remain configured')
+        }
+        if (!manifestText.contains('android:usesCleartextTraffic="false"')) {
+            throw new GradleException('Production cleartext traffic must remain disabled')
+        }
+        def extractionRules = file('src/main/res/xml/data_extraction_rules.xml').getText('UTF-8')
+        ['cloud-backup', 'device-transfer', 'database', 'sharedpref', 'file', 'root'].each { rule ->
+            if (!extractionRules.contains(rule)) {
+                throw new GradleException("Evidence backup/transfer exclusion is missing $rule")
+            }
+        }
     }
 }

@@ -25,6 +25,7 @@
         "test:evidence-access": "node test-evidence-access-retention.mjs",
         "test:evidence-manifest": "node test-evidence-manifest.mjs",
         "test:evidence-capture": "node test-evidence-capture-integration.mjs",
+        "test:mobile-reliability": "node test-mobile-client-reliability.mjs",
         "test:evidence-gate": "npm run test:evidence-contract && npm run test:evidence-custody && npm run test:evidence-access && npm run test:evidence-manifest && npm run test:evidence-capture && node test-signed-payload-contract.mjs",
         "test:pg-worker-idempotency": "node scripts/verify-pg-worker-idempotency.mjs",
         "test:backend-gate": "npm run test:backend-pg && npm run test:object-storage && npm run test:worker-boundary && npm run test:production-security && npm run test:security-gate",

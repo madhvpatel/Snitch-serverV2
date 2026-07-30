@@ -23,6 +23,15 @@ import NetInfo from '@react-native-community/netinfo';
 import { api, MOBILE_BACKEND_URL } from './api';
 import { signPayload } from './deviceKey';
 import { buildSignedFinalizePayload } from './signedPayloadContract';
+import {
+  activateCaptureDraft,
+  getNativeEvidenceItem,
+  getRuntimeInfo,
+  nativeReliabilityAvailable,
+  normalizePinnedOrigin,
+  reconcileEvidenceStore,
+  scheduleNativeEvidenceUploads,
+} from './captureReliability';
 
 const STORAGE_KEY = 'snitch_outbox_v1';
 const OUTBOX_DIR = () => `${FileSystem.documentDirectory}outbox/`;
@@ -37,7 +46,18 @@ export type OutboxState =
 
 export type OutboxEntry = {
   id: string;
+  captureDraftId: string | null;
+  ownerUserId: string;
+  installId: string;
+  deviceKeyId: string;
+  origin: string;
+  evidenceContractVersion: string;
+  signedPayloadContractVersion: number;
+  canonicalizationVersion: string;
+  appRelease: string;
   state: OutboxState;
+  nativeState?: string | null;
+  recovered?: boolean;
   createdAt: string;
   attempts: number;
   nextRetryAt: number;
@@ -93,8 +113,17 @@ const listeners = new Set<Listener>();
 
 const emit = () => { listeners.forEach((fn) => { try { fn(); } catch {} }); };
 
+const normalizedOriginOrNull = (value: unknown): string | null => {
+  if (typeof value !== 'string' || !value) return null;
+  try {
+    return normalizePinnedOrigin(value);
+  } catch {
+    return null;
+  }
+};
+
 const persist = async () => {
-  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(entries)).catch(() => {});
+  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
 };
 
 const load = async () => {
@@ -103,8 +132,16 @@ const load = async () => {
     const raw = await AsyncStorage.getItem(STORAGE_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
     entries = Array.isArray(parsed) ? parsed : [];
-  } catch {
-    entries = [];
+    for (const entry of entries) {
+      if (entry.state === 'done') continue;
+      if (!entry.ownerUserId || !entry.installId || !entry.deviceKeyId || !normalizedOriginOrNull(entry.origin)) {
+        entry.state = 'blocked';
+        entry.nativeState = 'LEGACY_IDENTITY_BINDING_REQUIRED';
+        entry.error = 'This legacy queue row has no trustworthy account/origin binding; evidence was retained for investigation.';
+      }
+    }
+  } catch (error: any) {
+    throw new Error(`The legacy outbox index could not be read; evidence was preserved for recovery. ${error?.message || ''}`.trim());
   }
   loaded = true;
 };
@@ -129,7 +166,145 @@ const isPermanent = (error: any): boolean => {
   return Number.isInteger(status) && status >= 400 && status < 500 && status !== 408 && status !== 429;
 };
 
+const legacyTerminalState = (error: any): string | null => {
+  const status = Number(error?.status);
+  const code = String(error?.code || '');
+  if (status === 410) return 'SESSION_EXPIRED_RECAPTURE';
+  if (status === 426) {
+    return code === 'app_upgrade_required' ? 'APP_UPGRADE_REQUIRED' : 'CONTRACT_UPGRADE_RECAPTURE';
+  }
+  return null;
+};
+
 const backoffMs = (attempts: number) => Math.min(5000 * 2 ** Math.min(attempts, 6), MAX_BACKOFF_MS);
+
+const syncNativeEntry = async (entry: OutboxEntry): Promise<void> => {
+  if (!entry.captureDraftId || !nativeReliabilityAvailable) return;
+  const native = await getNativeEvidenceItem(entry.captureDraftId);
+  if (!native) return;
+  entry.submissionId = typeof native.submissionId === 'string' ? native.submissionId : null;
+  entry.reference = typeof native.referenceId === 'string' ? native.referenceId : null;
+  entry.attempts = Number(native.attemptCount || 0);
+  entry.error = typeof native.lastErrorMessage === 'string' ? native.lastErrorMessage : null;
+  const uploadedCount = Math.min(entry.totalChunks, Number(native.uploadedChunks || 0));
+  entry.uploadedChunks = Array.from({ length: uploadedCount }, (_, index) => index);
+  const state = String(native.state || 'QUEUED');
+  entry.nativeState = state;
+  entry.recovered = Boolean(native.recovered);
+  if (state === 'DONE') {
+    entry.state = 'done';
+    entry.doneAt = Number(native.completedAtEpochMs || Date.now());
+  } else if (['CREATING'].includes(state)) {
+    entry.state = 'creating';
+  } else if (['UPLOADING_PHOTO'].includes(state)) {
+    entry.state = 'venuePhoto';
+  } else if (['UPLOADING', 'WAITING_NETWORK', 'RETRY_SCHEDULED'].includes(state)) {
+    entry.state = 'uploading';
+  } else if (state === 'COMPLETING') {
+    entry.state = 'completing';
+  } else if (state === 'FINALIZING') {
+    entry.state = 'finalizing';
+  } else if (['QUEUED'].includes(state)) {
+    entry.state = 'queued';
+  } else {
+    entry.state = 'blocked';
+  }
+};
+
+const hydrateNativeEntries = async (nativeItems: Awaited<ReturnType<typeof reconcileEvidenceStore>>['items']) => {
+  for (const native of nativeItems) {
+    if (native.recordType !== 'outbox' || entries.some((entry) => entry.captureDraftId === native.id)) continue;
+    let restored: Partial<OutboxEntry> = {};
+    try {
+      restored = typeof native.queueJson === 'string' && native.queueJson
+        ? JSON.parse(native.queueJson)
+        : {};
+    } catch {
+      restored = {};
+    }
+    const restoredOrigin = normalizedOriginOrNull(restored.origin);
+    const nativeOrigin = normalizedOriginOrNull(native.origin);
+    const immutableMatch = native.state === 'DONE' || (
+      restored.ownerUserId === native.ownerUserId
+      && restored.installId === native.installId
+      && restored.deviceKeyId === native.deviceKeyId
+      && restoredOrigin !== null
+      && nativeOrigin !== null
+      && restoredOrigin === nativeOrigin
+      && restored.mediaHash === native.mediaSha256
+    );
+    const entry: OutboxEntry = {
+      id: native.id,
+      captureDraftId: native.id,
+      ownerUserId: native.ownerUserId,
+      installId: native.installId,
+      deviceKeyId: native.deviceKeyId,
+      origin: native.origin,
+      evidenceContractVersion: native.evidenceContractVersion,
+      signedPayloadContractVersion: native.signedPayloadContractVersion,
+      canonicalizationVersion: native.canonicalizationVersion,
+      appRelease: native.appRelease,
+      state: native.state === 'DONE' ? 'done' : immutableMatch ? 'queued' : 'blocked',
+      nativeState: native.state,
+      recovered: true,
+      createdAt: new Date(Number(native.createdAtEpochMs || Date.now())).toISOString(),
+      attempts: Number(native.attemptCount || 0),
+      nextRetryAt: Number(native.nextRetryAt || 0),
+      error: immutableMatch ? 'Recovered after the JavaScript index was interrupted.' : 'Native recovery data failed immutable identity checks.',
+      videoUri: native.mediaUri || '',
+      fileName: native.fileName,
+      mimeType: native.mimeType,
+      fileSize: native.fileSize,
+      mediaHash: native.mediaSha256,
+      hashMs: null,
+      venuePhotoUri: typeof native.venuePhotoPath === 'string' && native.venuePhotoPath ? `file://${native.venuePhotoPath}` : null,
+      venuePhotoHash: typeof native.venuePhotoSha256 === 'string' ? native.venuePhotoSha256 : null,
+      subData: {},
+      gpsTrack: '',
+      signingInputs: {
+        installId: native.installId,
+        deviceKeyId: native.deviceKeyId,
+        sessionId: native.sessionId,
+        sessionNonce: '', startTime: '', endTime: '', duration: '',
+        startLat: '', startLng: '', endLat: '', endLng: '',
+        preVenuePlaceProviderId: '', captureMode: 'standard',
+      },
+      submissionId: typeof native.submissionId === 'string' ? native.submissionId : null,
+      reference: typeof native.referenceId === 'string' ? native.referenceId : null,
+      totalChunks: Math.max(1, Number(native.totalChunks || 1)),
+      uploadedChunks: [],
+      createMs: null,
+      uploadMs: 0,
+      doneAt: native.state === 'DONE' ? Number(native.completedAtEpochMs || Date.now()) : null,
+      ...(immutableMatch ? restored as OutboxEntry : {}),
+    };
+    // Native immutable fields always win over a stale/interrupted JS index.
+    Object.assign(entry, {
+      id: native.id,
+      captureDraftId: native.id,
+      ownerUserId: native.ownerUserId,
+      installId: native.installId,
+      deviceKeyId: native.deviceKeyId,
+      origin: native.origin,
+      evidenceContractVersion: native.evidenceContractVersion,
+      signedPayloadContractVersion: native.signedPayloadContractVersion,
+      canonicalizationVersion: native.canonicalizationVersion,
+      appRelease: native.appRelease,
+      videoUri: native.mediaUri || '',
+      fileName: native.fileName,
+      mimeType: native.mimeType,
+      fileSize: native.fileSize,
+      mediaHash: native.mediaSha256,
+    });
+    entries.push(entry);
+    await syncNativeEntry(entry);
+    if (!immutableMatch) {
+      entry.state = 'blocked';
+      entry.nativeState = 'IMMUTABLE_RECOVERY_MISMATCH';
+      entry.error = 'Native recovery data failed immutable identity checks; evidence was retained for investigation.';
+    }
+  }
+};
 
 const parseAudioEnvelope = (value: unknown): number[] | null => {
   if (typeof value !== 'string' || !value) return null;
@@ -161,6 +336,12 @@ const EVIDENCE_CONTRACT_VERSION = 'evidence-contract-v2';
 const SIGNED_PAYLOAD_CONTRACT_VERSION = 2;
 const CANONICALIZATION_VERSION = 'sorted-json-v1';
 
+const finiteNumberOrNull = (value: unknown): number | null => {
+  if (value == null || String(value).trim() === '') return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
 // ── Enqueue ──
 // Builds the exact createSubmission body the old upload-progress screen built
 // (from the same review-screen route params), moves the video to durable app
@@ -168,7 +349,7 @@ const CANONICALIZATION_VERSION = 'sorted-json-v1';
 // after this resolves, the capture survives app death.
 export const enqueueFromReviewParams = async (
   params: Record<string, any>,
-  auth: { installId: string; deviceKeyId: string },
+  auth: { userId: string; installId: string; deviceKeyId: string },
   platform: { os: string; version: string },
   parsers: {
     parseRadioEvidenceParam: (v: unknown) => unknown;
@@ -177,23 +358,30 @@ export const enqueueFromReviewParams = async (
 ): Promise<string> => {
   await load();
   if (!params.videoUri) throw new Error('Recorded video file is missing.');
-  if (!auth.installId || !auth.deviceKeyId) {
+  if (!auth.userId || !auth.installId || !auth.deviceKeyId) {
     throw new Error('Device registration is incomplete. Sign in again before submitting this evidence.');
   }
 
-  const id = `out_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const captureDraftId = typeof params.captureDraftId === 'string' && params.captureDraftId ? params.captureDraftId : null;
+  const id = captureDraftId || `out_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const fileName = params.fileName || `capture-${Date.now()}.mp4`;
+  const runtime = await getRuntimeInfo();
+  const origin = normalizePinnedOrigin(api.getBackendUrl());
 
-  await FileSystem.makeDirectoryAsync(OUTBOX_DIR(), { intermediates: true }).catch(() => {});
-  const durableUri = `${OUTBOX_DIR()}${id}-${fileName}`;
-  await FileSystem.moveAsync({ from: params.videoUri, to: durableUri });
+  let durableUri = params.videoUri as string;
+  if (!captureDraftId) {
+    await FileSystem.makeDirectoryAsync(OUTBOX_DIR(), { intermediates: true });
+    durableUri = `${OUTBOX_DIR()}${id}-${fileName}`;
+    await FileSystem.moveAsync({ from: params.videoUri, to: durableUri });
+  }
   const info = await FileSystem.getInfoAsync(durableUri);
+  if (!info.exists) throw new Error('The durable evidence file is missing. It was not queued.');
   const fileSize = info.exists ? Number((info as any).size || 0) : Number(params.fileSize) || 0;
 
   // Optional bonus venue photo: move it out of the evictable cache too, same
   // as the video, so it survives app death before stepEntry gets to upload it.
   let durablePhotoUri: string | null = null;
-  if (params.venuePhotoUri) {
+  if (params.venuePhotoUri && !captureDraftId) {
     durablePhotoUri = `${OUTBOX_DIR()}${id}-venue-photo.jpg`;
     await FileSystem.moveAsync({ from: params.venuePhotoUri, to: durablePhotoUri }).catch(() => {
       durablePhotoUri = null;
@@ -208,25 +396,25 @@ export const enqueueFromReviewParams = async (
     device_key_id: auth.deviceKeyId,
     local_start_time: params.startTime || new Date().toISOString(),
     local_end_time: params.endTime || new Date().toISOString(),
-    server_offset_start_ms: 0,
-    server_offset_end_ms: 0,
-    start_lat: parseFloat(params.startLat) || null,
-    start_lng: parseFloat(params.startLng) || null,
-    start_accuracy: parseFloat(params.startAccuracy) || null,
-    start_altitude: params.startAltitude ? parseFloat(params.startAltitude) : null,
-    start_speed: params.startSpeed ? parseFloat(params.startSpeed) : null,
-    start_heading: params.startHeading ? parseFloat(params.startHeading) : null,
-    end_lat: parseFloat(params.endLat) || null,
-    end_lng: parseFloat(params.endLng) || null,
-    end_accuracy: parseFloat(params.endAccuracy) || null,
-    end_altitude: params.endAltitude ? parseFloat(params.endAltitude) : null,
-    end_speed: params.endSpeed ? parseFloat(params.endSpeed) : null,
-    end_heading: params.endHeading ? parseFloat(params.endHeading) : null,
+    server_offset_start_ms: finiteNumberOrNull(params.serverOffsetStartMs),
+    server_offset_end_ms: finiteNumberOrNull(params.serverOffsetEndMs),
+    start_lat: finiteNumberOrNull(params.startLat),
+    start_lng: finiteNumberOrNull(params.startLng),
+    start_accuracy: finiteNumberOrNull(params.startAccuracy),
+    start_altitude: finiteNumberOrNull(params.startAltitude),
+    start_speed: finiteNumberOrNull(params.startSpeed),
+    start_heading: finiteNumberOrNull(params.startHeading),
+    end_lat: finiteNumberOrNull(params.endLat),
+    end_lng: finiteNumberOrNull(params.endLng),
+    end_accuracy: finiteNumberOrNull(params.endAccuracy),
+    end_altitude: finiteNumberOrNull(params.endAltitude),
+    end_speed: finiteNumberOrNull(params.endSpeed),
+    end_heading: finiteNumberOrNull(params.endHeading),
     media_hash: params.mediaHash,
     file_size: fileSize,
     mime_type: params.mimeType || 'video/mp4',
     file_name: fileName,
-    app_version: '1.0.0',
+    app_version: runtime.release,
     os_version: `${platform.os} ${platform.version}`,
     device_model: platform.os,
     note: params.note || null,
@@ -244,14 +432,19 @@ export const enqueueFromReviewParams = async (
     selected_venue_place_provider_id: params.selectedVenuePlaceProviderId || null,
     selected_venue_provider: params.selectedVenueProvider || null,
     selected_venue_city: params.selectedVenueCity || null,
-    selected_venue_latitude: params.selectedVenueLatitude ? parseFloat(params.selectedVenueLatitude) : null,
-    selected_venue_longitude: params.selectedVenueLongitude ? parseFloat(params.selectedVenueLongitude) : null,
+    selected_venue_latitude: finiteNumberOrNull(params.selectedVenueLatitude),
+    selected_venue_longitude: finiteNumberOrNull(params.selectedVenueLongitude),
     duration_seconds: parseFloat(params.duration) || 0,
     capture_mode: params.captureMode === 'discreet' ? 'discreet' : 'standard',
     radio_evidence: parsers.parseRadioEvidenceParam(params.radioEvidence),
     device_context: parsers.parseDeviceContext(params.deviceContext),
     audio_level_envelope: parseAudioEnvelope(params.audioEnvelope),
     source_classifier_mode: params.sourceClassifierMode || 'source-v1',
+    capture_profile: {
+      id: params.captureProfileId || 'legacy-unreported',
+      video_quality: params.captureVideoQuality || null,
+      video_bitrate: finiteNumberOrNull(params.captureVideoBitrate),
+    },
     // Venue-based capture protocol (archetype recipe) + evidence grade.
     // Stored columns on the production submission — deliberately NOT part of
     // the signed payload, which stays byte-identical with the server contract.
@@ -262,6 +455,15 @@ export const enqueueFromReviewParams = async (
 
   const entry: OutboxEntry = {
     id,
+    captureDraftId,
+    ownerUserId: auth.userId,
+    installId: auth.installId,
+    deviceKeyId: auth.deviceKeyId,
+    origin,
+    evidenceContractVersion: EVIDENCE_CONTRACT_VERSION,
+    signedPayloadContractVersion: SIGNED_PAYLOAD_CONTRACT_VERSION,
+    canonicalizationVersion: CANONICALIZATION_VERSION,
+    appRelease: runtime.release,
     state: 'queued',
     createdAt: new Date().toISOString(),
     attempts: 0,
@@ -301,6 +503,22 @@ export const enqueueFromReviewParams = async (
     doneAt: null,
   };
 
+  if (captureDraftId) {
+    const activated = await activateCaptureDraft(captureDraftId, {
+      ...entry,
+      sessionId: entry.signingInputs.sessionId,
+      mediaSha256: entry.mediaHash,
+      totalChunks: entry.totalChunks,
+    }, params.venuePhotoUri || null);
+    if (!activated || activated.state !== 'QUEUED' || activated.mediaSha256 !== entry.mediaHash) {
+      throw new Error('The native evidence queue did not confirm the durable outbox record.');
+    }
+    entry.videoUri = activated.mediaUri || durableUri;
+    if (typeof activated.venuePhotoPath === 'string' && activated.venuePhotoPath) {
+      entry.venuePhotoUri = `file://${activated.venuePhotoPath}`;
+    }
+  }
+
   entries.push(entry);
   await persist();
   emit();
@@ -333,6 +551,19 @@ export const invalidateUnfinishedForKeyLoss = async (): Promise<number> => {
 export const retryOutboxEntry = async (id: string) => {
   const entry = getOutboxEntry(id);
   if (!entry || entry.state !== 'blocked') return;
+  const entryOrigin = normalizedOriginOrNull(entry.origin);
+  const activeOrigin = normalizedOriginOrNull(api.getBackendUrl());
+  if (entry.ownerUserId !== api.getTokenOwnerUserId()
+      || !entryOrigin || !activeOrigin || entryOrigin !== activeOrigin) {
+    throw new Error('Only the original account on the pinned evidence origin can resume this capture.');
+  }
+  if (entry.captureDraftId && nativeReliabilityAvailable) {
+    await scheduleNativeEvidenceUploads(entry.ownerUserId);
+    await syncNativeEntry(entry);
+    await persist();
+    emit();
+    return;
+  }
   entry.state = entry.submissionId ? 'uploading' : 'queued';
   entry.attempts = 0;
   entry.nextRetryAt = 0;
@@ -513,9 +744,22 @@ export const processOutbox = async () => {
   try {
     await load();
     const now = Date.now();
+    const activeOwner = api.getTokenOwnerUserId();
+    const activeOrigin = normalizedOriginOrNull(api.getBackendUrl());
     for (const entry of entries) {
       if (entry.state === 'done' || entry.state === 'blocked') continue;
       if (entry.nextRetryAt > now) continue;
+      const entryOrigin = normalizedOriginOrNull(entry.origin);
+      // Includes the pre-native legacy queue: no metadata or bytes from one
+      // account/origin may be attempted under another protected session.
+      if (!activeOwner || entry.ownerUserId !== activeOwner
+          || !activeOrigin || !entryOrigin || entryOrigin !== activeOrigin) continue;
+      if (entry.captureDraftId && nativeReliabilityAvailable) {
+        await syncNativeEntry(entry);
+        await persist();
+        emit();
+        continue;
+      }
       try {
         await stepEntry(entry);
       } catch (error: any) {
@@ -523,6 +767,7 @@ export const processOutbox = async () => {
         entry.error = error?.message || 'Upload failed';
         if (isPermanent(error)) {
           entry.state = 'blocked';
+          entry.nativeState = legacyTerminalState(error) || 'PERMANENT_REJECTION';
         } else {
           entry.nextRetryAt = Date.now() + backoffMs(entry.attempts);
         }
@@ -550,7 +795,15 @@ export const processOutbox = async () => {
 export const startOutboxRuntime = () => {
   if (runtimeStarted) return;
   runtimeStarted = true;
-  void processOutbox();
+  void (async () => {
+    await load();
+    const result = await reconcileEvidenceStore();
+    await hydrateNativeEntries(result.items);
+    await persist();
+    if (result.recovered || result.missing) emit();
+    await scheduleNativeEvidenceUploads(api.getTokenOwnerUserId());
+    await processOutbox();
+  })().catch(() => {});
   setInterval(() => { void processOutbox(); }, TICK_MS);
   NetInfo.addEventListener((state) => {
     if (state.isConnected) void processOutbox();

@@ -121,29 +121,33 @@ export default function ProfileScreen() {
           <InfoRow label="KYC Status" value="Not started" last />
         </View>
 
-        <Text style={styles.sectionTitle}>SERVER CONNECTION</Text>
+        <Text style={styles.sectionTitle}>EVIDENCE SERVER</Text>
         <View style={styles.infoCard}>
           <Text style={serverStyles.currentLabel}>Currently connected to</Text>
           <Text style={serverStyles.currentValue} numberOfLines={1}>{backendUrlSaved || 'not set'}</Text>
-          <TextInput
-            style={serverStyles.input}
-            value={backendUrlInput}
-            onChangeText={setBackendUrlInput}
-            placeholder="https://your-tunnel-url.ngrok-free.dev"
-            placeholderTextColor={COLORS.text.tertiary}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            testID="backend-url-input"
-          />
-          <View style={serverStyles.row}>
-            <TouchableOpacity style={serverStyles.saveBtn} onPress={handleSaveBackendUrl} testID="save-backend-url-btn">
-              <Text style={serverStyles.saveText}>SAVE & USE</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={serverStyles.resetBtn} onPress={handleResetBackendUrl} testID="reset-backend-url-btn">
-              <Text style={serverStyles.resetText}>RESET</Text>
-            </TouchableOpacity>
-          </View>
+          {__DEV__ && (
+            <>
+              <TextInput
+                style={serverStyles.input}
+                value={backendUrlInput}
+                onChangeText={setBackendUrlInput}
+                placeholder="https://your-tunnel-url.ngrok-free.dev"
+                placeholderTextColor={COLORS.text.tertiary}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="url"
+                testID="backend-url-input"
+              />
+              <View style={serverStyles.row}>
+                <TouchableOpacity style={serverStyles.saveBtn} onPress={handleSaveBackendUrl} testID="save-backend-url-btn">
+                  <Text style={serverStyles.saveText}>SAVE & USE</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={serverStyles.resetBtn} onPress={handleResetBackendUrl} testID="reset-backend-url-btn">
+                  <Text style={serverStyles.resetText}>RESET</Text>
+                </TouchableOpacity>
+              </View>
+            </>
+          )}
         </View>
 
         <Text style={styles.sectionTitle}>SETTINGS</Text>

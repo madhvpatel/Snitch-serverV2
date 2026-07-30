@@ -77,6 +77,17 @@ import { maskPhone } from '../lib/phoneMask.js';
 import { CHUNK_UPLOAD_DIR } from '../lib/chunkUploadDir.js';
 
 const router = express.Router();
+const minimumMobileAppVersion = () => process.env.MIN_MOBILE_APP_VERSION || '0.0.0';
+const versionParts = (value) => String(value || '0.0.0').split('+')[0].split('-')[0]
+    .split('.').slice(0, 3).map((part) => Number.parseInt(part, 10) || 0);
+const isVersionBelow = (actual, minimum) => {
+    const left = versionParts(actual);
+    const right = versionParts(minimum);
+    for (let index = 0; index < 3; index += 1) {
+        if ((left[index] || 0) !== (right[index] || 0)) return (left[index] || 0) < (right[index] || 0);
+    }
+    return false;
+};
 
 // Small payloads (CSV imports, legacy web captures) use the shared memory-storage
 // multer instance — see lib/uploads.js.
@@ -495,6 +506,15 @@ router.post('/api/mobile/v2/capture/submissions', requireMobileAuth, asyncRoute(
             error: error.message,
         });
     }
+    const appVersion = p('app_version', 'appVersion');
+    const minimumAppVersion = minimumMobileAppVersion();
+    if (isVersionBelow(appVersion, minimumAppVersion)) {
+        return res.status(426).json({
+            code: 'app_upgrade_required',
+            error: `Mobile app ${appVersion || 'unknown'} is below the required ${minimumAppVersion}`,
+            minimum_app_version: minimumAppVersion,
+        });
+    }
     const sessionId = p('session_id', 'sessionId');
     const installId = p('install_id', 'installId');
     const rawCaptureMode = p('capture_mode', 'captureMode');
@@ -520,14 +540,35 @@ router.post('/api/mobile/v2/capture/submissions', requireMobileAuth, asyncRoute(
     if (prodInstall.binding_status && prodInstall.binding_status !== 'active') {
         return res.status(403).json({ code: 'install_not_active', error: 'Device install is not active' });
     }
+    const existingSubmission = (data.production?.submissions || []).find((entry) => (
+        entry.capture_session_id === sessionId && entry.mobile_user_id === req.mobileUser.id
+    ));
+    if (existingSubmission) {
+        try {
+            assertCaptureSessionUsable(prodSession, { expectedStatus: 'submission_created', installId });
+        } catch (error) {
+            const status = error.code === 'session_expired' ? 410 : error.code === 'session_replay' ? 409 : 400;
+            return res.status(status).json({ code: error.code, error: error.message });
+        }
+        // Preserve the 409 replay signal while returning only the immutable
+        // fields a client needs to prove that an ambiguous create response
+        // already produced this exact submission. The client must compare the
+        // media hash and evidence contract before adopting the id.
+        return res.status(409).json({
+            code: 'session_already_used',
+            error: 'Capture session already has a submission',
+            submission_id: existingSubmission.id,
+            reference_id: existingSubmission.reference,
+            media_sha256: existingSubmission.media_sha256,
+            evidence_contract_version: existingSubmission.evidence_contract_version,
+            signed_payload_contract_version: existingSubmission.signed_payload_contract_version,
+        });
+    }
     try {
         assertCaptureSessionUsable(prodSession, { expectedStatus: 'recording_started', installId });
     } catch (error) {
         const status = error.code === 'session_expired' ? 410 : error.code === 'session_replay' ? 409 : 400;
         return res.status(status).json({ code: error.code, error: error.message });
-    }
-    if ((data.production?.submissions || []).some((entry) => entry.capture_session_id === sessionId)) {
-        return res.status(409).json({ code: 'session_already_used', error: 'Capture session already has a submission' });
     }
 
     const createdAt = new Date().toISOString();
@@ -634,6 +675,13 @@ router.post('/api/mobile/v2/capture/submissions', requireMobileAuth, asyncRoute(
                 note: body.note || null,
                 business_name: p('business_name', 'businessName') || null,
                 gstin: body.gstin || null,
+                capture_profile: body.capture_profile && typeof body.capture_profile === 'object'
+                    ? {
+                        id: String(body.capture_profile.id || 'unreported').slice(0, 80),
+                        video_quality: body.capture_profile.video_quality || null,
+                        video_bitrate: numOrNull(body.capture_profile.video_bitrate),
+                    }
+                    : null,
                 source_classifier_mode: normalizeSourceClassifierMode(p('source_classifier_mode', 'sourceClassifierMode'), DEFAULT_SOURCE_CLASSIFIER_MODE),
                 // Snitcher's structured declaration — a CLAIM, attributed to this
                 // contributor. Quarantined under `declared`; routing reads only the
@@ -1159,9 +1207,18 @@ router.post('/api/mobile/v2/capture/submissions/:id/finalize', requireMobileAuth
         const raw = pickFirstDefined(req.body?.client_timings, req.body?.clientTimings);
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
         const sanitized = {};
-        for (const key of ['hash_ms', 'create_ms', 'upload_ms', 'file_size']) {
+        for (const key of [
+            'hash_ms', 'create_ms', 'upload_ms', 'file_size', 'capture_duration_seconds',
+            'durable_save_ms', 'queue_age_ms', 'upload_attempts', 'resume_attempts', 'bytes_sent',
+        ]) {
             const value = Number(raw[key]);
             if (Number.isFinite(value) && value >= 0) sanitized[key] = Math.round(value);
+        }
+        if (['wifi', 'cellular', 'ethernet', 'other', 'none'].includes(raw.network_type)) {
+            sanitized.network_type = raw.network_type;
+        }
+        if (typeof raw.os_termination_recovered === 'boolean') {
+            sanitized.os_termination_recovered = raw.os_termination_recovered;
         }
         return Object.keys(sanitized).length ? sanitized : null;
     })();
@@ -1458,7 +1515,10 @@ const buildTimeSyncPayload = () => {
         serverTime: now.toISOString(),
         server_time: now.toISOString(),
         unix_ms: now.getTime(),
-        clockSkewToleranceMs: CLOCK_SKEW_TOLERANCE_MS
+        clockSkewToleranceMs: CLOCK_SKEW_TOLERANCE_MS,
+        minimum_mobile_app_version: minimumMobileAppVersion(),
+        minimum_evidence_contract_version: process.env.MIN_EVIDENCE_CONTRACT_VERSION || EVIDENCE_CONTRACT.LEGACY_V1,
+        minimum_signed_payload_contract_version: 2,
     };
 };
 

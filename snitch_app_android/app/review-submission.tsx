@@ -34,6 +34,7 @@ import { useAuth } from '../src/context/AuthContext';
 import { COLORS, FONT_SIZES, SIZES, RADIUS, FONTS } from '../src/constants/theme';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FirstTimeHint } from '../src/components/FirstTimeHint';
+import { discardCaptureDraft, getNativeEvidenceItem } from '../src/services/captureReliability';
 
 // Google Maps only — Foursquare is a server-side secondary fallback, not a
 // user-selectable source.
@@ -114,7 +115,7 @@ const CROWD_OPTS = [
 
 export default function ReviewSubmissionScreen() {
   const router = useRouter();
-  const { installId, deviceKeyId } = useAuth();
+  const { user, installId, deviceKeyId } = useAuth();
   const params = useLocalSearchParams<{
     sessionId: string;
     sessionNonce: string;
@@ -139,6 +140,8 @@ export default function ReviewSubmissionScreen() {
     videoUri: string;
     mimeType: string;
     fileName: string;
+    captureDraftId?: string;
+    custodyRecovered?: string;
     serverOffsetStartMs: string;
     serverOffsetEndMs: string;
     radioEvidence: string;
@@ -154,6 +157,30 @@ export default function ReviewSubmissionScreen() {
     // event type here so the snitcher confirms/adjusts rather than re-picking.
     eventType?: string;
   }>();
+  const [custodyAccess, setCustodyAccess] = useState<'checking' | 'allowed' | 'denied'>(
+    params.captureDraftId ? 'checking' : 'allowed',
+  );
+
+  useEffect(() => {
+    if (!params.captureDraftId) {
+      setCustodyAccess('allowed');
+      return;
+    }
+    let active = true;
+    getNativeEvidenceItem(params.captureDraftId).then((item) => {
+      if (!active) return;
+      if (item && user?.user_id && item.ownerUserId === user.user_id) {
+        setCustodyAccess('allowed');
+      } else {
+        setCustodyAccess('denied');
+        Alert.alert('Evidence belongs to another account', 'Sign in as the original capture owner to review or upload it.');
+        router.replace('/(tabs)');
+      }
+    }).catch(() => {
+      if (active) setCustodyAccess('denied');
+    });
+    return () => { active = false; };
+  }, [params.captureDraftId, router, user?.user_id]);
 
   const [stepIndex, setStepIndex] = useState(0);
   const [venueName, setVenueName] = useState('');
@@ -185,6 +212,7 @@ export default function ReviewSubmissionScreen() {
   const [providerLabel, setProviderLabel] = useState('Google Maps');
   const [venuesLoading, setVenuesLoading] = useState(false);
   const [venuesError, setVenuesError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const currentStep = REVIEW_STEPS[stepIndex];
   const duration = parseInt(params.duration || '0', 10);
@@ -388,6 +416,8 @@ export default function ReviewSubmissionScreen() {
   // signing continue in the background (see src/services/outbox.ts) — the
   // evidence-saved screen shows live progress and then the quick-ID result.
   const handleSubmit = async () => {
+    if (submitting) return;
+    setSubmitting(true);
     const submitParams = {
       ...params,
       venueName,
@@ -423,31 +453,56 @@ export default function ReviewSubmissionScreen() {
       const osVersion = typeof Platform.Version === 'string' ? Platform.Version : String(Platform.Version || 'unknown');
       const outboxId = await enqueueFromReviewParams(
         submitParams,
-        { installId: installId || '', deviceKeyId: deviceKeyId || '' },
+        { userId: user?.user_id || '', installId: installId || '', deviceKeyId: deviceKeyId || '' },
         { os: Platform.OS, version: osVersion },
         { parseRadioEvidenceParam, parseDeviceContext },
       );
       router.replace({ pathname: '/evidence-saved', params: { outboxId } });
     } catch (error: any) {
+      setSubmitting(false);
       Alert.alert('Could not queue this evidence', error?.message || 'Please try again.');
     }
   };
 
   const handleDiscard = () => {
+    if (submitting) return;
     Alert.alert('Discard Evidence', 'This capture will be permanently deleted. Continue?', [
       { text: 'Keep', style: 'cancel' },
       {
         text: 'Discard',
         style: 'destructive',
         onPress: async () => {
-          if (params.videoUri) {
-            await FileSystem.deleteAsync(params.videoUri, { idempotent: true }).catch(() => {});
+          try {
+            if (params.captureDraftId) {
+              await discardCaptureDraft(params.captureDraftId);
+            } else if (params.videoUri) {
+              await FileSystem.deleteAsync(params.videoUri, { idempotent: true });
+            }
+          } catch (error: any) {
+            Alert.alert('Could not discard capture', error?.message || 'The durable evidence record was left untouched.');
+            return;
+          }
+          if (venuePhotoUri) {
+            await FileSystem.deleteAsync(venuePhotoUri, { idempotent: true }).catch(() => {});
           }
           router.replace('/(tabs)');
         },
       },
     ]);
   };
+
+  if (custodyAccess !== 'allowed') {
+    return (
+      <SafeAreaView style={styles.container} testID="review-custody-check">
+        <View style={styles.centeredState}>
+          <ActivityIndicator color={COLORS.accent.primary} />
+          <Text style={styles.processingText}>
+            {custodyAccess === 'checking' ? 'VERIFYING EVIDENCE OWNER…' : 'EVIDENCE ACCESS BLOCKED'}
+          </Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.container} testID="review-submission-screen">
@@ -559,12 +614,17 @@ export default function ReviewSubmissionScreen() {
 
         <View style={styles.actions}>
           <TouchableOpacity
-            style={[styles.primaryBtn, currentStep.key === 'venue' && !venueConfirmed && styles.primaryBtnDisabled]}
+            style={[
+              styles.primaryBtn,
+              ((currentStep.key === 'venue' && !venueConfirmed) || submitting) && styles.primaryBtnDisabled,
+            ]}
             onPress={handleNext}
-            disabled={currentStep.key === 'venue' && !venueConfirmed}
+            disabled={(currentStep.key === 'venue' && !venueConfirmed) || submitting}
             testID={isFinalStep ? 'submit-evidence-btn' : 'review-next-btn'}
           >
-            <Text style={styles.primaryText}>{isFinalStep ? 'SUBMIT EVIDENCE' : 'CONTINUE'}</Text>
+            <Text style={styles.primaryText}>
+              {isFinalStep ? (submitting ? 'SECURING EVIDENCE…' : 'SUBMIT EVIDENCE') : 'CONTINUE'}
+            </Text>
             <Ionicons name={isFinalStep ? 'cloud-upload' : 'arrow-forward'} size={19} color={COLORS.text.inverse} />
           </TouchableOpacity>
           <TouchableOpacity style={styles.secondaryBtn} onPress={handleDiscard} testID="discard-btn">
@@ -1222,6 +1282,8 @@ const metaStyles = StyleSheet.create({
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg.primary },
   flex: { flex: 1 },
+  centeredState: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: SIZES.lg },
+  processingText: { color: COLORS.text.secondary, fontSize: FONT_SIZES.sm, fontWeight: '700', letterSpacing: 1 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

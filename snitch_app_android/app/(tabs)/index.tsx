@@ -10,6 +10,7 @@ import { api } from '../../src/services/api';
 import { COLORS, FONT_SIZES, SIZES, RADIUS, FONTS } from '../../src/constants/theme';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FirstTimeHint } from '../../src/components/FirstTimeHint';
+import { listNativeEvidenceItems, type NativeEvidenceItem } from '../../src/services/captureReliability';
 
 const HEALTH_POLL_MS = 20000;
 
@@ -33,6 +34,7 @@ export default function CaptureHomeScreen() {
   const [recentSubs, setRecentSubs] = useState<any[]>([]);
   const [backendState, setBackendState] = useState<BackendState>('checking');
   const [refreshing, setRefreshing] = useState(false);
+  const [recoverableDrafts, setRecoverableDrafts] = useState<NativeEvidenceItem[]>([]);
 
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const [microphonePermission, requestMicrophonePermission] = useMicrophonePermissions();
@@ -123,18 +125,42 @@ export default function CaptureHomeScreen() {
 
   const loadData = useCallback(async () => {
     try {
-      const [trustRes, subsRes] = await Promise.allSettled([
+      const [trustRes, subsRes, draftsRes] = await Promise.allSettled([
         api.getTrust(),
         api.getSubmissions(),
+        listNativeEvidenceItems(user?.user_id || null),
       ]);
       if (trustRes.status === 'fulfilled') setTrust(trustRes.value);
       if (subsRes.status === 'fulfilled') setRecentSubs(subsRes.value.slice(0, 3));
+      if (draftsRes.status === 'fulfilled') {
+        setRecoverableDrafts(draftsRes.value.filter((item) => (
+          item.ownerUserId === user?.user_id && ['DRAFT_REVIEW', 'RECOVERED_REVIEW'].includes(item.state)
+        )));
+      }
     } catch (e) {
       console.log('Load error', e);
     } finally {
       setRefreshing(false);
     }
-  }, []);
+  }, [user?.user_id]);
+
+  const resumeRecoveredDraft = (item: NativeEvidenceItem) => {
+    try {
+      const manifest = JSON.parse(String(item.manifestJson || '{}'));
+      const routeParams = manifest.routeParams || {};
+      router.push({
+        pathname: '/review-submission',
+        params: {
+          ...routeParams,
+          videoUri: item.mediaUri || routeParams.videoUri,
+          captureDraftId: item.id,
+          custodyRecovered: item.state === 'RECOVERED_REVIEW' || item.recovered ? '1' : '0',
+        },
+      });
+    } catch {
+      // Keep the native record visible; never delete an unreadable recovery manifest.
+    }
+  };
 
   useEffect(() => {
     loadData();
@@ -193,6 +219,25 @@ export default function CaptureHomeScreen() {
               Verify this device to unlock capturing — tap to finish re-enrollment.
             </Text>
             <Ionicons name="chevron-forward" size={16} color={COLORS.accent.primary} />
+          </TouchableOpacity>
+        )}
+
+        {recoverableDrafts.length > 0 && (
+          <TouchableOpacity
+            style={styles.recoveryBanner}
+            onPress={() => resumeRecoveredDraft(recoverableDrafts[0])}
+            testID="home-recovered-evidence-banner"
+          >
+            <Ionicons name="cloud-offline-outline" size={20} color={COLORS.status.warning} />
+            <View style={styles.recoveryBannerCopy}>
+              <Text style={styles.recoveryBannerTitle}>EVIDENCE RECOVERED</Text>
+              <Text style={styles.recoveryBannerText}>
+                {recoverableDrafts.length === 1
+                  ? 'A durable capture survived an interrupted app session. Tap to finish review.'
+                  : `${recoverableDrafts.length} durable captures need review. Tap to resume the oldest.`}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color={COLORS.status.warning} />
           </TouchableOpacity>
         )}
 
@@ -336,6 +381,20 @@ const styles = StyleSheet.create({
     marginBottom: SIZES.md,
   },
   reenrollBannerText: { flex: 1, color: COLORS.text.primary, fontSize: FONT_SIZES.sm, lineHeight: 19 },
+  recoveryBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: COLORS.status.warning + '14',
+    borderWidth: 1,
+    borderColor: COLORS.status.warning + '55',
+    borderRadius: RADIUS.md,
+    padding: SIZES.md,
+    marginBottom: SIZES.md,
+  },
+  recoveryBannerCopy: { flex: 1, gap: 2 },
+  recoveryBannerTitle: { color: COLORS.status.warning, fontSize: FONT_SIZES.xs, fontWeight: '800', letterSpacing: 1 },
+  recoveryBannerText: { color: COLORS.text.primary, fontSize: FONT_SIZES.sm, lineHeight: 19 },
   captureBtn: {
     backgroundColor: COLORS.accent.primary,
     borderRadius: RADIUS.lg,

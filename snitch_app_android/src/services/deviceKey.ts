@@ -2,6 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as Crypto from 'expo-crypto';
 import { p256 } from '@noble/curves/p256';
 import { canonicalize } from './signedPayloadContract';
+import { storeProtectedSigningKey } from './captureReliability';
 
 // Private signing key never leaves SecureStore (Keychain / Keystore-backed).
 const PRIV_KEY_STORE = 'snitch_device_priv_p256';
@@ -137,4 +138,16 @@ export const signPayload = async (payload: Record<string, unknown>): Promise<str
   );
   const signature = p256.sign(new Uint8Array(digest), priv).toCompactRawBytes();
   return bytesToBase64(signature);
+};
+
+/**
+ * Copies the already-enrolled scalar into the native Keystore envelope keyed
+ * by its immutable server device-key id. The scalar is not returned to UI or
+ * telemetry; this is the bounded handoff that lets WorkManager sign after the
+ * React process has died. Historical key ids are deliberately retained.
+ */
+export const syncSigningKeyToNative = async (deviceKeyId: string): Promise<void> => {
+  if (!deviceKeyId) throw new Error('Device key id is required for native signing continuity.');
+  const priv = await loadOrCreatePrivateKey();
+  await storeProtectedSigningKey(deviceKeyId, bytesToHex(priv));
 };

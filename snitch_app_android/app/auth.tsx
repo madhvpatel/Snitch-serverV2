@@ -99,19 +99,21 @@ export default function AuthScreen() {
             <Text style={styles.brandSub}>CAPTURE</Text>
           </View>
 
-          <TouchableOpacity
-            style={styles.serverToggle}
-            onPress={() => setShowServerSettings((v) => !v)}
-            testID="toggle-server-settings"
-          >
-            <Ionicons name="server-outline" size={14} color={COLORS.text.tertiary} />
-            <Text style={styles.serverToggleText} numberOfLines={1}>
-              {serverUrlSaved || 'Server not set'}
-            </Text>
-            <Ionicons name={showServerSettings ? 'chevron-up' : 'chevron-down'} size={14} color={COLORS.text.tertiary} />
-          </TouchableOpacity>
+          {__DEV__ && (
+            <TouchableOpacity
+              style={styles.serverToggle}
+              onPress={() => setShowServerSettings((v) => !v)}
+              testID="toggle-server-settings"
+            >
+              <Ionicons name="server-outline" size={14} color={COLORS.text.tertiary} />
+              <Text style={styles.serverToggleText} numberOfLines={1}>
+                {serverUrlSaved || 'Server not set'}
+              </Text>
+              <Ionicons name={showServerSettings ? 'chevron-up' : 'chevron-down'} size={14} color={COLORS.text.tertiary} />
+            </TouchableOpacity>
+          )}
 
-          {showServerSettings && (
+          {__DEV__ && showServerSettings && (
             <View style={styles.serverPanel}>
               <Text style={styles.serverPanelLabel}>BACKEND URL</Text>
               <TextInput

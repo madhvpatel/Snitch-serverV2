@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../services/api';
-import { getDevicePublicKeySpki, consumeKeyRegeneratedFlag } from '../services/deviceKey';
+import { getDevicePublicKeySpki, consumeKeyRegeneratedFlag, syncSigningKeyToNative } from '../services/deviceKey';
 import { startOutboxRuntime, invalidateUnfinishedForKeyLoss } from '../services/outbox';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
@@ -109,7 +109,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (dkId) setDeviceKeyId(dkId);
 
         if (api.getToken() && userData) {
-          setUser(JSON.parse(userData));
+          const restoredUser = JSON.parse(userData);
+          if (restoredUser?.user_id !== api.getTokenOwnerUserId()) {
+            await api.setToken(null);
+            throw new Error('Stored account identity does not match the protected session owner.');
+          }
+          setUser(restoredUser);
           const storedPhoneVerified = await AsyncStorage.getItem('snitch_phone_verified');
           if (storedPhoneVerified != null) setPhoneVerified(storedPhoneVerified === 'true');
           // Refresh the phone status in the background (cheap; authoritative).
@@ -158,6 +163,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setPendingReenroll(null);
       await AsyncStorage.setItem('snitch_install_id', res.install_id);
       await AsyncStorage.setItem('snitch_device_key_id', res.device_key_id);
+      await syncSigningKeyToNative(res.device_key_id);
       return { outcome: 'enrolled' as const };
     } catch (e: any) {
       // Reinstall path: the server parked the new key pending an OTP-gated
@@ -198,6 +204,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!res?.enrolled) throw new Error('Re-enrollment did not complete. Try again.');
     setDeviceKeyId(res.device_key_id);
     await AsyncStorage.setItem('snitch_device_key_id', res.device_key_id);
+    await syncSigningKeyToNative(res.device_key_id);
     enrolledRef.current = true;
     setEnrollmentState('enrolled');
     setPendingReenroll(null);
@@ -244,7 +251,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = useCallback(async (identifier: string, password: string) => {
     const res = await api.login(identifier, password);
-    api.setToken(res.token);
+    await api.setToken(res.token, res.user_id);
     const u: User = {
       user_id: res.user_id,
       phone_e164: res.phone_e164 || null,
@@ -260,7 +267,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await registerDevice();
     } catch (error) {
-      api.setToken(null);
+      await api.setToken(null);
       setUser(null);
       setInstallId(null);
       setDeviceKeyId(null);
@@ -274,7 +281,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signup = useCallback(async (phoneE164: string, password: string, displayName?: string) => {
     const res = await api.signup(phoneE164, password, displayName);
-    api.setToken(res.token);
+    await api.setToken(res.token, res.user_id);
     const u: User = {
       user_id: res.user_id,
       phone_e164: res.phone_e164 || phoneE164,
@@ -290,7 +297,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await registerDevice();
     } catch (error) {
-      api.setToken(null);
+      await api.setToken(null);
       setUser(null);
       setInstallId(null);
       setDeviceKeyId(null);
@@ -302,7 +309,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [registerDevice]);
 
   const logout = useCallback(async () => {
-    api.setToken(null);
+    await api.setToken(null);
     setUser(null);
     setInstallId(null);
     setDeviceKeyId(null);

@@ -33,9 +33,16 @@ import {
 import { COLORS, FONT_SIZES, SIZES, RADIUS, FONTS } from '../src/constants/theme';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getCaptureProtocol, getCaptureJourney } from '../src/services/captureProtocols';
+import {
+  assertServerCaptureCompatibility,
+  commitCaptureDraft,
+  nativeReliabilityAvailable,
+  updateCaptureDraftRouteParams,
+} from '../src/services/captureReliability';
+import { PILOT_CAPTURE_PROFILE } from '../src/services/captureProfile';
 
-const MIN_DURATION = 15;
-const MAX_DURATION = 20;
+const MIN_DURATION = PILOT_CAPTURE_PROFILE.minDurationSeconds;
+const MAX_DURATION = PILOT_CAPTURE_PROFILE.maxDurationSeconds;
 
 type CaptureState = 'idle' | 'recording' | 'stopping' | 'processing';
 type CaptureMode = 'standard' | 'discreet';
@@ -182,7 +189,7 @@ const hashRecordedFile = async (uri: string) => {
 
 export default function LiveCaptureScreen() {
   const router = useRouter();
-  const { installId, deviceKeyId } = useAuth();
+  const { user, installId, deviceKeyId } = useAuth();
   const preVenueParams = useLocalSearchParams<{
     eventType?: string;
     preVenuePlaceProviderId?: string;
@@ -484,50 +491,32 @@ export default function LiveCaptureScreen() {
 
   const handleCaptureComplete = useCallback(async (videoUri: string) => {
     stopAudioMetering();
-    await restoreBrightness();
     try {
       setState('processing');
       const endTime = new Date().toISOString();
       const actualDurationSeconds = getRecordingDurationSeconds();
-      // Time the whole-file hash — it is the dominant client-side cost after
-      // recording stops and feeds the latency baseline (client_timings.hash_ms).
-      let hashMs = 0;
-      const timedHash = async () => {
-        const startedAt = Date.now();
-        const digest = await hashRecordedFile(videoUri);
-        hashMs = Date.now() - startedAt;
-        return digest;
-      };
-      const [endLocation, fileInfo, mediaHash, clock, endRadioEvidence] = await Promise.all([
-        getCurrentPosition().catch(() => null),
-        FileSystem.getInfoAsync(videoUri),
-        timedHash(),
-        api.getServerTime().catch(() => null),
-        collectRadioEvidenceSnapshot('end').catch(() => null),
-      ]);
-
       if (actualDurationSeconds < MIN_DURATION) {
         throw new Error(`Recording was too short. Evidence must be at least ${MIN_DURATION} seconds.`);
       }
       const duration = Math.min(actualDurationSeconds, MAX_DURATION);
-
+      const fileInfo = await FileSystem.getInfoAsync(videoUri);
+      const initialFileSize = fileInfo.exists ? Number(fileInfo.size || 0) : 0;
       const fileName = videoUri.split('/').pop() || `capture-${Date.now()}.mp4`;
       const mimeType = inferMimeType(videoUri);
-      const fileSize = fileInfo.exists ? Number(fileInfo.size || 0) : 0;
       const startMeta = startMetaRef.current;
-      const radioEvidence = buildRadioEvidenceBundle(startMeta?.startRadioEvidence || null, endRadioEvidence);
-      setElapsed(Math.round(duration));
 
-      // Append the end fix so the track always closes at the actual stop
-      // point, even if the last warm-up sample landed slightly earlier.
-      if (endLocation) {
-        gpsTrackRef.current.push(endLocation);
+      // Android computes the hash while the native custody layer atomically
+      // moves/copies the completed camera file into no-backup storage. The
+      // non-native fallback still has to compute it before its JS-only handoff.
+      let hashMs = 0;
+      let precomputedHash: string | null = null;
+      if (!nativeReliabilityAvailable) {
+        const startedAt = Date.now();
+        precomputedHash = await hashRecordedFile(videoUri);
+        hashMs = Date.now() - startedAt;
       }
-      const gpsTrack = gpsTrackRef.current.length >= 2 ? gpsTrackRef.current : null;
 
-      router.replace({
-        pathname: '/review-submission',
-        params: {
+      const reviewParams: Record<string, string> = {
           eventType: eventType || '',
           sessionId: startMeta?.sessionId || '',
           sessionNonce: startMeta?.sessionNonce || '',
@@ -541,33 +530,88 @@ export default function LiveCaptureScreen() {
           startAltitude: startMeta?.startLocation.altitude != null ? String(startMeta.startLocation.altitude) : '',
           startSpeed: startMeta?.startLocation.speed != null ? String(startMeta.startLocation.speed) : '',
           startHeading: startMeta?.startLocation.heading != null ? String(startMeta.startLocation.heading) : '',
-          endLat: endLocation?.lat?.toString() || '',
-          endLng: endLocation?.lng?.toString() || '',
-          endAccuracy: endLocation?.accuracy != null ? String(endLocation.accuracy) : '',
-          endAltitude: endLocation?.altitude != null ? String(endLocation.altitude) : '',
-          endSpeed: endLocation?.speed != null ? String(endLocation.speed) : '',
-          endHeading: endLocation?.heading != null ? String(endLocation.heading) : '',
-          mediaHash,
-          hashMs: String(hashMs),
-          fileSize: String(fileSize),
+          endLat: '',
+          endLng: '',
+          endAccuracy: '',
+          endAltitude: '',
+          endSpeed: '',
+          endHeading: '',
+          mediaHash: precomputedHash || '',
+          hashMs: hashMs ? String(hashMs) : '',
+          fileSize: String(initialFileSize),
           videoUri,
           mimeType,
           fileName,
-          gpsTrack: gpsTrack ? JSON.stringify(gpsTrack) : '',
+          gpsTrack: gpsTrackRef.current.length >= 2 ? JSON.stringify(gpsTrackRef.current) : '',
           preVenuePlaceProviderId: preVenueParams.preVenuePlaceProviderId || '',
           preVenueName: preVenueParams.preVenueName || '',
           preVenueAddress: preVenueParams.preVenueAddress || '',
           preVenueLatitude: preVenueParams.preVenueLatitude || '',
           preVenueLongitude: preVenueParams.preVenueLongitude || '',
           preVenueProvider: preVenueParams.preVenueProvider || '',
-          radioEvidence: serializeRadioEvidence(radioEvidence),
+          radioEvidence: serializeRadioEvidence(
+            buildRadioEvidenceBundle(startMeta?.startRadioEvidence || null, null),
+          ),
           deviceContext: serializeDeviceContext(startMeta?.deviceContext || null),
           audioEnvelope: audioEnvelopeRef.current.length ? JSON.stringify(audioEnvelopeRef.current) : '',
+          captureProfileId: PILOT_CAPTURE_PROFILE.id,
+          captureVideoQuality: PILOT_CAPTURE_PROFILE.videoQuality,
+          captureVideoBitrate: String(PILOT_CAPTURE_PROFILE.videoBitrate),
           serverOffsetStartMs: String(startMeta?.serverOffsetStartMs || 0),
-          serverOffsetEndMs: clock?.unix_ms ? String(new Date(clock.serverTime || endTime).getTime() - Date.now()) : '0',
-        },
+          serverOffsetEndMs: '0',
+      };
+
+      // Native custody is the first material post-recording operation. It
+      // returns only after the private file, recovery sidecar and SQLite row
+      // exist and the native SHA-256 commitment has been read back.
+      const durable = await commitCaptureDraft({
+        sourceUri: videoUri,
+        ownerUserId: user?.user_id || '',
+        installId: installId || '',
+        deviceKeyId: deviceKeyId || '',
+        origin: api.getBackendUrl(),
+        sessionId: reviewParams.sessionId,
+        mediaSha256: precomputedHash,
+        fileSize: initialFileSize,
+        mimeType,
+        fileName,
+        routeParams: reviewParams,
+      });
+      reviewParams.videoUri = durable.mediaUri;
+      reviewParams.captureDraftId = durable.captureId;
+      reviewParams.custodyRecovered = durable.recovered ? '1' : '0';
+      reviewParams.mediaHash = durable.mediaSha256;
+      reviewParams.fileSize = String(durable.fileSize);
+
+      await restoreBrightness();
+      const [endLocation, clock, endRadioEvidence] = await Promise.all([
+        getCurrentPosition().catch(() => null),
+        api.getServerTime().catch(() => null),
+        collectRadioEvidenceSnapshot('end').catch(() => null),
+      ]);
+      if (endLocation) gpsTrackRef.current.push(endLocation);
+      reviewParams.endLat = endLocation?.lat?.toString() || '';
+      reviewParams.endLng = endLocation?.lng?.toString() || '';
+      reviewParams.endAccuracy = endLocation?.accuracy != null ? String(endLocation.accuracy) : '';
+      reviewParams.endAltitude = endLocation?.altitude != null ? String(endLocation.altitude) : '';
+      reviewParams.endSpeed = endLocation?.speed != null ? String(endLocation.speed) : '';
+      reviewParams.endHeading = endLocation?.heading != null ? String(endLocation.heading) : '';
+      reviewParams.gpsTrack = gpsTrackRef.current.length >= 2 ? JSON.stringify(gpsTrackRef.current) : '';
+      reviewParams.radioEvidence = serializeRadioEvidence(
+        buildRadioEvidenceBundle(startMeta?.startRadioEvidence || null, endRadioEvidence),
+      );
+      reviewParams.serverOffsetEndMs = clock?.unix_ms
+        ? String(new Date(clock.serverTime || endTime).getTime() - Date.now())
+        : '0';
+      setElapsed(Math.round(duration));
+      await updateCaptureDraftRouteParams(durable.captureId, reviewParams);
+
+      router.replace({
+        pathname: '/review-submission',
+        params: reviewParams,
       });
     } catch (captureError: any) {
+      await restoreBrightness();
       setError(captureError.message || 'Failed to prepare the capture for review.');
       setState('idle');
       resetTimer();
@@ -584,6 +628,9 @@ export default function LiveCaptureScreen() {
     restoreBrightness,
     router,
     stopAudioMetering,
+    user?.user_id,
+    installId,
+    deviceKeyId,
   ]);
 
   const startRecording = useCallback(async () => {
@@ -618,6 +665,10 @@ export default function LiveCaptureScreen() {
         setLocationAccuracy(startLocation.accuracy);
       }
       setSyncState('ready');
+
+      // Fail before issuing/starting a capture session when this release can no
+      // longer satisfy the server's app or evidence-contract minimums.
+      await assertServerCaptureCompatibility(sessionTime);
 
       const session = await api.createSession(installId, startLocation.lat, startLocation.lng);
       await api.startSession(session.session_id);
@@ -757,6 +808,8 @@ export default function LiveCaptureScreen() {
           facing="back"
           mode="video"
           mute={false}
+          videoQuality={PILOT_CAPTURE_PROFILE.videoQuality}
+          videoBitrate={PILOT_CAPTURE_PROFILE.videoBitrate}
         />
       ) : (
         <View style={[styles.cameraPreview, styles.cameraFallback]}>

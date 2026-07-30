@@ -1,21 +1,30 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
+import {
+  clearProtectedAuthSession,
+  getProtectedAuthSession,
+  normalizePinnedOrigin,
+  setProtectedAuthSession,
+} from './captureReliability';
+import { buildLegacyAuthSession, type ProtectedAuthSession } from './authSessionMigration';
 
-// Build-time default — baked in per EAS build profile (see eas.json). Testers
-// can override it at runtime (see setBackendUrl) without a new build, which
-// matters because a tunnel URL (ngrok etc.) can change between test sessions.
+// Build-time production origin — baked in per EAS/build profile. Only debug
+// builds expose a runtime override for local test servers.
 export const DEFAULT_BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || '';
 const BACKEND_URL_OVERRIDE_KEY = 'snitch_backend_url_override';
 
 // MOBILE_BACKEND_URL is kept as a live-updating export (not a frozen const)
 // for the one existing direct import (app/auth.tsx's connection display).
-// eslint-disable-next-line import/no-mutable-exports
 export let MOBILE_BACKEND_URL = DEFAULT_BACKEND_URL;
 
 const DEFAULT_TIMEOUT_MS = 10000;
 const UPLOAD_TIMEOUT_MS = 180000;
 
 const STORAGE_KEY = 'snitch_auth_token';
+const SECURE_SESSION_KEY = 'snitch_auth_session_v2';
+
+type StoredAuthSession = ProtectedAuthSession;
 
 export type NearbyVenueSuggestion = {
   provider: string;
@@ -35,6 +44,9 @@ type ServerTimePayload = {
   server_time?: string;
   unix_ms?: number;
   clockSkewToleranceMs?: number;
+  minimum_mobile_app_version?: string;
+  minimum_evidence_contract_version?: string;
+  minimum_signed_payload_contract_version?: number;
 };
 
 const getBackendConfigHint = () => {
@@ -61,6 +73,7 @@ const fetchWithTimeout = async (url: string, options: RequestInit = {}, timeoutM
   try {
     return await fetch(url, {
       ...options,
+      redirect: 'error',
       signal: options.signal ?? controller.signal,
     });
   } finally {
@@ -70,25 +83,83 @@ const fetchWithTimeout = async (url: string, options: RequestInit = {}, timeoutM
 
 class ApiClient {
   private token: string | null = null;
+  private tokenOwnerUserId: string | null = null;
+  private tokenOrigin: string | null = null;
 
   async init() {
-    try {
-      this.token = await AsyncStorage.getItem(STORAGE_KEY);
-    } catch {}
-    try {
+    if (MOBILE_BACKEND_URL) {
+      // Fail before authentication or capture if the build-time production
+      // origin is not a bare HTTPS origin (debug builds may use HTTP).
+      MOBILE_BACKEND_URL = normalizePinnedOrigin(MOBILE_BACKEND_URL);
+    }
+    if (__DEV__) try {
       const override = await AsyncStorage.getItem(BACKEND_URL_OVERRIDE_KEY);
       if (override && override.trim()) {
-        MOBILE_BACKEND_URL = override.trim();
+        MOBILE_BACKEND_URL = normalizePinnedOrigin(override.trim());
       }
     } catch {}
+
+    let restoredFromSecureStore = false;
+    let stored = await getProtectedAuthSession().catch(() => null);
+    if (!stored) {
+      stored = await SecureStore.getItemAsync(SECURE_SESSION_KEY)
+        .then((value) => (value ? JSON.parse(value) as StoredAuthSession : null))
+        .catch(() => null);
+      restoredFromSecureStore = Boolean(stored);
+    }
+    if (!stored) {
+      // One-time migration from the historical AsyncStorage bearer token.
+      const [legacyToken, legacyUser] = await Promise.all([
+        AsyncStorage.getItem(STORAGE_KEY).catch(() => null),
+        AsyncStorage.getItem('snitch_user').catch(() => null),
+      ]);
+      const migrated = MOBILE_BACKEND_URL
+        ? buildLegacyAuthSession(legacyToken, legacyUser, normalizePinnedOrigin(MOBILE_BACKEND_URL))
+        : null;
+      if (migrated) {
+        stored = migrated;
+        await this.persistSession(stored);
+        await AsyncStorage.removeItem(STORAGE_KEY);
+      }
+    }
+    if (stored && MOBILE_BACKEND_URL && normalizePinnedOrigin(stored.origin) === normalizePinnedOrigin(MOBILE_BACKEND_URL)) {
+      if (restoredFromSecureStore) {
+        // Repair a missing native Keystore envelope so WorkManager can resume
+        // without waiting for the user to sign in again.
+        await setProtectedAuthSession(stored.token, stored.ownerUserId, stored.origin);
+      }
+      this.token = stored.token;
+      this.tokenOwnerUserId = stored.ownerUserId;
+      this.tokenOrigin = stored.origin;
+    } else if (stored) {
+      // Never leave a background credential active for an origin this build
+      // is not configured to use.
+      await this.setToken(null);
+    }
   }
 
-  setToken(token: string | null) {
-    this.token = token;
+  async setToken(token: string | null, ownerUserId?: string | null) {
     if (token) {
-      AsyncStorage.setItem(STORAGE_KEY, token);
+      if (!ownerUserId) throw new Error('Authenticated user identity is required to protect the access token.');
+      const session = {
+        token,
+        ownerUserId,
+        origin: normalizePinnedOrigin(MOBILE_BACKEND_URL),
+      };
+      await this.persistSession(session);
+      this.token = token;
+      this.tokenOwnerUserId = ownerUserId;
+      this.tokenOrigin = session.origin;
+      await AsyncStorage.removeItem(STORAGE_KEY);
     } else {
-      AsyncStorage.removeItem(STORAGE_KEY);
+      this.token = null;
+      this.tokenOwnerUserId = null;
+      this.tokenOrigin = null;
+      await Promise.all([
+        SecureStore.deleteItemAsync(SECURE_SESSION_KEY).catch(() => {}),
+        clearProtectedAuthSession().catch(() => false),
+        AsyncStorage.removeItem(STORAGE_KEY),
+      ]);
     }
   }
 
@@ -96,9 +167,12 @@ class ApiClient {
     return this.token;
   }
 
-  // Lets a tester point the app at a different backend (e.g. a fresh tunnel
-  // URL) without a new build. Persists across restarts; null clears back to
-  // the build-time default.
+  getTokenOwnerUserId() {
+    return this.tokenOwnerUserId;
+  }
+
+  // Debug-only local/test override. Production releases stay on the origin
+  // baked into the build; null clears back to that default.
   getBackendUrl() {
     return MOBILE_BACKEND_URL;
   }
@@ -108,12 +182,29 @@ class ApiClient {
   }
 
   async setBackendUrl(url: string | null) {
+    if (!__DEV__) {
+      throw new Error('Production builds cannot persist or select an arbitrary evidence backend.');
+    }
     const trimmed = url && url.trim() ? url.trim().replace(/\/+$/, '') : null;
-    MOBILE_BACKEND_URL = trimmed || DEFAULT_BACKEND_URL;
+    const next = trimmed ? normalizePinnedOrigin(trimmed) : DEFAULT_BACKEND_URL;
+    if (this.token && this.tokenOrigin && normalizePinnedOrigin(next) !== normalizePinnedOrigin(this.tokenOrigin)) {
+      throw new Error('Sign out before changing the development backend so a token cannot cross origins.');
+    }
+    MOBILE_BACKEND_URL = next;
     if (trimmed) {
       await AsyncStorage.setItem(BACKEND_URL_OVERRIDE_KEY, trimmed);
     } else {
       await AsyncStorage.removeItem(BACKEND_URL_OVERRIDE_KEY);
+    }
+  }
+
+  private async persistSession(session: StoredAuthSession) {
+    await SecureStore.setItemAsync(SECURE_SESSION_KEY, JSON.stringify(session));
+    try {
+      await setProtectedAuthSession(session.token, session.ownerUserId, session.origin);
+    } catch (error) {
+      await SecureStore.deleteItemAsync(SECURE_SESSION_KEY).catch(() => {});
+      throw error;
     }
   }
 
@@ -122,6 +213,7 @@ class ApiClient {
     if (!MOBILE_BACKEND_URL) {
       throw new Error(backendHint || 'Mobile backend URL is not configured.');
     }
+    this.assertCurrentTokenOrigin();
 
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -286,6 +378,7 @@ class ApiClient {
     if (!MOBILE_BACKEND_URL) {
       throw new Error(backendHint || 'Mobile backend URL is not configured.');
     }
+    this.assertCurrentTokenOrigin();
 
     const formData = new FormData();
     formData.append('video', {
@@ -329,6 +422,7 @@ class ApiClient {
     if (!MOBILE_BACKEND_URL) {
       throw new Error(backendHint || 'Mobile backend URL is not configured.');
     }
+    this.assertCurrentTokenOrigin();
 
     const formData = new FormData();
     formData.append('photo', {
@@ -427,6 +521,13 @@ class ApiClient {
   // Health
   health() {
     return this.request('/health');
+  }
+
+  private assertCurrentTokenOrigin() {
+    if (this.token && this.tokenOrigin
+        && normalizePinnedOrigin(MOBILE_BACKEND_URL) !== normalizePinnedOrigin(this.tokenOrigin)) {
+      throw new Error('The protected session is pinned to another backend origin. Sign in again.');
+    }
   }
 }
 
