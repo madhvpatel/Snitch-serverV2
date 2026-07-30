@@ -1,8 +1,8 @@
 // LegacyIdentify router — song identification (ACRCloud), lyrics-fallback
 // identification, nearby-venues proxy, forensic report generation, and
 // video→audio extraction. Extracted from index.js (routes phase). Absolute
-// paths, mounted via app.use(router) with no prefix. Unauthenticated
-// (legacy web-capture surface — matches its pre-existing posture).
+// paths, mounted via app.use(router) with no prefix. The legacy analysis
+// surface remains available to authenticated mobile users only.
 import { spawn } from 'child_process';
 import fs from 'fs/promises';
 import path from 'path';
@@ -21,10 +21,11 @@ import {
     findFoursquareNearbyVenues,
 } from '../pipeline/index.js';
 import { upload } from '../lib/uploads.js';
+import { requireMobileAuth } from '../mobileAuth.js';
 
 const router = express.Router();
 
-router.post('/api/identify', upload.single('audio'), async (req, res) => {
+router.post('/api/identify', requireMobileAuth, upload.single('audio'), async (req, res) => {
     try {
         if (!req.file) {
             return res.status(400).json({ error: 'No audio file provided' });
@@ -57,7 +58,7 @@ router.post('/api/identify', upload.single('audio'), async (req, res) => {
 });
 
 // Lyrics-based identification endpoint (fallback)
-router.post('/api/identify-lyrics', async (req, res) => {
+router.post('/api/identify-lyrics', requireMobileAuth, async (req, res) => {
     try {
         const { lyrics } = req.body;
 
@@ -116,7 +117,7 @@ router.post('/api/identify-lyrics', async (req, res) => {
     }
 });
 // Nearby Venues Proxy
-router.get('/api/nearby-venues', async (req, res) => {
+router.get('/api/nearby-venues', requireMobileAuth, async (req, res) => {
     try {
         const { ll, hacc, altitude } = req.query;
         const availableProviders = getAvailableVenueProviders();
@@ -174,7 +175,7 @@ router.get('/api/nearby-venues', async (req, res) => {
     }
 });
 
-router.post('/api/forensic-report', upload.fields([{ name: 'audio', maxCount: 1 }]), async (req, res) => {
+router.post('/api/forensic-report', requireMobileAuth, upload.fields([{ name: 'audio', maxCount: 1 }]), async (req, res) => {
     try {
         if (!config.groq_key) {
             return res.status(503).json({ error: 'AI API key is not configured on the server' });
@@ -198,7 +199,7 @@ router.post('/api/forensic-report', upload.fields([{ name: 'audio', maxCount: 1 
     }
 });
 
-router.post('/api/extract-audio', upload.single('video'), async (req, res) => {
+router.post('/api/extract-audio', requireMobileAuth, upload.single('video'), async (req, res) => {
     if (!req.file) {
         return res.status(400).json({ error: 'No video file uploaded' });
     }

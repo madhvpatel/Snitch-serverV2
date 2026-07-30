@@ -12,6 +12,7 @@ import {
     buildForensicPrompt,
     buildVisualAnalysisPrompt,
     buildSignageOcrPrompt,
+    buildVenuePhotoExtractionPrompt,
     buildApplicationAssessmentPrompt,
     parseModelJson,
 } from '../lib/aiPrompts.js';
@@ -227,6 +228,56 @@ export async function generateSignageOcrAssessment({ frames = [] }) {
 
     const text = await generateAIText({ parts, label: 'signage OCR assessment', jsonMode: true });
     return sanitizeSignageOcr(parseModelJson(text));
+}
+
+// GSTIN is a fixed 15-char shape (2-digit state code + 10-char PAN + entity
+// code + 'Z' + checksum) — a sanity filter, not real validation. OCR can still
+// misread individual characters, but a string that doesn't even match this
+// shape is more likely a hallucinated completion than a genuine (if slightly
+// wrong) read, so it's nulled out rather than surfaced as a wrong identifier.
+const GSTIN_SHAPE = /^\d{2}[A-Z]{5}\d{4}[A-Z]\dZ[A-Z\d]$/;
+
+const sanitizeVenuePhotoExtraction = (analysis) => {
+    if (!analysis || typeof analysis !== 'object') {
+        return null;
+    }
+    const cleanField = (value) => {
+        const trimmed = typeof value === 'string' ? value.trim() : '';
+        return trimmed || null;
+    };
+    const gstin = cleanField(analysis.gstin)?.toUpperCase() || null;
+    const rawText = Array.isArray(analysis.rawText)
+        ? analysis.rawText.map((entry) => String(entry).trim()).filter(Boolean).slice(0, 12)
+        : [];
+    return {
+        businessName: cleanField(analysis.businessName),
+        gstin: gstin && GSTIN_SHAPE.test(gstin) ? gstin : null,
+        upiId: cleanField(analysis.upiId),
+        eventName: cleanField(analysis.eventName),
+        eventDate: cleanField(analysis.eventDate),
+        ticketPrice: cleanField(analysis.ticketPrice),
+        licenseOrRegistrationNumber: cleanField(analysis.licenseOrRegistrationNumber),
+        rawText,
+        confidence: Math.max(0, Math.min(1, Number(analysis.confidence || 0))),
+        modelVersion: 'venue-photo-extraction-v1',
+    };
+};
+
+// Identifying-detail extraction for the one optional bonus venue photo (see
+// captureProtocols.ts's bonusAsk) — a single image, not multi-frame, and
+// role-aware via the submission's capture_protocol.
+export async function generateVenuePhotoExtraction({ photoDataUrl, captureProtocol }) {
+    const inline = parseInlineDataUrl(photoDataUrl);
+    if (!inline) {
+        return null;
+    }
+    const prompt = buildVenuePhotoExtractionPrompt(captureProtocol);
+    const parts = [
+        { inlineData: { data: inline.data, mimeType: inline.mimeType } },
+        { text: prompt },
+    ];
+    const text = await generateAIText({ parts, label: 'venue photo extraction', jsonMode: true });
+    return sanitizeVenuePhotoExtraction(parseModelJson(text));
 }
 
 const APPLICATION_LOCATION_CONTEXTS = [

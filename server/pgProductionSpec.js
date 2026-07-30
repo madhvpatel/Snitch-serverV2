@@ -83,6 +83,7 @@ export const TABLES = {
             id: 'scalar', kind: 'scalar', storage_provider: 'scalar', bucket: 'scalar',
             object_key: 'scalar', public_url: 'scalar', file_name: 'scalar', mime_type: 'scalar',
             size_bytes: 'scalar', sha256: 'scalar', metadata: 'jsonb', created_at: 'scalar',
+            state: 'scalar', updated_at: 'scalar', idempotency_key: 'scalar', stage_version: 'scalar',
         },
     },
     venues: {
@@ -98,6 +99,7 @@ export const TABLES = {
         columns: {
             id: 'scalar', reference: 'scalar', capture_session_id: 'scalar', install_id: 'scalar',
             mobile_user_id: 'scalar', raw_video_asset_id: 'scalar', derived_audio_asset_id: 'scalar',
+            venue_photo_asset_id: 'scalar', venue_photo_sha256: 'scalar',
             media_sha256: 'scalar', duration_seconds: 'scalar', capture_mode: 'scalar', capture_mode_signed_supported: 'scalar',
             capture_protocol: 'scalar', evidence_grade: 'scalar', mime_type: 'scalar', file_name: 'scalar',
             file_size: 'scalar', consent_version: 'scalar', status: 'scalar', upload_token_hash: 'scalar',
@@ -124,7 +126,8 @@ export const TABLES = {
             label: 'scalar', rights_org: 'scalar', forensic_summary: 'scalar', device_trust_band: 'scalar',
             analyst_status: 'scalar', analyst_stage: 'scalar', analyst_note: 'scalar', analyst_audit: 'jsonb',
             export_status: 'scalar', processing_stage: 'scalar',
-            source_analysis: 'jsonb', visual_analysis: 'jsonb', application_assessment: 'jsonb',
+            source_analysis: 'jsonb', visual_analysis: 'jsonb', venue_photo_extraction: 'jsonb',
+            application_assessment: 'jsonb',
             license_assessment: 'jsonb', space_class: 'scalar', context_reconciliation: 'jsonb',
             venue_resolution_review: 'jsonb', merchant_master_id: 'scalar',
             matched_track_resolution: 'jsonb', venue_resolution: 'jsonb', rights_owner_resolution: 'jsonb',
@@ -141,6 +144,9 @@ export const TABLES = {
             input_asset_id: 'scalar', output_asset_ids: 'array',
             request_payload: 'jsonb', response_payload: 'jsonb', error_message: 'scalar',
             started_at: 'scalar', finished_at: 'scalar', created_at: 'scalar',
+            stage_version: 'scalar', input_fingerprint: 'scalar', idempotency_key: 'scalar',
+            queue_job_id: 'scalar', attempt_count: 'scalar', heartbeat_at: 'scalar',
+            worker_instance_id: 'scalar', next_retry_at: 'scalar', error_code: 'scalar', updated_at: 'scalar',
         },
     },
     wifi_observations: {
@@ -189,7 +195,7 @@ export const NOT_NULL_DEFAULTS = {
     device_keys: { status: 'active' },
     identity_events: { actor_type: 'system', payload: {} },
     capture_sessions: { status: 'stored' },
-    assets: { storage_provider: 'local', metadata: {} },
+    assets: { storage_provider: 'local', metadata: {}, state: 'ready' },
     submissions: { consent_version: 'snitchv1-mobile', status: 'received', capture_mode: 'standard', capture_mode_signed_supported: false, capture_protocol: 'unclassified', evidence_grade: 'crowd', has_valid_signature: false, signature_status: 'unsigned_or_unverified', payload_signature: false },
     wifi_observations: { phase: 'start', is_connected: false },
     bluetooth_observations: { phase: 'start', is_audio_accessory: false, service_uuids: [] },
@@ -201,7 +207,7 @@ export const NOT_NULL_DEFAULTS = {
         matched_track_resolution: {}, venue_resolution: {}, rights_owner_resolution: {},
         merchant_resolution: {}, license_verdict: {},
     },
-    processing_jobs: { provider: 'internal', status: 'pending', attempt: 1 },
+    processing_jobs: { provider: 'internal', status: 'pending', attempt: 1, stage_version: 1, attempt_count: 0 },
 };
 
 // Columns that were JS numbers in the JSON store but come back from pg as
@@ -213,7 +219,9 @@ export const NUMERIC_COLUMNS = new Set([
 
 export const buildValue = (row, column, type, tableDefaults = {}) => {
     const hasKey = Object.prototype.hasOwnProperty.call(row, column);
-    const raw = hasKey ? row[column] : tableDefaults[column];
+    const raw = hasKey
+        ? row[column]
+        : (column === 'updated_at' ? (row.created_at || '1970-01-01T00:00:00.000Z') : tableDefaults[column]);
     if (type === 'geo') return toWkt(raw ?? null);
     if (type === 'jsonb') return toJsonb(raw === undefined ? null : raw);
     if (type === 'array') return Array.isArray(raw) ? raw : [];

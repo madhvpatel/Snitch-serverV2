@@ -10,7 +10,7 @@ import {
     signupMobileUser,
     toMobileUserPublic,
 } from '../mobileAuth.js';
-import { readPlatformData } from '../platformStore.js';
+import { readPilotData } from '../repositories/pilotPgRepository.js';
 import { findActiveUserSim as prodFindActiveUserSim } from '../productionStore.js';
 import { maskPhone } from '../lib/phoneMask.js';
 
@@ -53,7 +53,7 @@ router.post('/api/mobile/auth/complete-setup', requireMobileAuth, async (req, re
 router.post('/api/mobile/auth/login', async (req, res) => {
     try {
         const session = await loginMobileUser(req.body);
-        const data = await readPlatformData();
+        const data = await readPilotData({ userId: session.user_id });
         res.json({ ...session, ...buildPhoneStatus(data, session.user_id) });
     } catch (error) {
         if (error?.message === 'Invalid credentials') {
@@ -70,7 +70,7 @@ router.post('/api/mobile/auth/login', async (req, res) => {
 });
 
 router.get('/api/mobile/auth/me', requireMobileAuth, asyncRoute(async (req, res) => {
-    const data = await readPlatformData();
+    const data = await readPilotData({ userId: req.mobileUser.id });
     res.json({
         user: toMobileUserPublic(req.mobileUser),
         ...buildPhoneStatus(data, req.mobileUser.id),

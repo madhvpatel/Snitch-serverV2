@@ -64,7 +64,8 @@ export const FINGERPRINT_VOCAL_PENALTY_WEIGHT = 4;
 export const FINGERPRINT_WINDOW_RETRY_ATTEMPTS = 2;
 export const AI_TIMEOUT_MS = 20000;
 
-// CORS allow-list. Env ALLOWED_ORIGIN (comma-separated) overrides the defaults.
+// CORS allow-list. Production has no defaults and accepts exact configured
+// origins only; local/tunnel convenience matching is development-only.
 const defaultAllowedOrigins = [
     'http://localhost:4173',
     'http://127.0.0.1:4173',
@@ -79,7 +80,9 @@ const defaultAllowedOrigins = [
     'https://localhost:5174',
     'https://127.0.0.1:5174',
 ];
-export const allowedOrigins = (process.env.ALLOWED_ORIGIN || defaultAllowedOrigins.join(','))
+const isProduction = process.env.NODE_ENV === 'production';
+const configuredAllowedOrigins = String(process.env.ALLOWED_ORIGIN || '');
+export const allowedOrigins = (configuredAllowedOrigins || (isProduction ? '' : defaultAllowedOrigins.join(',')))
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
@@ -90,7 +93,14 @@ const publicTunnelOriginPatterns = [
     /^https:\/\/[a-z0-9-]+\.ngrok\.app$/i,
     /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/i,
 ];
-export const isAllowedOrigin = (origin) => !origin
-    || allowedOrigins.includes(origin)
-    || localhostOriginPattern.test(origin)
-    || publicTunnelOriginPatterns.some((pattern) => pattern.test(origin));
+export const isAllowedOriginForConfig = (origin, { production, origins }) => !origin
+    || origins.includes(origin)
+    || (!production && (
+        localhostOriginPattern.test(origin)
+        || publicTunnelOriginPatterns.some((pattern) => pattern.test(origin))
+    ));
+
+export const isAllowedOrigin = (origin) => isAllowedOriginForConfig(origin, {
+    production: isProduction,
+    origins: allowedOrigins,
+});

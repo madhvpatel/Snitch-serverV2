@@ -32,7 +32,7 @@ const TICK_MS = 20 * 1000;
 const DONE_RETENTION_MS = 60 * 60 * 1000;
 
 export type OutboxState =
-  | 'queued' | 'creating' | 'uploading' | 'completing' | 'finalizing'
+  | 'queued' | 'creating' | 'venuePhoto' | 'uploading' | 'completing' | 'finalizing'
   | 'done' | 'blocked';
 
 export type OutboxEntry = {
@@ -49,6 +49,12 @@ export type OutboxEntry = {
   fileSize: number;
   mediaHash: string;
   hashMs: number | null;
+  // Optional bonus venue-evidence photo. venuePhotoHash is set ONLY after a
+  // successful server upload (server-confirmed hash, never the local one) —
+  // stepEntry's finalize step signs this field, not a locally computed hash,
+  // so a failed/skipped upload always signs as "no photo".
+  venuePhotoUri: string | null;
+  venuePhotoHash: string | null;
   subData: Record<string, unknown>;
   gpsTrack: string; // JSON string or ''
   signingInputs: {
@@ -180,6 +186,16 @@ export const enqueueFromReviewParams = async (
   const info = await FileSystem.getInfoAsync(durableUri);
   const fileSize = info.exists ? Number((info as any).size || 0) : Number(params.fileSize) || 0;
 
+  // Optional bonus venue photo: move it out of the evictable cache too, same
+  // as the video, so it survives app death before stepEntry gets to upload it.
+  let durablePhotoUri: string | null = null;
+  if (params.venuePhotoUri) {
+    durablePhotoUri = `${OUTBOX_DIR()}${id}-venue-photo.jpg`;
+    await FileSystem.moveAsync({ from: params.venuePhotoUri, to: durablePhotoUri }).catch(() => {
+      durablePhotoUri = null;
+    });
+  }
+
   const subData = {
     session_id: params.sessionId,
     install_id: auth.installId,
@@ -251,6 +267,8 @@ export const enqueueFromReviewParams = async (
     fileSize,
     mediaHash: params.mediaHash,
     hashMs: params.hashMs ? parseInt(params.hashMs, 10) : null,
+    venuePhotoUri: durablePhotoUri,
+    venuePhotoHash: null,
     subData,
     gpsTrack: typeof params.gpsTrack === 'string' ? params.gpsTrack : '',
     signingInputs: {
@@ -365,6 +383,27 @@ const stepEntry = async (entry: OutboxEntry) => {
     entry.createMs = Date.now() - startedAt;
     entry.submissionId = res.submission_id;
     entry.reference = res.reference_id || null;
+    entry.state = 'venuePhoto';
+    await persist();
+    emit();
+  }
+
+  if (entry.state === 'venuePhoto') {
+    // Best-effort, optional evidence — a failure here never blocks the main
+    // submission. venuePhotoHash stays null on failure, which signs as "no
+    // photo" at finalize rather than a hash that never reached the server.
+    if (entry.venuePhotoUri && !entry.venuePhotoHash) {
+      try {
+        const res = await api.uploadVenuePhoto(entry.submissionId as string, {
+          uri: entry.venuePhotoUri,
+          name: 'venue-photo.jpg',
+          type: 'image/jpeg',
+        });
+        entry.venuePhotoHash = res.photo_sha256 || null;
+      } catch {
+        // Swallowed deliberately — see comment above.
+      }
+    }
     entry.state = 'uploading';
     await persist();
     emit();
@@ -432,6 +471,8 @@ const stepEntry = async (entry: OutboxEntry) => {
       // Defaulting old persisted outbox rows to standard lets an upgraded app
       // finish their upload while making every newly-built signature explicit.
       captureMode: s.captureMode || 'standard',
+      // Server-confirmed hash only — see the OutboxEntry field comment.
+      venuePhotoSha256: entry.venuePhotoHash || null,
     });
     const attestation = await signPayload(signed)
       .then((signature) => ({ signature, signed }))
@@ -446,6 +487,9 @@ const stepEntry = async (entry: OutboxEntry) => {
     entry.doneAt = Date.now();
     entry.error = null;
     await FileSystem.deleteAsync(entry.videoUri, { idempotent: true }).catch(() => {});
+    if (entry.venuePhotoUri) {
+      await FileSystem.deleteAsync(entry.venuePhotoUri, { idempotent: true }).catch(() => {});
+    }
     await persist();
     emit();
   }

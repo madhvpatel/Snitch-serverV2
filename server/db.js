@@ -10,20 +10,26 @@ import pg from 'pg';
 
 let pool = null;
 
+export const getDatabaseUrl = () => {
+    const role = String(process.env.SNITCH_SERVICE_ROLE || 'api').toLowerCase();
+    if (role === 'worker') return process.env.WORKER_DATABASE_URL || process.env.DATABASE_URL;
+    return process.env.API_DATABASE_URL || process.env.DATABASE_URL;
+};
+
 export const getStoreDriver = () => (process.env.SNITCH_STORE_DRIVER || 'json').toLowerCase();
 
 export const isPgEnabled = () => {
     const driver = getStoreDriver();
-    return (driver === 'pg' || driver === 'dual') && Boolean(process.env.DATABASE_URL);
+    return (driver === 'pg' || driver === 'dual') && Boolean(getDatabaseUrl());
 };
 
 export const getPool = () => {
     if (pool) return pool;
-    if (!process.env.DATABASE_URL) {
-        throw new Error('DATABASE_URL is not set — cannot open a Postgres connection');
+    if (!getDatabaseUrl()) {
+        throw new Error('Runtime database URL is not set — cannot open a Postgres connection');
     }
     pool = new pg.Pool({
-        connectionString: process.env.DATABASE_URL,
+        connectionString: getDatabaseUrl(),
         max: 5,
         idleTimeoutMillis: 30000,
         // TCP keepalive stops silently-dropped idle connections to Neon from

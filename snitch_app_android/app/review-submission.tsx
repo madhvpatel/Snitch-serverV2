@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -10,10 +10,12 @@ import {
   Platform,
   Alert,
   ActivityIndicator,
+  Modal,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Video, ResizeMode } from 'expo-av';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as FileSystem from 'expo-file-system/legacy';
 import { api, type NearbyVenueSuggestion } from '../src/services/api';
 import {
@@ -173,6 +175,12 @@ export default function ReviewSubmissionScreen() {
   const [bestMatch, setBestMatch] = useState<string | null>(null);
   const [selectedVenue, setSelectedVenue] = useState<NearbyVenueSuggestion | null>(null);
   const [manualVenueConfirmed, setManualVenueConfirmed] = useState(false);
+  // Bonus venue-evidence photo (bill/UPI QR, event poster, signage, ...) —
+  // the one optional identity ask captureProtocols.ts's bonusAsk prompts for.
+  const [venuePhotoUri, setVenuePhotoUri] = useState<string | null>(null);
+  const [showPhotoCapture, setShowPhotoCapture] = useState(false);
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  const bonusPhotoCameraRef = useRef<CameraView>(null);
   const [venueProvider, setVenueProvider] = useState<(typeof VENUE_PROVIDER_OPTIONS)[number]['key']>('google_maps');
   const [providerLabel, setProviderLabel] = useState('Google Maps');
   const [venuesLoading, setVenuesLoading] = useState(false);
@@ -351,6 +359,30 @@ export default function ReviewSubmissionScreen() {
     setCrowdBand(defaults.crowd_band);
   };
 
+  const handleOpenBonusPhoto = async () => {
+    if (!cameraPermission?.granted) {
+      const result = await requestCameraPermission();
+      if (!result.granted) {
+        Alert.alert('Camera permission needed', 'Allow camera access to add this photo.');
+        return;
+      }
+    }
+    setShowPhotoCapture(true);
+  };
+
+  const handleCaptureBonusPhoto = async () => {
+    try {
+      const photo = await bonusPhotoCameraRef.current?.takePictureAsync({ quality: 0.7 });
+      if (photo?.uri) {
+        setVenuePhotoUri(photo.uri);
+      }
+    } catch {
+      Alert.alert('Could not take photo', 'Please try again.');
+    } finally {
+      setShowPhotoCapture(false);
+    }
+  };
+
   // D9(b) background hand-off: submit = commit the capture to the durable
   // on-device outbox and free the agent immediately. Upload, verification and
   // signing continue in the background (see src/services/outbox.ts) — the
@@ -383,6 +415,9 @@ export default function ReviewSubmissionScreen() {
       // Pre-capture commitment — separate from the review-step selectedVenue.
       // The outbox puts this in the signed payload (not the mutable post-capture selection).
       preVenuePlaceProviderId: params.preVenuePlaceProviderId || '',
+      // Optional bonus venue-evidence photo — the outbox moves it to durable
+      // storage and uploads it in the background, same as the video.
+      venuePhotoUri: venuePhotoUri || '',
     };
     try {
       const osVersion = typeof Platform.Version === 'string' ? Platform.Version : String(Platform.Version || 'unknown');
@@ -502,6 +537,8 @@ export default function ReviewSubmissionScreen() {
               onBusinessNameChange={setBusinessName}
               onGstinChange={setGstin}
               onNoteChange={setNote}
+              photoCaptured={Boolean(venuePhotoUri)}
+              onCapturePhoto={handleOpenBonusPhoto}
             />
           )}
 
@@ -535,6 +572,35 @@ export default function ReviewSubmissionScreen() {
           </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
+
+      <Modal
+        visible={showPhotoCapture}
+        animationType="slide"
+        onRequestClose={() => setShowPhotoCapture(false)}
+      >
+        <View style={styles.photoModalContainer}>
+          {cameraPermission?.granted && (
+            <CameraView ref={bonusPhotoCameraRef} style={styles.photoModalCamera} facing="back" />
+          )}
+          <View style={styles.photoModalControls}>
+            <TouchableOpacity
+              onPress={() => setShowPhotoCapture(false)}
+              style={styles.photoModalCancel}
+              testID="bonus-photo-cancel-btn"
+            >
+              <Text style={styles.photoModalCancelText}>Cancel</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={handleCaptureBonusPhoto}
+              style={styles.photoModalShutter}
+              testID="bonus-photo-shutter-btn"
+            >
+              <Ionicons name="camera" size={28} color={COLORS.text.inverse} />
+            </TouchableOpacity>
+            <View style={styles.photoModalSpacer} />
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -797,6 +863,8 @@ function ContextStep({
   onBusinessNameChange,
   onGstinChange,
   onNoteChange,
+  photoCaptured,
+  onCapturePhoto,
 }: {
   eventType: EventTypeKey | null;
   musicControl: string;
@@ -816,6 +884,8 @@ function ContextStep({
   onBusinessNameChange: (value: string) => void;
   onGstinChange: (value: string) => void;
   onNoteChange: (value: string) => void;
+  photoCaptured: boolean;
+  onCapturePhoto: () => void;
 }) {
   const [showOptional, setShowOptional] = useState(false);
 
@@ -849,7 +919,9 @@ function ContextStep({
         })}
       </View>
 
-      {eventType && <ProtocolCard eventType={eventType} />}
+      {eventType && (
+        <ProtocolCard eventType={eventType} photoCaptured={photoCaptured} onCapture={onCapturePhoto} />
+      )}
 
       {eventType && (
         <>
@@ -958,7 +1030,15 @@ function ContextStep({
 
 // Per-archetype coaching + the single optional identity ask. Informational
 // only — it never gates the flow.
-function ProtocolCard({ eventType }: { eventType: EventTypeKey }) {
+function ProtocolCard({
+  eventType,
+  photoCaptured,
+  onCapture,
+}: {
+  eventType: EventTypeKey;
+  photoCaptured: boolean;
+  onCapture: () => void;
+}) {
   const protocol = getCaptureProtocol(eventType);
   return (
     <View style={styles.protocolCard} testID={`protocol-card-${protocol.key}`}>
@@ -973,13 +1053,24 @@ function ProtocolCard({ eventType }: { eventType: EventTypeKey }) {
         </View>
       ))}
       {protocol.bonusAsk && (
-        <View style={styles.protocolBonus}>
-          <Ionicons name="camera-outline" size={15} color={COLORS.accent.primary} />
+        <TouchableOpacity
+          style={styles.protocolBonus}
+          onPress={onCapture}
+          disabled={photoCaptured}
+          testID="protocol-bonus-ask-button"
+        >
+          <Ionicons
+            name={photoCaptured ? 'checkmark-circle' : 'camera-outline'}
+            size={15}
+            color={photoCaptured ? COLORS.status.success : COLORS.accent.primary}
+          />
           <View style={styles.flex}>
-            <Text style={styles.protocolBonusLabel}>{protocol.bonusAsk.label}</Text>
+            <Text style={styles.protocolBonusLabel}>
+              {photoCaptured ? 'Photo added' : protocol.bonusAsk.label}
+            </Text>
             <Text style={styles.protocolBonusWhy}>{protocol.bonusAsk.why}</Text>
           </View>
-        </View>
+        </TouchableOpacity>
       )}
     </View>
   );
@@ -1344,6 +1435,27 @@ const styles = StyleSheet.create({
   },
   protocolBonusLabel: { color: COLORS.text.primary, fontSize: FONT_SIZES.sm, fontWeight: '600', marginBottom: 2 },
   protocolBonusWhy: { color: COLORS.text.tertiary, fontSize: FONT_SIZES.xs, lineHeight: 16 },
+  photoModalContainer: { flex: 1, backgroundColor: '#000' },
+  photoModalCamera: { flex: 1 },
+  photoModalControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: SIZES.lg,
+    paddingVertical: SIZES.lg,
+    backgroundColor: '#000',
+  },
+  photoModalCancel: { padding: SIZES.sm, width: 60 },
+  photoModalCancelText: { color: COLORS.text.inverse, fontSize: FONT_SIZES.sm },
+  photoModalShutter: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: COLORS.accent.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  photoModalSpacer: { width: 60 },
   confirmCard: {
     backgroundColor: COLORS.bg.secondary,
     borderRadius: RADIUS.lg,

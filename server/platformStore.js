@@ -7,9 +7,10 @@ import { canonicalCollectionDefaults } from './schema.js';
 import { productionTableDefaults } from './productionSchema.js';
 import { mirrorMode, snapshotProductionTables, flushProductionMirror } from './pgMirror.js';
 import { hydrateProductionFromPg } from './pgRead.js';
+import { createMediaGrant, normalizeMediaPath } from './mediaGrant.js';
 
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = process.env.SNITCH_DATA_DIR
+export const DATA_DIR = process.env.SNITCH_DATA_DIR
     ? path.resolve(process.env.SNITCH_DATA_DIR)
     : path.join(moduleDir, 'data');
 const DB_FILE = path.join(DATA_DIR, 'platform-db.json');
@@ -57,7 +58,12 @@ export const createPasswordRecord = (password, saltPrefix = 'snitch-user') => {
     };
 };
 
-const createSeededUsers = () => DEFAULT_USERS.map((user, index) => {
+const createSeededUsers = () => (
+    process.env.NODE_ENV !== 'production'
+    && String(process.env.SNITCH_ENABLE_DEMO_ACCOUNTS || '').toLowerCase() === 'true'
+        ? DEFAULT_USERS
+        : []
+).map((user, index) => {
     const salt = `snitch-demo-salt-${index}`;
     return {
         ...user,
@@ -343,6 +349,12 @@ export const readPlatformData = async () => {
     return data;
 };
 
+// Compatibility/reference read for the direct PostgreSQL pilot repositories.
+// Unlike readPlatformData(), this never hydrates production tables from pg.
+// Pilot-critical rows are supplied by scoped SQL queries; only non-pilot JSON
+// reference collections (for example venue fingerprints and rewards) remain.
+export const readLegacyPlatformData = async () => readJsonPlatformData();
+
 export const writePlatformData = async (data, options = {}) => {
     await writePlatformDataAtomically(JSON.stringify(data, null, 2), options);
 };
@@ -549,11 +561,18 @@ export const ensureAssetRecord = async ({ assetId, kind, fileName, mimeType, met
     return assetRecord;
 };
 
-export const buildAssetUrl = (req, asset) => `${req.protocol}://${req.get('host')}/media/${asset.relativePath}`;
+export const buildAssetUrl = (req, asset) => {
+    const relativePath = normalizeMediaPath(asset?.relativePath || asset?.object_key);
+    const grant = createMediaGrant(req, relativePath);
+    const query = grant ? `?grant=${encodeURIComponent(grant)}` : '';
+    return `${req.protocol}://${req.get('host')}/media/${relativePath}${query}`;
+};
 
 export const findUserByEmail = async (email) => {
+    const needle = String(email || '').trim().toLowerCase();
+    if (!needle) return null;
     const data = await readPlatformData();
-    return data.orgUsers.find((user) => user.email.toLowerCase() === email.toLowerCase()) || null;
+    return data.orgUsers.find((user) => String(user.email || '').toLowerCase() === needle) || null;
 };
 
 // Email is OPTIONAL on mobile accounts (phone is the primary identifier since

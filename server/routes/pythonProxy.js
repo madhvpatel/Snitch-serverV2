@@ -7,10 +7,11 @@ import FormData from 'form-data';
 import { upload } from '../lib/uploads.js';
 import { rewritePythonStemUrl, sendUpstreamResponse } from '../lib/httpUpstream.js';
 import { pythonAiBaseUrl } from '../config.js';
+import { requireAuth, requirePlatformAdmin } from '../platformAuth.js';
 
 const router = express.Router();
 
-router.get('/python/health', async (req, res) => {
+router.get('/python/health', requireAuth, requirePlatformAdmin, async (req, res) => {
     try {
         const upstreamResponse = await fetch(`${pythonAiBaseUrl}/health`);
         await sendUpstreamResponse(res, upstreamResponse);
@@ -22,7 +23,7 @@ router.get('/python/health', async (req, res) => {
     }
 });
 
-router.post('/python/api/isolate', upload.single('audio'), async (req, res) => {
+router.post('/python/api/isolate', requireAuth, requirePlatformAdmin, upload.single('audio'), async (req, res) => {
     if (!req.file) {
         return res.status(400).json({ error: 'No audio file provided' });
     }
@@ -62,7 +63,7 @@ router.post('/python/api/isolate', upload.single('audio'), async (req, res) => {
     }
 });
 
-router.get('/python/separated/:jobId/:fileName', async (req, res) => {
+router.get('/python/separated/:jobId/:fileName', requireAuth, requirePlatformAdmin, async (req, res) => {
     try {
         const upstreamPath = `${pythonAiBaseUrl}/separated/${encodeURIComponent(req.params.jobId)}/${encodeURIComponent(req.params.fileName)}`;
         const upstreamResponse = await fetch(upstreamPath);

@@ -16,7 +16,7 @@ import { stableHash } from '../platformStore.js';
 const serverDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const clientActivityLogDir = path.join(serverDir, 'logs');
 const clientActivityLogFile = path.join(clientActivityLogDir, 'client-activity.log');
-const clientActivityLoggingEnabled = String(process.env.CLIENT_ACTIVITY_LOGGING || 'true').toLowerCase() !== 'false';
+export const clientActivityLoggingEnabled = String(process.env.CLIENT_ACTIVITY_LOGGING || 'true').toLowerCase() !== 'false';
 const clientActivityConsoleEnabled = String(process.env.CLIENT_ACTIVITY_LOG_CONSOLE || 'true').toLowerCase() !== 'false';
 const clientActivityLogStatic = String(process.env.CLIENT_ACTIVITY_LOG_STATIC || '').toLowerCase() === 'true';
 export const connectedClients = new Map();
@@ -34,10 +34,13 @@ const trimLogValue = (value, maxLength = 180) => {
 const sanitizeQueryForLog = (query = {}) => Object.fromEntries(
     Object.entries(query)
         .slice(0, 20)
-        .map(([key, value]) => [
-            key,
-            trimLogValue(Array.isArray(value) ? value.join(',') : value, 160),
-        ])
+        .map(([key, value]) => {
+            const redacted = /grant|token|secret|password|code|otp|signature/i.test(key);
+            return [
+                key,
+                redacted ? '[REDACTED]' : trimLogValue(Array.isArray(value) ? value.join(',') : value, 160),
+            ];
+        })
 );
 
 const getAuthSummary = (req) => {
@@ -207,7 +210,7 @@ export const clientActivityLogger = (req, res, next) => {
             routeFamily,
             method: req.method,
             path: pathName,
-            originalUrl: trimLogValue(req.originalUrl, 500),
+            originalUrl: pathName,
             query: sanitizeQueryForLog(req.query),
             statusCode: res.statusCode,
             durationMs,

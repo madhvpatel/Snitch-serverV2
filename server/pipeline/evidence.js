@@ -15,6 +15,9 @@ import {
     mutatePlatformData,
     saveAsset,
 } from '../platformStore.js';
+import { isDirectPilotPg, mutatePilotData } from '../repositories/pilotPgRepository.js';
+import { buildDeterministicObjectKey, getObjectStorage } from '../storage/objectStorage.js';
+import crypto from 'node:crypto';
 import {
     analyzeAudioSource,
     DEFAULT_SOURCE_CLASSIFIER_MODE,
@@ -56,6 +59,7 @@ const saveStemAssetsFromDeconstruction = async ({
     reference,
     deconstructionResult,
     metadata = {},
+    stageVersion = 1,
 }) => Object.fromEntries(await Promise.all(
     Object.entries(deconstructionResult.stems).map(async ([stem, artifact]) => ([
         stem,
@@ -71,6 +75,8 @@ const saveStemAssetsFromDeconstruction = async ({
                 model: deconstructionResult.model,
                 device: deconstructionResult.device,
                 pythonJobId: deconstructionResult.jobId,
+                stageVersion,
+                assetSlot: `stem-${stem}`,
                 ...metadata,
             },
         }),
@@ -83,6 +89,47 @@ const saveStemAssetsFromDeconstruction = async ({
 // record augmented with { productionId } — callers store productionId on the
 // production report/submission. data.assets remains the physical byte ledger.
 const saveProductionAsset = async ({ buffer, fileName, mimeType, kind, metadata = {}, sha256 = null }) => {
+    if (isDirectPilotPg()) {
+        const submissionId = metadata.submissionId ?? metadata.submission_id;
+        const stageVersion = Number(metadata.stageVersion || 1);
+        const assetSlot = metadata.assetSlot || kind;
+        const digest = sha256 || crypto.createHash('sha256').update(buffer).digest('hex');
+        const assetId = `asset_${crypto.createHash('sha256').update(`${submissionId}:advanced:v${stageVersion}:${assetSlot}`).digest('hex').slice(0, 32)}`;
+        const objectKey = buildDeterministicObjectKey({
+            kind,
+            assetId: submissionId,
+            stage: 'advanced',
+            stageVersion,
+            sha256: digest,
+            fileName,
+            mimeType,
+        });
+        const stored = await getObjectStorage().putBuffer({ key: objectKey, buffer, contentType: mimeType });
+        const prodAsset = await mutatePilotData({ submissionId }, (draft) => prodInsertAsset(draft, {
+            id: assetId,
+            kind,
+            storage_provider: stored.provider,
+            bucket: stored.bucket,
+            object_key: stored.key,
+            file_name: fileName,
+            mime_type: mimeType,
+            size_bytes: stored.sizeBytes,
+            sha256: stored.sha256,
+            state: 'ready',
+            stage_version: stageVersion,
+            idempotency_key: `${submissionId}:advanced:v${stageVersion}:${assetSlot}`,
+            metadata: { ...metadata, submission_id: submissionId },
+        }));
+        return {
+            id: prodAsset.id,
+            productionId: prodAsset.id,
+            relativePath: prodAsset.object_key,
+            fileName: prodAsset.file_name,
+            mimeType: prodAsset.mime_type,
+            sizeBytes: Number(prodAsset.size_bytes || 0),
+            sha256: prodAsset.sha256,
+        };
+    }
     const asset = await saveAsset({ buffer, fileName, mimeType, kind, metadata });
     const prodAsset = await mutatePlatformData((draft) => prodInsertAsset(draft, {
         kind,
@@ -100,9 +147,18 @@ const saveProductionAsset = async ({ buffer, fileName, mimeType, kind, metadata 
 
 const loadHistoricalStemJobs = async ({ data, submissionId }) => {
     const groups = new Map();
-    for (const asset of data.assets.filter((entry) => (
+    const sourceAssets = isDirectPilotPg()
+        ? (data.production?.assets || []).map((entry) => ({
+            ...entry,
+            fileName: entry.file_name,
+            mimeType: entry.mime_type,
+            createdAt: entry.created_at,
+            metadata: entry.metadata,
+        }))
+        : data.assets;
+    for (const asset of sourceAssets.filter((entry) => (
         entry.kind === 'audio-stem'
-        && entry.metadata?.submissionId === submissionId
+        && (entry.metadata?.submissionId === submissionId || entry.metadata?.submission_id === submissionId)
     ))) {
         const jobId = asset.metadata?.pythonJobId || `asset-${asset.id}`;
         const group = groups.get(jobId) || {
@@ -128,15 +184,17 @@ const loadHistoricalStemJobs = async ({ data, submissionId }) => {
     for (const group of orderedGroups) {
         const stems = {};
         for (const [stem, asset] of Object.entries(group.stemAssets)) {
-            const absolutePath = await getAssetAbsolutePath(asset.id);
-            if (!absolutePath) {
-                continue;
-            }
+            const materialized = isDirectPilotPg()
+                ? await getObjectStorage().materialize(asset.object_key).catch(() => null)
+                : null;
+            const absolutePath = materialized?.filePath || await getAssetAbsolutePath(asset.id);
+            if (!absolutePath) continue;
             stems[stem] = {
                 buffer: await fs.readFile(absolutePath),
                 mimeType: asset.mimeType || 'audio/wav',
                 fileName: asset.fileName,
             };
+            await materialized?.cleanup?.().catch(() => {});
         }
 
         const preferredStem = stems.music
@@ -418,6 +476,7 @@ const runEvidencePipeline = async ({
     sourceClassifierMode,
     bestSongIdentity: initialBestSongIdentity,
     venue,
+    stageVersion = 1,
 }) => {
     const audioBuffer = await extractAudioFromFile(rawAssetPath);
     let analysisAudioBuffer = audioBuffer;
@@ -485,6 +544,7 @@ const runEvidencePipeline = async ({
                 submissionId,
                 reference,
                 deconstructionResult,
+                stageVersion,
             });
 
             if (deconstructionResult.preferredStem && deconstructionResult.stems[deconstructionResult.preferredStem]) {
@@ -522,7 +582,7 @@ const runEvidencePipeline = async ({
         fileName: `${reference}.wav`,
         mimeType: 'audio/wav',
         kind: 'derived-audio',
-        metadata: { submissionId },
+        metadata: { submissionId, stageVersion, assetSlot: 'derived-audio' },
     });
 
     const frameAssets = await Promise.all(extractedFrames.map((frame) => saveProductionAsset({
@@ -535,6 +595,8 @@ const runEvidencePipeline = async ({
             timestampSeconds: frame.timestampSeconds,
             peakRank: frame.rank,
             relativeIntensity: frame.relativeIntensity,
+            stageVersion,
+            assetSlot: `frame-${frame.rank}`,
         },
     })));
 
@@ -713,7 +775,7 @@ const lookupMusicBrainzIsrc = async (title, artist) => {
             }
         }
         return null;
-    } catch (_err) {
+    } catch {
         return null;
     }
 };

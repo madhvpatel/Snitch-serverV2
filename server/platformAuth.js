@@ -1,18 +1,45 @@
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
+import './config.js';
 
 import { findUserByEmail, readPlatformData, verifyPassword } from './platformStore.js';
+import { findAuthorityUserPg, isDirectPilotPg } from './repositories/pilotPgRepository.js';
 
 const JWT_SECRET = process.env.PORTAL_JWT_SECRET || 'snitch-dev-jwt-secret';
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+export const PORTAL_PERMISSION = Object.freeze({
+    AUTHORITY_READ: 'authority:read',
+    AUTHORITY_STAGE: 'authority:stage',
+    AUTHORITY_PROCESS: 'authority:process',
+    AUTHORITY_RESOLVE: 'authority:resolve',
+    PORTAL_READ: 'portal:read',
+    PORTAL_REVIEW: 'portal:review',
+    PORTAL_EXPORT: 'portal:export',
+    PORTAL_OUTCOME: 'portal:outcome',
+});
+
+const ROLE_PERMISSIONS = Object.freeze({
+    admin: new Set(Object.values(PORTAL_PERMISSION)),
+    manager: new Set(Object.values(PORTAL_PERMISSION)),
+    analyst: new Set(Object.values(PORTAL_PERMISSION)),
+    agent: new Set([PORTAL_PERMISSION.AUTHORITY_READ, PORTAL_PERMISSION.AUTHORITY_STAGE, PORTAL_PERMISSION.PORTAL_READ]),
+    lawyer: new Set([PORTAL_PERMISSION.AUTHORITY_READ, PORTAL_PERMISSION.AUTHORITY_STAGE, PORTAL_PERMISSION.PORTAL_READ]),
+});
 
 const buildAuthPayload = (user) => ({
     sub: user.id,
     email: user.email,
     orgId: user.orgId,
     role: user.role,
-    isPlatformAdmin: Boolean(user.isPlatformAdmin)
+    isPlatformAdmin: Boolean(user.isPlatformAdmin),
 });
+
+const isProductionDemoUser = (user) => process.env.NODE_ENV === 'production' && (
+    String(user?.id || '').endsWith('_demo')
+    || String(user?.email || '').endsWith('.demo')
+    || String(user?.email || '').endsWith('@snitch.local')
+);
 
 const decodeBase32 = (value) => {
     const normalized = (value || '')
@@ -82,9 +109,15 @@ export const getTotpExpiryEpochMs = (timestamp = Date.now(), periodSeconds = 30)
     Math.floor(timestamp / 1000 / periodSeconds) * periodSeconds * 1000
 ) + (periodSeconds * 1000);
 
-export const loginPortalUser = async ({ email, password, totpCode }) => {
-    const user = await findUserByEmail(email);
-    if (!user || user.status !== 'active') {
+export const loginPortalUser = async ({ email, password, totpCode } = {}) => {
+    const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    if (!normalizedEmail || typeof password !== 'string') {
+        throw new Error('Invalid credentials');
+    }
+    const user = isDirectPilotPg()
+        ? await findAuthorityUserPg({ email: normalizedEmail })
+        : await findUserByEmail(normalizedEmail);
+    if (!user || user.status !== 'active' || isProductionDemoUser(user)) {
         throw new Error('Invalid credentials');
     }
 
@@ -93,12 +126,17 @@ export const loginPortalUser = async ({ email, password, totpCode }) => {
     }
 
     if (!verifyTotpCode(totpCode, user.totpSecret)) {
-        throw new Error('Invalid TOTP code');
+        throw new Error('Invalid credentials');
     }
 
-    const token = jwt.sign(buildAuthPayload(user), JWT_SECRET, { expiresIn: '8h' });
-    const data = await readPlatformData();
-    const org = data.orgs.find((item) => item.id === user.orgId) || null;
+    const token = jwt.sign(buildAuthPayload(user), JWT_SECRET, {
+        expiresIn: process.env.PORTAL_JWT_TTL || (process.env.NODE_ENV === 'production' ? '30m' : '8h'),
+        issuer: 'snitch-api',
+        audience: 'portal',
+    });
+    const org = isDirectPilotPg()
+        ? user.org
+        : (await readPlatformData()).orgs.find((item) => item.id === user.orgId) || null;
 
     return {
         token,
@@ -129,18 +167,31 @@ export const requireAuth = async (req, res, next) => {
             return res.status(401).json({ error: 'Authentication required' });
         }
 
-        const claims = jwt.verify(token, JWT_SECRET);
-        const data = await readPlatformData();
-        const user = data.orgUsers.find((item) => item.id === claims.sub);
-        const org = data.orgs.find((item) => item.id === claims.orgId) || null;
+        const claims = jwt.verify(token, JWT_SECRET, { issuer: 'snitch-api', audience: 'portal' });
+        const data = isDirectPilotPg() ? null : await readPlatformData();
+        const user = isDirectPilotPg()
+            ? await findAuthorityUserPg({ id: claims.sub })
+            : data.orgUsers.find((item) => item.id === claims.sub);
 
-        if (!user || user.status !== 'active') {
+        if (!user || user.status !== 'active' || isProductionDemoUser(user)) {
+            return res.status(401).json({ error: 'Account is unavailable' });
+        }
+
+        const org = isDirectPilotPg()
+            ? user.org
+            : data.orgs.find((item) => item.id === user.orgId) || null;
+        if (!user.isPlatformAdmin && !org) {
             return res.status(401).json({ error: 'Account is unavailable' });
         }
 
         req.portalUser = {
-            ...claims,
+            sub: user.id,
+            id: user.id,
+            email: user.email,
             displayName: user.displayName,
+            orgId: user.orgId,
+            role: user.role,
+            isPlatformAdmin: Boolean(user.isPlatformAdmin),
             org
         };
 
@@ -157,3 +208,20 @@ export const requirePlatformAdmin = (req, res, next) => {
 
     next();
 };
+
+export const requirePermission = (permission) => (req, res, next) => {
+    const user = req.portalUser;
+    const role = String(user?.role || '').trim().toLowerCase();
+    const allowed = Boolean(user?.isPlatformAdmin) || Boolean(ROLE_PERMISSIONS[role]?.has(permission));
+
+    if (!allowed) {
+        return res.status(403).json({ error: 'Insufficient permission' });
+    }
+
+    next();
+};
+
+export const canAccessOrg = (portalUser, orgId) => Boolean(
+    portalUser?.isPlatformAdmin
+    || (portalUser?.orgId && orgId && portalUser.orgId === orgId)
+);

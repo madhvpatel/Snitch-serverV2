@@ -13,11 +13,17 @@ import {
     buildAssetUrl,
     createReference,
     hashIp,
-    mutatePlatformData,
-    readPlatformData,
     saveAssetFromFile,
     stableHash,
 } from '../platformStore.js';
+import {
+    appendStructuredEvent,
+    createPipelineIntent,
+    isDirectPilotPg,
+    readPilotData,
+    mutatePilotData,
+} from '../repositories/pilotPgRepository.js';
+import { buildDeterministicObjectKey, getObjectStorage } from '../storage/objectStorage.js';
 import {
     DEFAULT_SOURCE_CLASSIFIER_MODE,
     normalizeSourceClassifierMode,
@@ -31,6 +37,7 @@ import {
     insertSubmission as prodInsertSubmission,
     insertRadioObservations as prodInsertRadioObservations,
     insertAsset as prodInsertAsset,
+    insertProcessingJob as prodInsertProcessingJob,
     findSubmission as prodFindSubmission,
     findCaptureSession as prodFindCaptureSession,
     findDeviceInstall as prodFindDeviceInstall,
@@ -48,6 +55,7 @@ import { analyzeGpsTrack } from '../lib/geo.js';
 import { normalizeVenueProvider } from '../lib/venueProviders.js';
 import { verifyInstallSignature } from '../services/installSignature.js';
 import { queueQuickIdentify } from '../pipeline/index.js';
+import { publishPendingOutboxSoon } from '../jobQueue.js';
 import { buildMobileSubmissionSummary } from '../services/mobileSummary.js';
 import { pickFirstDefined } from '../lib/pickFirstDefined.js';
 import { maskPhone } from '../lib/phoneMask.js';
@@ -93,6 +101,34 @@ const inferMimeTypeFromFileName = (fileName) => {
         return 'video/quicktime';
     }
     return null;
+};
+
+const deterministicAssetId = (submissionId, kind) => (
+    `asset_${kind.replace(/[^a-z0-9]+/gi, '_')}_${crypto.createHash('sha256').update(`${submissionId}:${kind}:v1`).digest('hex').slice(0, 24)}`
+);
+
+const saveCaptureAssetFromFile = async ({ submissionId, sourcePath, fileName, mimeType, kind, metadata }) => {
+    if (!isDirectPilotPg()) {
+        return saveAssetFromFile({ sourcePath, fileName, mimeType, kind, metadata });
+    }
+    const id = deterministicAssetId(submissionId, kind);
+    const objectKey = buildDeterministicObjectKey({ kind, assetId: id, fileName, mimeType });
+    try {
+        const stored = await getObjectStorage().putFile({ key: objectKey, sourcePath, contentType: mimeType });
+        return {
+            id,
+            relativePath: stored.key,
+            fileName,
+            mimeType,
+            sizeBytes: stored.sizeBytes,
+            sha256: stored.sha256,
+            storageProvider: stored.provider,
+            bucket: stored.bucket,
+            metadata,
+        };
+    } finally {
+        await fs.unlink(sourcePath).catch(() => {});
+    }
 };
 const resolveAcceptedCaptureMimeType = ({ requestedMimeType, fallbackMimeType, fileName }) => {
     const normalizedRequested = normalizeMimeType(requestedMimeType);
@@ -142,7 +178,7 @@ router.post('/api/mobile/capture/install', requireMobileAuth, asyncRoute(async (
     const now = new Date().toISOString();
     const nextDeviceKeyId = crypto.randomUUID();
 
-    const { install, keyEnrollment, challenge, phoneSim } = await mutatePlatformData((data) => {
+    const { install, keyEnrollment, challenge, phoneSim } = await mutatePilotData({ userId: req.mobileUser.id }, (data) => {
         // Project the authed user into production.mobile_users BEFORE writing
         // rows that FK-reference it (device_installs.mobile_user_id). Without
         // this, the pg mirror's flush hits an FK violation — found live when
@@ -240,7 +276,7 @@ router.post('/api/mobile/capture/session', requireMobileAuth, asyncRoute(async (
     const install_id = pickFirstDefined(payload.install_id, payload.installId);
     const location_lat = pickFirstDefined(payload.location_lat, payload.locationLat);
     const location_lng = pickFirstDefined(payload.location_lng, payload.locationLng);
-    const data = await readPlatformData();
+    const data = await readPilotData({ userId: req.mobileUser.id, installId: install_id });
     const install = prodFindDeviceInstall(data, install_id);
     if (!install || install.mobile_user_id !== req.mobileUser.id) {
         return res.status(404).json({ error: 'Install not found' });
@@ -262,7 +298,7 @@ router.post('/api/mobile/capture/session', requireMobileAuth, asyncRoute(async (
     const geoStart = location_lat != null && location_lng != null
         ? { lat: Number(location_lat), lng: Number(location_lng), capturedAt: now.toISOString() }
         : null;
-    const session = await mutatePlatformData((draft) => {
+    const session = await mutatePilotData({ userId: req.mobileUser.id, installId: install_id }, (draft) => {
         // Same FK rule as the install endpoint: the production user row must
         // exist before capture_sessions.mobile_user_id references it.
         const legacyUser = draft.mobileUsers.find((u) => u.id === req.mobileUser.id) || req.mobileUser;
@@ -289,7 +325,7 @@ router.post('/api/mobile/capture/session', requireMobileAuth, asyncRoute(async (
 
 router.post('/api/mobile/capture/session/:id/start', requireMobileAuth, asyncRoute(async (req, res) => {
     const sessionId = req.params.id;
-    const result = await mutatePlatformData((data) => {
+    const result = await mutatePilotData({ userId: req.mobileUser.id, sessionId }, (data) => {
         const session = prodFindCaptureSession(data, sessionId);
         if (!session || session.mobile_user_id !== req.mobileUser.id) {
             throw new Error('Session not found');
@@ -396,7 +432,7 @@ router.post('/api/mobile/v2/capture/submissions', requireMobileAuth, asyncRoute(
         return res.status(400).json({ error: 'capture_mode must be standard or discreet' });
     }
 
-    const data = await readPlatformData();
+    const data = await readPilotData({ userId: req.mobileUser.id, sessionId, installId });
     const prodSession = prodFindCaptureSession(data, sessionId);
     const prodInstall = prodFindDeviceInstall(data, installId);
     if (!prodSession || prodSession.mobile_user_id !== req.mobileUser.id
@@ -431,7 +467,12 @@ router.post('/api/mobile/v2/capture/submissions', requireMobileAuth, asyncRoute(
     const radioContext = extractRadioContextLossless(p('radio_evidence', 'radioEvidence'));
     const audioEnvelope = cleanEnvelope(p('audio_level_envelope', 'audioLevelEnvelope'));
 
-    const submission = await mutatePlatformData((draft) => {
+    const submission = await mutatePilotData({
+        userId: req.mobileUser.id,
+        sessionId,
+        installId,
+        placeProviderId: selectedVenueContext?.place_provider_id || null,
+    }, (draft) => {
         // Auth still owns the canonical user in data.mobileUsers; project it into
         // production.mobile_users for the FK. Install + session already live in
         // production.* (written by the install/session endpoints) — no mirror.
@@ -534,7 +575,7 @@ router.post('/api/mobile/v2/capture/submissions/:id/upload', requireMobileAuth, 
     // here); the temp file on disk must be cleaned up on every reject path.
     const discardTempFile = () => fs.unlink(req.file.path).catch(() => {});
 
-    const data = await readPlatformData();
+    const data = await readPilotData({ userId: req.mobileUser.id, submissionId });
     const submission = prodFindSubmission(data, submissionId, req.mobileUser.id);
     if (!submission) {
         await discardTempFile();
@@ -553,7 +594,8 @@ router.post('/api/mobile/v2/capture/submissions/:id/upload', requireMobileAuth, 
 
     // Moves the multer temp file into the asset store — the video bytes never
     // sit in this process's heap.
-    const asset = await saveAssetFromFile({
+    const asset = await saveCaptureAssetFromFile({
+        submissionId,
         sourcePath: req.file.path,
         fileName: req.file.originalname || submission.file_name || `${submission.reference}.mp4`,
         mimeType: acceptedMimeType,
@@ -577,20 +619,24 @@ router.post('/api/mobile/v2/capture/submissions/:id/upload', requireMobileAuth, 
 // Shared by the single-POST multipart route above and the chunked `complete`
 // route below: registers the stored raw-video asset on the production
 // submission row and flips it to 'uploaded'.
-const attachRawVideoAsset = ({ submissionId, mobileUserId, asset, acceptedMimeType }) => mutatePlatformData((draft) => {
+const attachRawVideoAsset = ({ submissionId, mobileUserId, asset, acceptedMimeType }) => mutatePilotData({ userId: mobileUserId, submissionId }, (draft) => {
     const row = prodFindSubmission(draft, submissionId, mobileUserId);
     if (!row) {
         throw new Error('Submission not found');
     }
     const assetRow = prodInsertAsset(draft, {
+        id: isDirectPilotPg() ? asset.id : undefined,
         kind: 'raw-video',
-        storage_provider: 'local',
-        bucket: null,
+        storage_provider: asset.storageProvider || 'local',
+        bucket: asset.bucket || null,
         object_key: asset.relativePath,
         file_name: asset.fileName,
         mime_type: acceptedMimeType,
         size_bytes: asset.sizeBytes,
-        sha256: row.media_sha256 || null,
+        sha256: asset.sha256 || row.media_sha256 || null,
+        state: 'ready',
+        idempotency_key: `${submissionId}:raw-video:v1`,
+        stage_version: 1,
         metadata: { submission_id: submissionId },
     });
     row.raw_video_asset_id = assetRow.id;
@@ -601,6 +647,106 @@ const attachRawVideoAsset = ({ submissionId, mobileUserId, asset, acceptedMimeTy
     row.updated_at = new Date().toISOString();
     return { submission: row, asset: assetRow };
 }).catch((error) => ({ error }));
+
+// ─── Bonus venue-evidence photo (optional, non-blocking) ───
+//
+// The one optional identity ask captureProtocols.ts's per-archetype bonusAsk
+// prompts for (bill/UPI QR, event poster, entrance signage, ...). Deliberately
+// a single-shot upload, not the chunked/resumable path: it's one photo well
+// under a chunk, and unlike the video it's optional, so a simple upload that
+// can just be skipped on failure is the right size for it — see docs/
+// capture-features-and-hardening-plan.md Part C for the fuller (unbuilt)
+// multi-photo design this is the one-photo slice of.
+const MAX_VENUE_PHOTO_BYTES = 10 * 1024 * 1024;
+const venuePhotoUpload = multer({
+    storage: multer.diskStorage({}),
+    limits: { fileSize: MAX_VENUE_PHOTO_BYTES },
+});
+const venuePhotoUploadMiddleware = (req, res, next) => {
+    venuePhotoUpload.single('photo')(req, res, (error) => {
+        if (error) {
+            const message = error.code === 'LIMIT_FILE_SIZE'
+                ? `Photo exceeds ${MAX_VENUE_PHOTO_BYTES} byte upload limit`
+                : `Upload failed: ${error.message}`;
+            return res.status(400).json({ error: message });
+        }
+        next();
+    });
+};
+const ACCEPTED_VENUE_PHOTO_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/heic', 'image/webp']);
+
+// Re-hashes the received bytes server-side — the client's locally computed
+// hash is never trusted directly — and stores that as the authoritative
+// submission.venue_photo_sha256, which finalize cross-checks against the
+// signed payload's venuePhotoSha256 when the client sent one.
+router.post('/api/mobile/v2/capture/submissions/:id/venue-photo', requireMobileAuth, venuePhotoUploadMiddleware, asyncRoute(async (req, res) => {
+    const submissionId = req.params.id;
+    if (!req.file) {
+        return res.status(400).json({ error: 'Photo file is required' });
+    }
+    const discardTempFile = () => fs.unlink(req.file.path).catch(() => {});
+
+    const mimeType = normalizeMimeType(req.file.mimetype);
+    if (!ACCEPTED_VENUE_PHOTO_MIME_TYPES.has(mimeType)) {
+        await discardTempFile();
+        return res.status(400).json({ error: `Unsupported photo type: ${req.file.mimetype}` });
+    }
+
+    const preCheck = await readPilotData({ userId: req.mobileUser.id, submissionId });
+    if (!prodFindSubmission(preCheck, submissionId, req.mobileUser.id)) {
+        await discardTempFile();
+        return res.status(404).json({ error: 'Submission not found' });
+    }
+
+    const fileBytes = await fs.readFile(req.file.path);
+    const sha256 = crypto.createHash('sha256').update(fileBytes).digest('hex');
+
+    const asset = await saveCaptureAssetFromFile({
+        submissionId,
+        sourcePath: req.file.path,
+        fileName: req.file.originalname || `venue-photo-${submissionId}.jpg`,
+        mimeType,
+        kind: 'venue-photo',
+        metadata: { submissionId, source: 'snitchv1_v2_capture_bonus_ask' },
+    });
+
+    const result = await mutatePilotData({ userId: req.mobileUser.id, submissionId }, (draft) => {
+        const row = prodFindSubmission(draft, submissionId, req.mobileUser.id);
+        if (!row) {
+            throw new Error('Submission not found');
+        }
+        const assetRow = prodInsertAsset(draft, {
+            id: isDirectPilotPg() ? asset.id : undefined,
+            kind: 'venue-photo',
+            storage_provider: asset.storageProvider || 'local',
+            bucket: asset.bucket || null,
+            object_key: asset.relativePath,
+            file_name: asset.fileName,
+            mime_type: mimeType,
+            size_bytes: asset.sizeBytes,
+            sha256: asset.sha256 || sha256,
+            state: 'ready',
+            idempotency_key: `${submissionId}:venue-photo:v1`,
+            stage_version: 1,
+            metadata: { submission_id: submissionId },
+        });
+        row.venue_photo_asset_id = assetRow.id;
+        row.venue_photo_sha256 = sha256;
+        row.updated_at = new Date().toISOString();
+        return { submission: row, asset: assetRow };
+    }).catch((error) => ({ error }));
+
+    if (result.error) {
+        return res.status(404).json({ error: result.error.message });
+    }
+
+    res.json({
+        status: 'uploaded',
+        submission_id: submissionId,
+        asset_id: result.asset.id,
+        photo_sha256: sha256,
+    });
+}));
 
 // ─── Chunked / resumable upload (Phase 5 — field networks) ───
 //
@@ -641,7 +787,7 @@ router.put('/api/mobile/v2/capture/submissions/:id/upload/chunks/:index', requir
         return res.status(400).json({ error: `Chunk exceeds ${CHUNK_MAX_BYTES} bytes` });
     }
 
-    const data = await readPlatformData();
+    const data = await readPilotData({ userId: req.mobileUser.id, submissionId });
     const submission = prodFindSubmission(data, submissionId, req.mobileUser.id);
     if (!submission) {
         return res.status(404).json({ error: 'Submission not found' });
@@ -672,7 +818,7 @@ router.put('/api/mobile/v2/capture/submissions/:id/upload/chunks/:index', requir
 
 router.get('/api/mobile/v2/capture/submissions/:id/upload/chunks', requireMobileAuth, asyncRoute(async (req, res) => {
     const submissionId = req.params.id;
-    const data = await readPlatformData();
+    const data = await readPilotData({ userId: req.mobileUser.id, submissionId });
     const submission = prodFindSubmission(data, submissionId, req.mobileUser.id);
     if (!submission) {
         return res.status(404).json({ error: 'Submission not found' });
@@ -690,7 +836,7 @@ router.post('/api/mobile/v2/capture/submissions/:id/upload/complete', requireMob
         return res.status(400).json({ error: `total_chunks must be an integer in [1, ${CHUNK_MAX_COUNT}]` });
     }
 
-    const data = await readPlatformData();
+    const data = await readPilotData({ userId: req.mobileUser.id, submissionId });
     const submission = prodFindSubmission(data, submissionId, req.mobileUser.id);
     if (!submission) {
         return res.status(404).json({ error: 'Submission not found' });
@@ -738,7 +884,8 @@ router.post('/api/mobile/v2/capture/submissions/:id/upload/complete', requireMob
         });
     }
 
-    const asset = await saveAssetFromFile({
+    const asset = await saveCaptureAssetFromFile({
+        submissionId,
         sourcePath: assembledPath,
         fileName,
         mimeType: acceptedMimeType,
@@ -792,7 +939,7 @@ router.post('/api/mobile/v2/capture/submissions/:id/finalize', requireMobileAuth
         return Object.keys(sanitized).length ? sanitized : null;
     })();
 
-    const result = await mutatePlatformData(async (draft) => {
+    const result = await mutatePilotData({ userId: req.mobileUser.id, submissionId }, async (draft, client) => {
         const submission = prodFindSubmission(draft, submissionId, req.mobileUser.id);
         if (!submission) {
             throw new Error('Submission not found');
@@ -870,6 +1017,16 @@ router.post('/api/mobile/v2/capture/submissions/:id/finalize', requireMobileAuth
             }
         }
 
+        // Bonus venue-photo integrity: if a newer client signed a photo hash,
+        // it must match the hash recorded when the photo was actually
+        // uploaded (server-verified at /venue-photo, never client-claimed) —
+        // never trust a hash for a photo that never arrived. Optional and
+        // non-blocking: both sides null (no photo taken) is a pass, not a gap.
+        if ('venuePhotoSha256' in signedPayload
+            && signedPayload.venuePhotoSha256 !== (submission.venue_photo_sha256 || null)) {
+            throw new Error('Signed venue-photo hash does not match uploaded photo');
+        }
+
         // Venue commitment: if a venue was locked before capture (non-null in signed payload),
         // the submitted venue must match exactly — post-capture venue switching is rejected.
         if (signedPayload.selectedVenuePlaceProviderId) {
@@ -902,6 +1059,48 @@ router.post('/api/mobile/v2/capture/submissions/:id/finalize', requireMobileAuth
         }
         submission.status = 'stored';
         submission.updated_at = new Date().toISOString();
+
+        if (client) {
+            const stageVersion = 1;
+            const inputFingerprint = submission.media_sha256 || null;
+            const idempotencyKey = `${submission.id}:quick_id:v${stageVersion}:${inputFingerprint || 'no-hash'}`;
+            let stageRun = (draft.production.processing_jobs || []).find((job) => job.idempotency_key === idempotencyKey);
+            if (!stageRun) {
+                stageRun = prodInsertProcessingJob(draft, {
+                    submission_id: submission.id,
+                    job_type: 'quick_id',
+                    provider: 'acrcloud',
+                    status: 'pending',
+                    attempt: 0,
+                    attempt_count: 0,
+                    input_asset_id: submission.raw_video_asset_id,
+                    stage_version: stageVersion,
+                    input_fingerprint: inputFingerprint,
+                    idempotency_key: idempotencyKey,
+                    request_payload: { source: 'capture_finalize', schema_version: 1 },
+                });
+            }
+            const payload = {
+                schemaVersion: 1,
+                submissionId: submission.id,
+                stage: 'quick_id',
+                stageVersion,
+                runId: stageRun.id,
+                inputSha256: inputFingerprint,
+                idempotencyKey,
+            };
+            await createPipelineIntent(client, stageRun, payload);
+            await appendStructuredEvent(client, {
+                eventType: 'submission_finalized',
+                aggregateType: 'submission',
+                aggregateId: submission.id,
+                actorType: 'mobile_user',
+                actorId: req.mobileUser.id,
+                requestId: req.id || req.headers['x-request-id'] || null,
+                idempotencyKey: `${submission.id}:finalized:${inputFingerprint}`,
+                payload: { stage_version: stageVersion, input_fingerprint: inputFingerprint },
+            });
+        }
         return submission;
     }).catch((error) => ({ error }));
 
@@ -919,7 +1118,8 @@ router.post('/api/mobile/v2/capture/submissions/:id/finalize', requireMobileAuth
     // Phase 1 only: a single quick ACRCloud pass so the snitcher gets the track +
     // ownership fast. The heavy pass (Demucs/source/visual/reconciliation) is
     // deferred to Phase 2, triggered later/manually.
-    queueQuickIdentify(result.id);
+    if (isDirectPilotPg()) publishPendingOutboxSoon();
+    else queueQuickIdentify(result.id);
 
     res.json({
         submission_id: result.id,
@@ -930,7 +1130,7 @@ router.post('/api/mobile/v2/capture/submissions/:id/finalize', requireMobileAuth
 });
 
 router.get('/api/mobile/v2/capture/submissions/:id/status', requireMobileAuth, asyncRoute(async (req, res) => {
-    const data = await readPlatformData();
+    const data = await readPilotData({ userId: req.mobileUser.id, submissionId: req.params.id });
     const submission = prodFindSubmission(data, req.params.id, req.mobileUser.id);
     if (!submission) {
         return res.status(404).json({ error: 'Submission not found' });

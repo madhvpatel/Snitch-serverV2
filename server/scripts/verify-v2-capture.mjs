@@ -53,7 +53,10 @@ async function main() {
     const sessionId = session.session_id, sessionNonce = session.session_nonce;
     if (!sessionNonce) throw new Error('no session_nonce');
 
-    const mediaHash = 'a'.repeat(64);
+    const mediaBytes = process.env.VERIFY_VIDEO_FILE
+        ? await fs.readFile(process.env.VERIFY_VIDEO_FILE)
+        : Buffer.from('test-bytes');
+    const mediaHash = Buffer.from(await subtle.digest('SHA-256', mediaBytes)).toString('hex');
     const startTime = '2026-06-12T10:00:00.000Z', endTime = '2026-06-12T10:00:18.500Z';
     const subBody = {
         session_id: sessionId, install_id: installId, device_key_id: deviceKeyId,
@@ -85,7 +88,7 @@ async function main() {
     if (!submissionId) throw new Error('no submission_id: ' + JSON.stringify(sub));
 
     const fd = new FormData();
-    fd.append('video', new Blob([Buffer.from('test-bytes')], { type: 'video/mp4' }), 'cap.mp4');
+    fd.append('video', new Blob([mediaBytes], { type: 'video/mp4' }), 'cap.mp4');
     const up = await j(await fetch(`${BASE}/api/mobile/v2/capture/submissions/${submissionId}/upload`, {
         method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: fd,
     }));
@@ -101,9 +104,16 @@ async function main() {
         method: 'POST', headers: authHeaders(token),
         body: JSON.stringify({ media_hash: mediaHash, signature: b64(sig), signed_payload: signed }),
     }));
+    if (fin.error) console.log('finalize error:', fin.error);
 
-    const db = JSON.parse(await fs.readFile(path.join(DATA_DIR, 'platform-db.json'), 'utf8'));
-    const prod = db.production || {};
+    let prod;
+    if (String(process.env.VERIFY_STORE_DRIVER || '').toLowerCase() === 'pg') {
+        const { hydrateProductionFromPg } = await import('../pgRead.js');
+        prod = await hydrateProductionFromPg();
+    } else {
+        const db = JSON.parse(await fs.readFile(path.join(DATA_DIR, 'platform-db.json'), 'utf8'));
+        prod = db.production || {};
+    }
     const s = (prod.submissions || []).find((x) => x.id === submissionId);
     const cs = (prod.capture_sessions || []).find((x) => x.id === sessionId);
 

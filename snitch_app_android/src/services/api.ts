@@ -321,6 +321,49 @@ class ApiClient {
     return res.json();
   }
 
+  // Optional, non-blocking bonus venue-evidence photo (bill/UPI QR, event
+  // poster, signage, ...) — see captureProtocols.ts's bonusAsk. Same shape as
+  // uploadMedia, single-shot (the photo is small; no chunking needed).
+  async uploadVenuePhoto(submissionId: string, file: { uri: string; name: string; type: string }) {
+    const backendHint = getBackendConfigHint();
+    if (!MOBILE_BACKEND_URL) {
+      throw new Error(backendHint || 'Mobile backend URL is not configured.');
+    }
+
+    const formData = new FormData();
+    formData.append('photo', {
+      uri: file.uri,
+      name: file.name,
+      type: file.type,
+    } as any);
+
+    const headers: Record<string, string> = {};
+    if (this.token) {
+      headers.Authorization = `Bearer ${this.token}`;
+    }
+
+    let res: Response;
+    try {
+      res = await fetchWithTimeout(`${apiBase()}/mobile/v2/capture/submissions/${submissionId}/venue-photo`, {
+        method: 'POST',
+        headers,
+        body: formData,
+      }, UPLOAD_TIMEOUT_MS);
+    } catch (error: any) {
+      if (error?.name === 'AbortError') {
+        throw new Error('Photo upload timed out.');
+      }
+      throw new Error(backendHint || 'Upload failed because the backend is not reachable from this device.');
+    }
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: 'Upload failed' }));
+      throw new Error(err.error || err.detail || `HTTP ${res.status}`);
+    }
+
+    return res.json();
+  }
+
   finalizeSubmission(
     submissionId: string,
     mediaHash: string,

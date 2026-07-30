@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
+import './config.js';
 
 import {
     createPasswordRecord,
@@ -9,6 +10,12 @@ import {
     mutatePlatformData,
     verifyPassword,
 } from './platformStore.js';
+import {
+    findMobileUserPg,
+    insertMobileUserPg,
+    isDirectPilotPg,
+    updateMobileUserPg,
+} from './repositories/pilotPgRepository.js';
 
 const E164_RE = /^\+[1-9]\d{6,14}$/;
 
@@ -17,7 +24,6 @@ const MOBILE_JWT_SECRET = process.env.MOBILE_JWT_SECRET || process.env.PORTAL_JW
 const buildMobileAuthPayload = (user) => ({
     sub: user.id,
     email: user.email,
-    audience: 'mobile',
     trustTier: user.trustTier,
 });
 
@@ -30,7 +36,11 @@ const buildMobileUserPublic = (user) => ({
     referral_code: user.referralCode || null,
 });
 
-const createMobileToken = (user) => jwt.sign(buildMobileAuthPayload(user), MOBILE_JWT_SECRET, { expiresIn: '30d' });
+const createMobileToken = (user) => jwt.sign(buildMobileAuthPayload(user), MOBILE_JWT_SECRET, {
+    expiresIn: process.env.MOBILE_JWT_TTL || (process.env.NODE_ENV === 'production' ? '12h' : '30d'),
+    issuer: 'snitch-api',
+    audience: 'mobile',
+});
 
 // Phone-primary signup (2026-07-15): the E.164 phone is the account identifier.
 // Email is OPTIONAL and normally arrives later via completeAccountSetup — the
@@ -46,19 +56,24 @@ export const signupMobileUser = async ({
         throw new Error('Phone (E.164, e.g. +919812345678) and password are required');
     }
 
-    if (await findMobileUserByPhone(normalizedPhone)) {
+    const findByPhone = isDirectPilotPg()
+        ? findMobileUserPg({ phone: normalizedPhone })
+        : findMobileUserByPhone(normalizedPhone);
+    if (await findByPhone) {
         throw new Error('Phone already registered');
     }
 
     const normalizedEmail = String(email || '').trim().toLowerCase() || null;
-    if (normalizedEmail && await findMobileUserByEmail(normalizedEmail)) {
+    const existingEmail = normalizedEmail && (isDirectPilotPg()
+        ? await findMobileUserPg({ email: normalizedEmail })
+        : await findMobileUserByEmail(normalizedEmail));
+    if (existingEmail) {
         throw new Error('Email already registered');
     }
 
     const now = new Date().toISOString();
     const passwordRecord = createPasswordRecord(password, 'mobile-user');
-    const user = await mutatePlatformData((data) => {
-        const nextUser = {
+    const nextUser = {
             id: `mobile_${crypto.randomUUID()}`,
             phoneE164: normalizedPhone,
             email: normalizedEmail,
@@ -73,11 +88,20 @@ export const signupMobileUser = async ({
             confirmedCount: 0,
             totalRewardsInr: 0,
             ...passwordRecord,
-        };
-
-        data.mobileUsers.push(nextUser);
-        return nextUser;
-    });
+    };
+    const user = isDirectPilotPg()
+        ? await insertMobileUserPg(nextUser).catch((error) => {
+            if (error?.code === '23505') {
+                throw new Error(normalizedEmail && String(error.constraint || '').includes('email')
+                    ? 'Email already registered'
+                    : 'Phone already registered');
+            }
+            throw error;
+        })
+        : await mutatePlatformData((data) => {
+            data.mobileUsers.push(nextUser);
+            return nextUser;
+        });
 
     return {
         token: createMobileToken(user),
@@ -89,9 +113,9 @@ export const signupMobileUser = async ({
 // canonical field; `email`/`phone_e164` accepted for compatibility.
 export const loginMobileUser = async ({ identifier, email, phone_e164, phoneE164, password }) => {
     const raw = String(identifier || phone_e164 || phoneE164 || email || '').trim();
-    const user = E164_RE.test(raw)
-        ? await findMobileUserByPhone(raw)
-        : await findMobileUserByEmail(raw.toLowerCase());
+    const user = isDirectPilotPg()
+        ? await findMobileUserPg(E164_RE.test(raw) ? { phone: raw } : { email: raw.toLowerCase() })
+        : (E164_RE.test(raw) ? await findMobileUserByPhone(raw) : await findMobileUserByEmail(raw.toLowerCase()));
     if (!user || user.status !== 'active') {
         throw new Error('Invalid credentials');
     }
@@ -111,14 +135,21 @@ export const loginMobileUser = async ({ identifier, email, phone_e164, phoneE164
 export const completeAccountSetup = async (userId, { email, displayName, display_name }) => {
     const normalizedEmail = String(email || '').trim().toLowerCase() || null;
     if (normalizedEmail) {
-        const holder = await findMobileUserByEmail(normalizedEmail);
+        const holder = isDirectPilotPg()
+            ? await findMobileUserPg({ email: normalizedEmail })
+            : await findMobileUserByEmail(normalizedEmail);
         if (holder && holder.id !== userId) {
             throw new Error('Email already registered');
         }
     }
     const nextName = (displayName || display_name || '').trim() || null;
 
-    const user = await mutatePlatformData((data) => {
+    const user = isDirectPilotPg()
+        ? await updateMobileUserPg(userId, {
+            ...(normalizedEmail ? { email: normalizedEmail } : {}),
+            ...(nextName ? { displayName: nextName } : {}),
+        })
+        : await mutatePlatformData((data) => {
         const row = data.mobileUsers.find((item) => item.id === userId);
         if (!row) {
             throw new Error('Account not found');
@@ -127,7 +158,7 @@ export const completeAccountSetup = async (userId, { email, displayName, display
         if (nextName) row.displayName = nextName;
         row.updatedAt = new Date().toISOString();
         return row;
-    });
+        });
 
     return buildMobileUserPublic(user);
 };
@@ -148,9 +179,10 @@ export const requireMobileAuth = async (req, res, next) => {
             return res.status(401).json({ error: 'Authentication required' });
         }
 
-        const claims = jwt.verify(token, MOBILE_JWT_SECRET);
-        const data = await readPlatformData();
-        const user = data.mobileUsers.find((item) => item.id === claims.sub);
+        const claims = jwt.verify(token, MOBILE_JWT_SECRET, { issuer: 'snitch-api', audience: 'mobile' });
+        const user = isDirectPilotPg()
+            ? await findMobileUserPg({ id: claims.sub })
+            : (await readPlatformData()).mobileUsers.find((item) => item.id === claims.sub);
         if (!user || user.status !== 'active') {
             return res.status(401).json({ error: 'Account is unavailable' });
         }

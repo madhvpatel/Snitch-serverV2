@@ -15,9 +15,16 @@ import path from 'path';
 import {
     MEDIA_DIR,
     createReference,
-    mutatePlatformData,
-    readPlatformData,
 } from '../platformStore.js';
+import {
+    appendStructuredEvent,
+    ensurePipelineIntentPg,
+    isDirectPilotPg,
+    mutatePilotData,
+    readPilotData,
+    touchProcessingJobPg,
+} from '../repositories/pilotPgRepository.js';
+import { getObjectStorage } from '../storage/objectStorage.js';
 import {
     DEFAULT_SOURCE_CLASSIFIER_MODE,
 } from '../sourceAnalysis.js';
@@ -44,6 +51,7 @@ import {
     enqueueQuickId,
     enqueueAdvanced,
     noteEnqueueFailure,
+    publishPendingOutboxSoon,
 } from '../jobQueue.js';
 import {
     config,
@@ -56,6 +64,7 @@ import {
     generateApplicationAssessment,
     buildFallbackReviewBrief,
     generateAiReviewBrief,
+    generateVenuePhotoExtraction,
 } from '../services/aiAssessments.js';
 import { resolveSongIdentity } from '../services/audioIdentity.js';
 import { processingSubmissions } from '../state/processingSubmissions.js';
@@ -97,31 +106,65 @@ import {
 // analysis, or reconciliation (that is Phase 2, deferred). Sets the submission
 // to 'identified' (song found) or 'needs_advanced' (the quick pass couldn't
 // decode it — advanced techniques required later).
-const quickIdentifySubmission = async (submissionId) => {
+const quickIdentifySubmission = async (submissionId, { jobContext = null, rethrowOnError = false } = {}) => {
     if (processingSubmissions.has(submissionId)) {
         return;
     }
     processingSubmissions.add(submissionId);
 
     let jobId = null;
+    let alreadyComplete = false;
+    let rawObject = null;
+    let jobHeartbeat = null;
     try {
-        await mutatePlatformData((draft) => {
+        await mutatePilotData({ submissionId }, (draft) => {
             const sub = prodFindSubmission(draft, submissionId);
+            let job = jobContext?.runId
+                ? draft.production?.processing_jobs?.find((entry) => entry.id === jobContext.runId)
+                : null;
+            if (job && jobContext?.inputSha256 && job.input_fingerprint && job.input_fingerprint !== jobContext.inputSha256) {
+                throw new Error('Pipeline input fingerprint changed for an existing stage run');
+            }
+            if (job?.status === 'done') {
+                jobId = job.id;
+                alreadyComplete = true;
+                return;
+            }
             if (sub) {
                 sub.status = 'identifying';
                 sub.updated_at = new Date().toISOString();
             }
-            const job = prodInsertProcessingJob(draft, {
-                submission_id: submissionId,
-                job_type: 'quick_id',
-                provider: 'acrcloud',
+            if (!job) {
+                job = prodInsertProcessingJob(draft, {
+                    submission_id: submissionId,
+                    job_type: 'quick_id',
+                    provider: 'acrcloud',
+                    status: 'running',
+                    started_at: new Date().toISOString(),
+                    stage_version: jobContext?.stageVersion || 1,
+                    input_fingerprint: jobContext?.inputSha256 || null,
+                    idempotency_key: jobContext?.idempotencyKey || null,
+                });
+            }
+            Object.assign(job, {
                 status: 'running',
-                started_at: new Date().toISOString(),
+                started_at: job.started_at || new Date().toISOString(),
+                attempt_count: Number(job.attempt_count || 0) + 1,
+                heartbeat_at: new Date().toISOString(),
+                worker_instance_id: process.env.WORKER_INSTANCE_ID || `worker-${process.pid}`,
+                error_code: null,
+                error_message: null,
+                updated_at: new Date().toISOString(),
             });
             jobId = job.id;
         });
+        if (alreadyComplete) return;
+        if (isDirectPilotPg() && jobId) {
+            jobHeartbeat = setInterval(() => touchProcessingJobPg(jobId, process.env.WORKER_INSTANCE_ID || `worker-${process.pid}`).catch(() => {}), 15000);
+            jobHeartbeat.unref?.();
+        }
 
-        const data = await readPlatformData();
+        const data = await readPilotData({ submissionId, includeInstallHistory: true });
         const submission = prodFindSubmission(data, submissionId);
         if (!submission) {
             throw new Error('V2 submission not found');
@@ -130,14 +173,17 @@ const quickIdentifySubmission = async (submissionId) => {
         if (!rawAssetRow?.object_key) {
             throw new Error('Raw video asset missing from production store');
         }
-        const rawAssetPath = path.join(MEDIA_DIR, rawAssetRow.object_key);
+        rawObject = isDirectPilotPg()
+            ? await getObjectStorage().materialize(rawAssetRow.object_key)
+            : { filePath: path.join(MEDIA_DIR, rawAssetRow.object_key), cleanup: async () => {} };
+        const rawAssetPath = rawObject.filePath;
 
         // Hash integrity check (cheap, keep it on the fast path).
         if (submission.media_sha256) {
             const rawFileBuffer = await fs.readFile(rawAssetPath);
             const computedHash = crypto.createHash('sha256').update(rawFileBuffer).digest('hex');
             if (computedHash !== submission.media_sha256) {
-                await mutatePlatformData((draft) => {
+                await mutatePilotData({ submissionId }, (draft) => {
                     prodUpdateSubmissionFields(draft, submissionId, { status: 'failed', integrity_flag: 'hash_mismatch' });
                     if (jobId) prodUpdateProcessingJob(draft, jobId, { status: 'failed', error_message: 'hash_mismatch', finished_at: new Date().toISOString() });
                 });
@@ -176,9 +222,10 @@ const quickIdentifySubmission = async (submissionId) => {
             })
             : defaultMatchedTrackResolution();
 
-        await mutatePlatformData((draft) => {
+        await mutatePilotData({ submissionId }, async (draft, client) => {
             const reportCreatedAt = new Date().toISOString();
-            const reportRow = prodInsertReport(draft, {
+            const existingReport = draft.production?.reports?.find((entry) => entry.submission_id === submissionId) || null;
+            const reportFields = {
                 reference: createReference('REP'),
                 submission_id: submissionId,
                 processing_stage: 'quick_id',
@@ -193,7 +240,11 @@ const quickIdentifySubmission = async (submissionId) => {
                 matched_track_resolution: matchedTrackResolution,
                 created_at: reportCreatedAt,
                 updated_at: reportCreatedAt,
-            });
+            };
+            const { reference: _reference, created_at: _createdAt, ...existingFields } = reportFields;
+            const reportRow = existingReport
+                ? prodUpdateReportFields(draft, existingReport.id, existingFields)
+                : prodInsertReport(draft, reportFields);
             prodUpdateSubmissionFields(draft, submissionId, {
                 status: song ? 'identified' : 'needs_advanced',
                 report_ids: [reportRow.id],
@@ -210,22 +261,41 @@ const quickIdentifySubmission = async (submissionId) => {
                         match_score: Number(song?.matchScore ?? 0),
                     },
                     status: 'done',
+                    heartbeat_at: new Date().toISOString(),
                     finished_at: new Date().toISOString(),
                 });
             }
+            if (client) await appendStructuredEvent(client, {
+                eventType: 'pipeline_stage_completed',
+                aggregateType: 'submission',
+                aggregateId: submissionId,
+                actorType: 'worker',
+                actorId: process.env.WORKER_INSTANCE_ID || `worker-${process.pid}`,
+                idempotencyKey: `${jobContext?.idempotencyKey || jobId}:completed`,
+                payload: { stage: 'quick_id', stage_version: jobContext?.stageVersion || 1, run_id: jobId, recognized: Boolean(song) },
+            });
         });
     } catch (error) {
         console.error('Quick-ID failed:', error);
-        await mutatePlatformData((draft) => {
+        await mutatePilotData({ submissionId }, (draft) => {
             const sub = prodFindSubmission(draft, submissionId);
             // Don't clobber a hash-mismatch 'failed'; otherwise mark needs_advanced
             // so the snitcher still gets a result and Phase 2 can retry.
             if (sub && sub.status === 'identifying') {
                 prodUpdateSubmissionFields(draft, submissionId, { status: 'needs_advanced' });
             }
-            if (jobId) prodUpdateProcessingJob(draft, jobId, { status: 'failed', error_message: error.message, finished_at: new Date().toISOString() });
+            if (jobId) prodUpdateProcessingJob(draft, jobId, {
+                status: 'failed',
+                error_message: error.message,
+                error_code: /hash mismatch|missing|not found/i.test(error.message) ? 'terminal_input' : 'retryable_provider',
+                heartbeat_at: new Date().toISOString(),
+                finished_at: new Date().toISOString(),
+            });
         });
+        if (rethrowOnError && !/hash mismatch|missing from production store|submission not found/i.test(error.message)) throw error;
     } finally {
+        if (jobHeartbeat) clearInterval(jobHeartbeat);
+        await rawObject?.cleanup?.().catch(() => {});
         processingSubmissions.delete(submissionId);
     }
 };
@@ -249,7 +319,7 @@ const inlineQueueQuickIdentify = (submissionId) => {
                 // mode's reconciler is the fix; inline recovery stays the batch
                 // admin endpoint).
                 if (!AUTO_ADVANCED) return;
-                const data = await readPlatformData();
+                const data = await readPilotData({ submissionId });
                 const sub = prodFindSubmission(data, submissionId);
                 if (sub && (sub.status === 'identified' || sub.status === 'needs_advanced')) {
                     queueAdvancedProcessing(submissionId);
@@ -266,8 +336,8 @@ const queueQuickIdentify = (submissionId) => {
     if (pipelineMode() === 'queue') {
         enqueueQuickId(submissionId).catch((error) => {
             noteEnqueueFailure();
-            console.error(`[pipeline] enqueue quick-id failed for ${submissionId}, running inline: ${error.message}`);
-            inlineQueueQuickIdentify(submissionId);
+            console.error(`[pipeline] enqueue quick-id failed for ${submissionId}: ${error.message}`);
+            if (!isDirectPilotPg() && process.env.NODE_ENV !== 'production') inlineQueueQuickIdentify(submissionId);
         });
         return;
     }
@@ -284,33 +354,67 @@ const queueQuickIdentify = (submissionId) => {
 // failure and applies retry/dead-letter policy. The inline path keeps the
 // swallow-and-record behavior (fire-and-forget has nowhere to rethrow to).
 // Failure is always recorded on the submission + job row first, either way.
-const runAdvancedProcessing = async (submissionId, { rethrowOnError = false } = {}) => {
+const runAdvancedProcessing = async (submissionId, { rethrowOnError = false, jobContext = null } = {}) => {
     if (processingSubmissions.has(submissionId)) {
         return;
     }
     processingSubmissions.add(submissionId);
 
     let jobId = null;
+    let alreadyComplete = false;
+    let rawObject = null;
+    let jobHeartbeat = null;
 
     try {
         // Mark in-progress and create a processing_jobs row.
-        await mutatePlatformData((draft) => {
+        await mutatePilotData({ submissionId }, (draft) => {
+            let job = jobContext?.runId
+                ? draft.production?.processing_jobs?.find((entry) => entry.id === jobContext.runId)
+                : null;
+            if (job && jobContext?.inputSha256 && job.input_fingerprint && job.input_fingerprint !== jobContext.inputSha256) {
+                throw new Error('Pipeline input fingerprint changed for an existing stage run');
+            }
+            if (job?.status === 'done') {
+                jobId = job.id;
+                alreadyComplete = true;
+                return;
+            }
             const sub = prodFindSubmission(draft, submissionId);
             if (sub) {
                 sub.status = 'processing';
                 sub.updated_at = new Date().toISOString();
             }
-            const job = prodInsertProcessingJob(draft, {
-                submission_id: submissionId,
-                job_type: 'full_pipeline',
-                provider: 'internal',
+            if (!job) {
+                job = prodInsertProcessingJob(draft, {
+                    submission_id: submissionId,
+                    job_type: 'full_pipeline',
+                    provider: 'internal',
+                    status: 'running',
+                    started_at: new Date().toISOString(),
+                    stage_version: jobContext?.stageVersion || 1,
+                    input_fingerprint: jobContext?.inputSha256 || null,
+                    idempotency_key: jobContext?.idempotencyKey || null,
+                });
+            }
+            Object.assign(job, {
                 status: 'running',
-                started_at: new Date().toISOString(),
+                started_at: job.started_at || new Date().toISOString(),
+                attempt_count: Number(job.attempt_count || 0) + 1,
+                heartbeat_at: new Date().toISOString(),
+                worker_instance_id: process.env.WORKER_INSTANCE_ID || `worker-${process.pid}`,
+                error_code: null,
+                error_message: null,
+                updated_at: new Date().toISOString(),
             });
             jobId = job.id;
         });
+        if (alreadyComplete) return;
+        if (isDirectPilotPg() && jobId) {
+            jobHeartbeat = setInterval(() => touchProcessingJobPg(jobId, process.env.WORKER_INSTANCE_ID || `worker-${process.pid}`).catch(() => {}), 30000);
+            jobHeartbeat.unref?.();
+        }
 
-        const data = await readPlatformData();
+        const data = await readPilotData({ submissionId, includeInstallHistory: true });
         const submission = prodFindSubmission(data, submissionId);
         if (!submission) {
             throw new Error('V2 submission not found');
@@ -323,14 +427,25 @@ const runAdvancedProcessing = async (submissionId, { rethrowOnError = false } = 
         if (!rawAssetRow?.object_key) {
             throw new Error('Raw video asset missing from production store');
         }
-        const rawAssetPath = path.join(MEDIA_DIR, rawAssetRow.object_key);
+        rawObject = isDirectPilotPg()
+            ? await getObjectStorage().materialize(rawAssetRow.object_key)
+            : { filePath: path.join(MEDIA_DIR, rawAssetRow.object_key), cleanup: async () => {} };
+        const rawAssetPath = rawObject.filePath;
+
+        // Optional bonus venue-photo asset (see captureProtocols.ts's bonusAsk)
+        // — absent for most submissions. Resolved here (submission/data are
+        // already in scope); read into a data URL and extracted below,
+        // alongside the other Phase 2 AI passes. Never required for a report.
+        const venuePhotoAssetRow = submission.venue_photo_asset_id
+            ? (data.production?.assets?.find((a) => a.id === submission.venue_photo_asset_id) || null)
+            : null;
 
         // Hash integrity check.
         if (submission.media_sha256) {
             const rawFileBuffer = await fs.readFile(rawAssetPath);
             const computedHash = crypto.createHash('sha256').update(rawFileBuffer).digest('hex');
             if (computedHash !== submission.media_sha256) {
-                await mutatePlatformData((draft) => {
+                await mutatePilotData({ submissionId }, (draft) => {
                     prodUpdateSubmissionFields(draft, submissionId, { integrity_flag: 'hash_mismatch' });
                     if (jobId) prodUpdateProcessingJob(draft, jobId, { status: 'failed', error_message: 'hash_mismatch', finished_at: new Date().toISOString() });
                 });
@@ -368,6 +483,7 @@ const runAdvancedProcessing = async (submissionId, { rethrowOnError = false } = 
             sourceClassifierMode: submission.capture_context?.source_classifier_mode || DEFAULT_SOURCE_CLASSIFIER_MODE,
             bestSongIdentity: null,
             venue,
+            stageVersion: jobContext?.stageVersion || 1,
         });
 
         const {
@@ -382,6 +498,28 @@ const runAdvancedProcessing = async (submissionId, { rethrowOnError = false } = 
             visualAnalysis,
             signageOcr,
         } = pipeline;
+
+        // Bonus venue-photo extraction — separate from runEvidencePipeline
+        // (it's a video-evidence function; the optional photo isn't its
+        // concern). Best-effort like the other AI passes: a failure here
+        // never fails the report, it just leaves venue_photo_extraction null.
+        let venuePhotoExtraction = null;
+        if (config.groq_key && venuePhotoAssetRow?.object_key) {
+            try {
+                const photoObject = isDirectPilotPg()
+                    ? await getObjectStorage().materialize(venuePhotoAssetRow.object_key)
+                    : { filePath: path.join(MEDIA_DIR, venuePhotoAssetRow.object_key), cleanup: async () => {} };
+                const photoBuffer = await fs.readFile(photoObject.filePath);
+                await photoObject.cleanup();
+                const photoDataUrl = `data:${venuePhotoAssetRow.mime_type || 'image/jpeg'};base64,${photoBuffer.toString('base64')}`;
+                venuePhotoExtraction = await generateVenuePhotoExtraction({
+                    photoDataUrl,
+                    captureProtocol: submission.capture_protocol,
+                });
+            } catch (error) {
+                console.warn('Venue photo extraction skipped:', error.message);
+            }
+        }
 
         // Recommend-only venue corroboration (ported from the legacy case
         // pipeline). Re-fetches the same nearby-venues list the picker uses —
@@ -521,13 +659,15 @@ const runAdvancedProcessing = async (submissionId, { rethrowOnError = false } = 
             }
         }
 
-        await mutatePlatformData((draft) => {
+        await mutatePilotData({ submissionId }, async (draft, client) => {
             const reportCreatedAt = new Date().toISOString();
             // Enrich the Phase 1 quick-ID report in place; insert only if none
             // exists (e.g. a submission that skipped Phase 1).
             const existingReport = (prodFindSubmission(draft, submissionId)?.report_ids || [])
                 .map((rid) => draft.production?.reports?.find((r) => r.id === rid))
-                .find(Boolean) || null;
+                .find(Boolean)
+                || draft.production?.reports?.find((r) => r.submission_id === submissionId)
+                || null;
 
             // Use ISRC from Phase 2 if found, fall back to what Phase 1 stored.
             const resolvedIsrc = p2IsrcResult?.isrc || existingReport?.isrc || null;
@@ -596,6 +736,7 @@ const runAdvancedProcessing = async (submissionId, { rethrowOnError = false } = 
                 forensic_summary: forensicSummary,
                 source_analysis: sourceAnalysis,
                 visual_analysis: { ...visualAnalysis, peakWindows, signageOcr },
+                venue_photo_extraction: venuePhotoExtraction,
                 application_assessment: finalApplicationAssessment,
                 // Deprecated: kept for legacy readers. license_verdict is the
                 // honest contract field — never "infringement", only assessed/
@@ -664,26 +805,40 @@ const runAdvancedProcessing = async (submissionId, { rethrowOnError = false } = 
                         audio_deconstruction: audioDeconstruction,
                     },
                     status: 'done',
+                    heartbeat_at: new Date().toISOString(),
                     finished_at: new Date().toISOString(),
                 });
             }
+            if (client) await appendStructuredEvent(client, {
+                eventType: 'pipeline_stage_completed',
+                aggregateType: 'submission',
+                aggregateId: submissionId,
+                actorType: 'worker',
+                actorId: process.env.WORKER_INSTANCE_ID || `worker-${process.pid}`,
+                idempotencyKey: `${jobContext?.idempotencyKey || jobId}:completed`,
+                payload: { stage: 'advanced', stage_version: jobContext?.stageVersion || 1, run_id: jobId },
+            });
         });
     } catch (error) {
         console.error('V2 submission processing failed:', error);
-        await mutatePlatformData((draft) => {
+        await mutatePilotData({ submissionId }, (draft) => {
             prodUpdateSubmissionFields(draft, submissionId, { status: 'failed' });
             if (jobId) {
                 prodUpdateProcessingJob(draft, jobId, {
                     status: 'failed',
                     error_message: error.message,
+                    error_code: /hash mismatch|missing|not found/i.test(error.message) ? 'terminal_input' : 'retryable_provider',
+                    heartbeat_at: new Date().toISOString(),
                     finished_at: new Date().toISOString(),
                 });
             }
         });
-        if (rethrowOnError) {
+        if (rethrowOnError && !/hash mismatch|missing from production store|submission not found/i.test(error.message)) {
             throw error;
         }
     } finally {
+        if (jobHeartbeat) clearInterval(jobHeartbeat);
+        await rawObject?.cleanup?.().catch(() => {});
         processingSubmissions.delete(submissionId);
     }
 };
@@ -700,12 +855,17 @@ const inlineQueueAdvancedProcessing = (submissionId) => {
 // DATABASE_URL), legacy in-process behavior otherwise. On an enqueue failure
 // the capture must still process — fall back inline rather than strand it
 // (the reconciler would eventually catch it, but why wait).
-const queueAdvancedProcessing = (submissionId) => {
+const queueAdvancedProcessing = async (submissionId, { forceNewVersion = false } = {}) => {
+    if (isDirectPilotPg()) {
+        await ensurePipelineIntentPg({ submissionId, stage: 'advanced', forceNewVersion });
+        publishPendingOutboxSoon();
+        return;
+    }
     if (pipelineMode() === 'queue') {
-        enqueueAdvanced(submissionId).catch((error) => {
+        await enqueueAdvanced(submissionId).catch((error) => {
             noteEnqueueFailure();
-            console.error(`[pipeline] enqueue advanced failed for ${submissionId}, running inline: ${error.message}`);
-            inlineQueueAdvancedProcessing(submissionId);
+            console.error(`[pipeline] enqueue advanced failed for ${submissionId}: ${error.message}`);
+            if (!isDirectPilotPg() && process.env.NODE_ENV !== 'production') inlineQueueAdvancedProcessing(submissionId);
         });
         return;
     }
@@ -717,20 +877,25 @@ const queueAdvancedProcessing = (submissionId) => {
 // becomes needs_advanced — Phase 2 is the retry for identification). The
 // durable Phase 1 → Phase 2 chain lives HERE, replacing the old in-memory
 // .then() chain that a restart dropped.
-export const runQuickIdJob = async (submissionId) => {
-    await quickIdentifySubmission(submissionId);
+export const runQuickIdJob = async (submissionId, jobContext = null) => {
+    await quickIdentifySubmission(submissionId, { jobContext, rethrowOnError: true });
     if (!AUTO_ADVANCED) return;
-    const data = await readPlatformData();
+    const data = await readPilotData({ submissionId });
     const sub = prodFindSubmission(data, submissionId);
     if (sub && (sub.status === 'identified' || sub.status === 'needs_advanced')) {
-        await enqueueAdvanced(submissionId);
+        if (isDirectPilotPg()) {
+            await ensurePipelineIntentPg({ submissionId, stage: 'advanced', forceNewVersion: false });
+            publishPendingOutboxSoon();
+        } else {
+            await enqueueAdvanced(submissionId);
+        }
     }
 };
 
 // runAdvancedJob: rethrows so pg-boss applies retry/backoff and, after
 // retryLimit, dead-letters the job (visible on /api/admin/v2/pipeline).
-export const runAdvancedJob = async (submissionId) => {
-    await runAdvancedProcessing(submissionId, { rethrowOnError: true });
+export const runAdvancedJob = async (submissionId, jobContext = null) => {
+    await runAdvancedProcessing(submissionId, { rethrowOnError: true, jobContext });
 };
 
 

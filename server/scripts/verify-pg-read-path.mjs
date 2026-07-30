@@ -66,10 +66,10 @@ async function createSubmission() {
     const keys = await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
     const publicKeyB64 = b64(await subtle.exportKey('spki', keys.publicKey));
 
-    const email = `pgread_${Date.now()}@example.com`;
+    const phone_e164 = `+91${String(Date.now()).slice(-10)}`;
     const signup = await j(await fetch(`${BASE}/api/mobile/auth/signup`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password: 'test-pass-123' }),
+        body: JSON.stringify({ phone_e164, password: 'test-pass-123' }),
     }));
     const token = signup.token;
     if (!token) throw new Error('no token: ' + JSON.stringify(signup));
@@ -86,7 +86,10 @@ async function createSubmission() {
     }));
     const sessionId = session.session_id, sessionNonce = session.session_nonce;
 
-    const mediaHash = 'b'.repeat(64);
+    const mediaBytes = process.env.VERIFY_VIDEO_FILE
+        ? await fs.readFile(process.env.VERIFY_VIDEO_FILE)
+        : Buffer.from('test-bytes');
+    const mediaHash = Buffer.from(await subtle.digest('SHA-256', mediaBytes)).toString('hex');
     const startTime = '2026-06-12T10:00:00.000Z', endTime = '2026-06-12T10:00:18.500Z';
     const sub = await j(await fetch(`${BASE}/api/mobile/v2/capture/submissions`, {
         method: 'POST', headers: authHeaders(token),
@@ -102,7 +105,7 @@ async function createSubmission() {
     if (!submissionId) throw new Error('no submission_id: ' + JSON.stringify(sub));
 
     const fd = new FormData();
-    fd.append('video', new Blob([Buffer.from('test-bytes')], { type: 'video/mp4' }), 'cap.mp4');
+    fd.append('video', new Blob([mediaBytes], { type: 'video/mp4' }), 'cap.mp4');
     await fetch(`${BASE}/api/mobile/v2/capture/submissions/${submissionId}/upload`, {
         method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: fd,
     });
@@ -168,7 +171,7 @@ async function main() {
         // way a mutable field like `status` could.
         const { submissionId, token, mediaHash } = await createSubmission();
         const jsonHashBefore = await readJsonSubmissionField(submissionId, 'media_sha256');
-        assert('baseline: JSON file has the submission (media_sha256 committed)', jsonHashBefore === mediaHash, `json=${jsonHashBefore}`);
+        assert('direct pg write did not project the submission into JSON', jsonHashBefore === null, `json=${jsonHashBefore}`);
 
         const sentinel = `PGREAD_${Date.now()}`;
         const upd = await client.query('UPDATE submissions SET media_sha256 = $1 WHERE id = $2', [sentinel, submissionId]);
@@ -182,7 +185,7 @@ async function main() {
 
         assert('API read reflects the pg-only value (reads FROM pg)', statusRes.media_hash === sentinel, `api=${statusRes.media_hash} expected=${sentinel}`);
         const jsonHashAfter = await readJsonSubmissionField(submissionId, 'media_sha256');
-        assert('JSON file still holds the OLD value (read did NOT touch JSON)', jsonHashAfter === mediaHash, `json=${jsonHashAfter}`);
+        assert('JSON file still has no direct-pg submission (read did NOT hydrate/diff JSON)', jsonHashAfter === null, `json=${jsonHashAfter}`);
 
         // ── 2. Fail-closed: pg down => read errors, never stale JSON ──
         const fc = await proveFailClosed();

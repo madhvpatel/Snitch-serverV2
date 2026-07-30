@@ -60,6 +60,7 @@ export const canonicalize = (value) => {
  *   gpsTrackSha256?: string | null,
  *   selectedVenuePlaceProviderId?: string | null,
  *   captureMode?: 'standard' | 'discreet' | null,
+ *   venuePhotoSha256?: string | null,
  * }} inputs
  */
 export const buildSignedFinalizePayload = (inputs) => ({
@@ -78,4 +79,8 @@ export const buildSignedFinalizePayload = (inputs) => ({
   gpsTrackSha256: inputs.gpsTrackSha256 || null,
   selectedVenuePlaceProviderId: inputs.selectedVenuePlaceProviderId || null,
   captureMode: inputs.captureMode || null,
+  // Server-confirmed hash of the uploaded bonus venue photo, set only after a
+  // successful upload — never the locally computed hash, so a failed/skipped
+  // upload always signs as "no photo" instead of a hash that never arrived.
+  venuePhotoSha256: inputs.venuePhotoSha256 || null,
 });

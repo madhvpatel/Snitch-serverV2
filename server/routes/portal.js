@@ -4,7 +4,14 @@
 // app.use(router) with no prefix.
 import express from 'express';
 import crypto from 'crypto';
-import { getCurrentTotpCode, getTotpExpiryEpochMs, loginPortalUser, requireAuth } from '../platformAuth.js';
+import {
+    getCurrentTotpCode,
+    getTotpExpiryEpochMs,
+    loginPortalUser,
+    PORTAL_PERMISSION,
+    requireAuth,
+    requirePermission,
+} from '../platformAuth.js';
 import { buildAssetUrl, createReference, listDemoUsers, mutatePlatformData, readPlatformData, saveAsset } from '../platformStore.js';
 import {
     REWARD_STAGE_KEYS,
@@ -270,7 +277,14 @@ router.post('/api/auth/login', async (req, res) => {
         const session = await loginPortalUser(req.body);
         res.json(session);
     } catch (error) {
-        res.status(401).json({ error: error.message });
+        if (error?.message === 'Invalid credentials') {
+            return res.status(401).json({ error: 'Invalid credentials' });
+        }
+        console.error('[portal-auth] login service failure:', error);
+        res.status(503).json({
+            code: 'auth_service_unavailable',
+            error: 'Authentication service is temporarily unavailable. Please retry shortly.',
+        });
     }
 });
 
@@ -279,21 +293,23 @@ router.get('/api/auth/me', requireAuth, (req, res) => {
 });
 
 router.get('/api/auth/demo-accounts', async (req, res) => {
-    if (process.env.NODE_ENV === 'production') {
-        return res.status(404).json({ error: 'Unavailable in production' });
+    if (process.env.NODE_ENV === 'production' || String(process.env.SNITCH_ENABLE_DEMO_ACCOUNTS || '').toLowerCase() !== 'true') {
+        return res.status(404).json({ error: 'Unavailable' });
     }
 
     const accounts = await listDemoUsers();
     res.json({
         accounts: accounts.map((account) => ({
-            ...account,
+            email: account.email,
+            role: account.role,
+            org: account.org,
             currentTotpCode: getCurrentTotpCode(account.totpSecret),
             currentTotpExpiresAt: new Date(getTotpExpiryEpochMs()).toISOString()
         }))
     });
 });
 
-router.get('/api/portal/dashboard', requireAuth, async (req, res) => {
+router.get('/api/portal/dashboard', requireAuth, requirePermission(PORTAL_PERMISSION.PORTAL_READ), async (req, res) => {
     const data = await readPlatformData();
     const reports = filterReportsForUser(data, req.portalUser);
     res.json({
@@ -302,7 +318,7 @@ router.get('/api/portal/dashboard', requireAuth, async (req, res) => {
     });
 });
 
-router.get('/api/portal/reports', requireAuth, async (req, res) => {
+router.get('/api/portal/reports', requireAuth, requirePermission(PORTAL_PERMISSION.PORTAL_READ), async (req, res) => {
     const data = await readPlatformData();
     let reports = filterReportsForUser(data, req.portalUser);
 
@@ -320,7 +336,7 @@ router.get('/api/portal/reports', requireAuth, async (req, res) => {
     });
 });
 
-router.get('/api/portal/reports/:id', requireAuth, async (req, res) => {
+router.get('/api/portal/reports/:id', requireAuth, requirePermission(PORTAL_PERMISSION.PORTAL_READ), async (req, res) => {
     const data = await readPlatformData();
     const report = filterReportsForUser(data, req.portalUser).find((item) => item.id === req.params.id);
     if (!report) {
@@ -330,7 +346,7 @@ router.get('/api/portal/reports/:id', requireAuth, async (req, res) => {
     res.json({ report: buildReportView(req, data, report) });
 });
 
-router.post('/api/portal/reports/:id/review', requireAuth, async (req, res) => {
+router.post('/api/portal/reports/:id/review', requireAuth, requirePermission(PORTAL_PERMISSION.PORTAL_REVIEW), async (req, res) => {
     const result = await mutatePlatformData((data) => {
         const visible = filterReportsForUser(data, req.portalUser);
         const report = visible.find((item) => item.id === req.params.id);
@@ -387,7 +403,7 @@ router.post('/api/portal/reports/:id/review', requireAuth, async (req, res) => {
     res.json({ ok: true, reportId: result.id, analystStatus: result.analystStatus });
 });
 
-router.post('/api/portal/reports/:id/source-review', requireAuth, async (req, res) => {
+router.post('/api/portal/reports/:id/source-review', requireAuth, requirePermission(PORTAL_PERMISSION.PORTAL_REVIEW), async (req, res) => {
     let sourceReviewInput;
     try {
         sourceReviewInput = normalizeSourceReviewInput(req.body);
@@ -431,16 +447,20 @@ router.post('/api/portal/reports/:id/source-review', requireAuth, async (req, re
     });
 });
 
-router.get('/api/portal/venues/:id', requireAuth, async (req, res) => {
+router.get('/api/portal/venues/:id', requireAuth, requirePermission(PORTAL_PERMISSION.PORTAL_READ), async (req, res) => {
     const data = await readPlatformData();
     const reports = filterReportsForUser(data, req.portalUser).filter((report) => report.venueId === req.params.id);
     const venue = data.venues.find((item) => item.id === req.params.id);
     const coverage = data.venueCoverage.filter((item) => item.venueId === req.params.id);
     const merchant = data.merchantMaster.find((item) => item.venueId === req.params.id) || null;
     const licenseStatuses = data.licenseStatus.filter((item) => item.venueId === req.params.id);
-    const cases = data.caseLedger.filter((entry) => entry.venueId === req.params.id);
+    const visibleReportIds = new Set(reports.map((entry) => entry.id));
+    const cases = data.caseLedger.filter((entry) => (
+        entry.venueId === req.params.id
+        && (req.portalUser.isPlatformAdmin || entry.reportIds?.some?.((id) => visibleReportIds.has(id)))
+    ));
 
-    if (!venue) {
+    if (!venue || (!req.portalUser.isPlatformAdmin && !reports.length)) {
         return res.status(404).json({ error: 'Venue not found' });
     }
 
@@ -461,7 +481,7 @@ router.get('/api/portal/venues/:id', requireAuth, async (req, res) => {
     });
 });
 
-router.post('/api/portal/case-packets', requireAuth, async (req, res) => {
+router.post('/api/portal/case-packets', requireAuth, requirePermission(PORTAL_PERMISSION.PORTAL_EXPORT), async (req, res) => {
     const reportIds = req.body.reportIds || [];
     if (!Array.isArray(reportIds) || !reportIds.length) {
         return res.status(400).json({ error: 'reportIds is required' });
@@ -525,7 +545,7 @@ router.post('/api/portal/case-packets', requireAuth, async (req, res) => {
     });
 });
 
-router.post('/api/portal/cases/:id/outcome', requireAuth, async (req, res) => {
+router.post('/api/portal/cases/:id/outcome', requireAuth, requirePermission(PORTAL_PERMISSION.PORTAL_OUTCOME), async (req, res) => {
     const realizedValueInr = Number(req.body.realizedValueInr || 0);
     if (!Number.isFinite(realizedValueInr) || realizedValueInr <= 0) {
         return res.status(400).json({ error: 'realizedValueInr must be a positive number' });

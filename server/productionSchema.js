@@ -151,6 +151,11 @@ export const makeSubmission = ({
     mobile_user_id = null,
     raw_video_asset_id = null,
     derived_audio_asset_id = null,
+    // Optional, non-blocking bonus evidence photo (bill/UPI QR, event poster,
+    // signage, ...) whose ask is derived from capture_protocol's bonusAsk —
+    // never a separately stored role, so the two can't disagree.
+    venue_photo_asset_id = null,
+    venue_photo_sha256 = null,
     media_sha256 = null,
     duration_seconds = null,
     capture_mode = 'standard',
@@ -197,6 +202,8 @@ export const makeSubmission = ({
     mobile_user_id,
     raw_video_asset_id,
     derived_audio_asset_id,
+    venue_photo_asset_id,
+    venue_photo_sha256,
     media_sha256,
     duration_seconds,
     capture_mode,
@@ -245,6 +252,10 @@ export const makeAsset = ({
     sha256 = null,
     metadata = {},
     created_at = now(),
+    state = 'ready',
+    updated_at = now(),
+    idempotency_key = null,
+    stage_version = null,
 } = {}) => ({
     id,
     kind,
@@ -258,6 +269,10 @@ export const makeAsset = ({
     sha256,
     metadata,
     created_at,
+    state,
+    updated_at,
+    idempotency_key,
+    stage_version,
 });
 
 // reports — processed evidence report generated from a submission.
@@ -298,6 +313,11 @@ export const makeReport = ({
     processing_stage = 'quick_id',
     source_analysis = null,
     visual_analysis = null,
+    // AI extraction of identifying details (business name, GSTIN, UPI ID,
+    // event name/date, license number) from the optional bonus venue photo.
+    // Null until Phase 2 runs AND a photo was uploaded — same "absent until
+    // advanced processing" contract as visual_analysis/signageOcr.
+    venue_photo_extraction = null,
     application_assessment = null,
     license_assessment = null,
     // Derived routing fields fused from the snitcher's declared context and the
@@ -364,6 +384,7 @@ export const makeReport = ({
     processing_stage,
     source_analysis,
     visual_analysis,
+    venue_photo_extraction,
     application_assessment,
     license_assessment,
     space_class,
@@ -409,6 +430,16 @@ export const makeProcessingJob = ({
     started_at = null,
     finished_at = null,
     created_at = now(),
+    stage_version = 1,
+    input_fingerprint = null,
+    idempotency_key = null,
+    queue_job_id = null,
+    attempt_count = 0,
+    heartbeat_at = null,
+    worker_instance_id = null,
+    next_retry_at = null,
+    error_code = null,
+    updated_at = now(),
 } = {}) => ({
     id,
     submission_id,
@@ -426,6 +457,16 @@ export const makeProcessingJob = ({
     started_at,
     finished_at,
     created_at,
+    stage_version,
+    input_fingerprint,
+    idempotency_key,
+    queue_job_id,
+    attempt_count,
+    heartbeat_at,
+    worker_instance_id,
+    next_retry_at,
+    error_code,
+    updated_at,
 });
 
 // device_keys — every signing key ever bound to an install, with a status

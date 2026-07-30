@@ -7,6 +7,7 @@ import express from 'express';
 import { asyncRoute } from '../lib/asyncRoute.js';
 import { requireAuth, requirePlatformAdmin } from '../platformAuth.js';
 import { listDemoUsers, mutatePlatformData, readPlatformData, stableHash } from '../platformStore.js';
+import { mutatePilotData, readPilotData } from '../repositories/pilotPgRepository.js';
 import { readCsvRecords } from '../platformCsv.js';
 import { getCityTier, inferVenueType } from '../platformRewards.js';
 import { upload } from '../lib/uploads.js';
@@ -25,7 +26,7 @@ import {
     findSubmission as prodFindSubmission,
 } from '../productionStore.js';
 import { pipelineMode, getPipelineStatus, runReconcilerOnce } from '../jobQueue.js';
-import { connectedClients } from '../middleware/clientActivity.js';
+import { clientActivityLoggingEnabled, connectedClients } from '../middleware/clientActivity.js';
 import { findOrCreateVenueFromRecord, buildRewardsOverview, rescoreStoredEvidence } from '../services/admin.js';
 
 const router = express.Router();
@@ -33,7 +34,7 @@ const router = express.Router();
 const getImportPayload = (req) => req.file?.buffer || req.body.csv || '';
 
 router.post('/api/admin/installs/:installId/keys/:keyId/approve', requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
-    const approved = await mutatePlatformData((data) => prodApproveDeviceKeyRotation(data, {
+    const approved = await mutatePilotData({ installId: req.params.installId }, (data) => prodApproveDeviceKeyRotation(data, {
         installId: req.params.installId,
         keyRowId: req.params.keyId,
         approvedBy: req.portalUser?.id || req.user?.id || 'platform_admin',
@@ -52,7 +53,7 @@ router.post('/api/admin/installs/:installId/keys/:keyId/approve', requireAuth, r
 
 // Key history for an install — admin visibility into enrollment/rotations.
 router.get('/api/admin/installs/:installId/keys', requireAuth, requirePlatformAdmin, async (req, res) => {
-    const data = await readPlatformData();
+    const data = await readPilotData({ installId: req.params.installId });
     const keys = prodFindDeviceKeys(data, req.params.installId).map((row) => ({
         ...row,
         public_key: `${String(row.public_key || '').slice(0, 24)}…`,
@@ -60,8 +61,8 @@ router.get('/api/admin/installs/:installId/keys', requireAuth, requirePlatformAd
     res.json({ install_id: req.params.installId, keys });
 });
 
-router.post('/api/admin/v2/backfill-isrc', async (req, res) => {
-    const data = await readPlatformData();
+router.post('/api/admin/v2/backfill-isrc', requireAuth, requirePlatformAdmin, async (req, res) => {
+    const data = await readPilotData({ authorityAdmin: true, limit: 1000 });
     const reports = data.production?.reports || [];
     const targets = reports.filter((r) => !r.isrc && r.title && r.title !== 'Unknown Track');
     const results = [];
@@ -72,7 +73,7 @@ router.post('/api/admin/v2/backfill-isrc', async (req, res) => {
             results.push({ id: report.id, title: report.title, result: 'not_found' });
             continue;
         }
-        await mutatePlatformData((draft) => {
+        await mutatePilotData({ reportId: report.id }, (draft) => {
             const r = (draft.production?.reports || []).find((entry) => entry.id === report.id);
             if (!r) return;
             r.isrc = mb.isrc;
@@ -377,10 +378,10 @@ router.get('/api/admin/rewards/overview', requireAuth, requirePlatformAdmin, asy
 router.post('/api/admin/v2/submissions/:id/process-advanced', requireAuth, requirePlatformAdmin, async (req, res) => {
     try {
         const submissionId = req.params.id;
-        const data = await readPlatformData();
+        const data = await readPilotData({ submissionId });
         const sub = prodFindSubmission(data, submissionId);
         if (!sub) throw new Error(`Production submission not found: ${submissionId}`);
-        queueAdvancedProcessing(submissionId);
+        await queueAdvancedProcessing(submissionId, { forceNewVersion: true });
         res.json({ queued: true, submission_id: submissionId, demucs_backend: process.env.DEMUCS_BACKEND || 'local' });
     } catch (error) {
         res.status(400).json({ error: error.message });
@@ -391,12 +392,12 @@ router.post('/api/admin/v2/submissions/:id/process-advanced', requireAuth, requi
 // it (status 'identified' or 'needs_advanced'). Optional ?status= filter.
 router.post('/api/admin/v2/process-advanced/batch', requireAuth, requirePlatformAdmin, async (req, res) => {
     try {
-        const data = await readPlatformData();
         const wanted = req.query.status
             ? new Set(String(req.query.status).split(','))
             : new Set(['identified', 'needs_advanced']);
+        const data = await readPilotData({ submissionStatuses: [...wanted], limit: 500 });
         const pending = (data.production?.submissions || []).filter((s) => wanted.has(s.status));
-        pending.forEach((s) => queueAdvancedProcessing(s.id));
+        await Promise.all(pending.map((s) => queueAdvancedProcessing(s.id, { forceNewVersion: true })));
         res.json({ queued: pending.length, references: pending.map((s) => s.reference), demucs_backend: process.env.DEMUCS_BACKEND || 'local' });
     } catch (error) {
         res.status(400).json({ error: error.message });
@@ -461,9 +462,9 @@ router.get('/api/admin/v2/hardening-summary', requireAuth, requirePlatformAdmin,
 router.post('/api/admin/v2/submissions/:id/reprocess', requireAuth, requirePlatformAdmin, async (req, res) => {
     try {
         const submissionId = req.params.id;
-        const data = await readPlatformData();
+        const data = await readPilotData({ submissionId });
         if (!prodFindSubmission(data, submissionId)) throw new Error(`Production submission not found: ${submissionId}`);
-        queueAdvancedProcessing(submissionId);
+        await queueAdvancedProcessing(submissionId, { forceNewVersion: true });
         res.json({ queued: true, submission_id: submissionId });
     } catch (error) {
         res.status(400).json({ error: error.message });
@@ -519,7 +520,7 @@ router.get('/api/admin/client-activity', requireAuth, requirePlatformAdmin, (req
     res.json({
         generatedAt: new Date().toISOString(),
         loggingEnabled: clientActivityLoggingEnabled,
-        logFile: clientActivityLoggingEnabled ? clientActivityLogFile : null,
+        logFile: clientActivityLoggingEnabled ? 'client-activity.log' : null,
         clientCount: clients.length,
         clients,
     });

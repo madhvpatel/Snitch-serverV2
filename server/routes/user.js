@@ -4,7 +4,7 @@
 import express from 'express';
 import { asyncRoute } from '../lib/asyncRoute.js';
 import { requireMobileAuth, toMobileUserPublic } from '../mobileAuth.js';
-import { readPlatformData } from '../platformStore.js';
+import { readPilotData } from '../repositories/pilotPgRepository.js';
 import {
     getMobileUserInstalls,
     getMobileUserSubmissions,
@@ -17,7 +17,7 @@ import {
 const router = express.Router();
 
 router.get('/api/user/profile', requireMobileAuth, asyncRoute(async (req, res) => {
-    const data = await readPlatformData();
+    const data = await readPilotData({ userId: req.mobileUser.id, includeUserSubmissions: true });
     const installs = getMobileUserInstalls(data, req.mobileUser.id);
     const trust = buildMobileTrustPayload(data, req.mobileUser);
 
@@ -31,17 +31,17 @@ router.get('/api/user/profile', requireMobileAuth, asyncRoute(async (req, res) =
 }));
 
 router.get('/api/user/trust', requireMobileAuth, asyncRoute(async (req, res) => {
-    const data = await readPlatformData();
+    const data = await readPilotData({ userId: req.mobileUser.id, includeUserSubmissions: true });
     res.json(buildMobileTrustPayload(data, req.mobileUser));
 }));
 
 router.get('/api/user/rewards', requireMobileAuth, asyncRoute(async (req, res) => {
-    const data = await readPlatformData();
+    const data = await readPilotData({ userId: req.mobileUser.id, includeUserSubmissions: true });
     res.json(buildMobileRewardsPayload(data, req.mobileUser));
 }));
 
 router.get('/api/user/submissions', requireMobileAuth, asyncRoute(async (req, res) => {
-    const data = await readPlatformData();
+    const data = await readPilotData({ userId: req.mobileUser.id, includeUserSubmissions: true });
     const requestedStatus = String(req.query.status || 'all');
     const normalizedStatus = requestedStatus.replace(/\s+/g, '_');
     let submissions = getMobileUserSubmissions(data, req.mobileUser.id);

@@ -5,7 +5,7 @@
 import express from 'express';
 import { asyncRoute } from '../lib/asyncRoute.js';
 import { requireMobileAuth } from '../mobileAuth.js';
-import { readPlatformData, mutatePlatformData } from '../platformStore.js';
+import { readPilotData, mutatePilotData } from '../repositories/pilotPgRepository.js';
 import { getOtpVerifier } from '../otpVerifier.js';
 import { maskPhone } from '../lib/phoneMask.js';
 import { pickFirstDefined } from '../lib/pickFirstDefined.js';
@@ -60,7 +60,7 @@ router.post('/api/mobile/identity/otp/request', requireMobileAuth, asyncRoute(as
         return res.status(400).json({ error: 'challenge_id and install_id are required' });
     }
 
-    const data = await readPlatformData();
+    const data = await readPilotData({ userId: req.mobileUser.id, installId });
     const { challenge, reason } = prodGetLiveEnrollmentChallenge(data, {
         challengeId, installId, mobileUserId: req.mobileUser.id,
     });
@@ -83,7 +83,7 @@ router.post('/api/mobile/identity/otp/request', requireMobileAuth, asyncRoute(as
     const phone = resolved.phone;
 
     await getOtpVerifier().send(challengeId, phone);
-    await mutatePlatformData((draft) => prodInsertIdentityEvent(draft, {
+    await mutatePilotData({ userId: req.mobileUser.id, installId }, (draft) => prodInsertIdentityEvent(draft, {
         mobile_user_id: req.mobileUser.id,
         install_id: installId,
         event_type: 'phone_verification_requested',
@@ -106,7 +106,7 @@ router.post('/api/mobile/identity/otp/verify', requireMobileAuth, asyncRoute(asy
         return res.status(400).json({ error: 'challenge_id, install_id and code are required' });
     }
 
-    const data = await readPlatformData();
+    const data = await readPilotData({ userId: req.mobileUser.id, installId });
     // Same on-file rule as /otp/request: the code is only ever checked against
     // the verified number when one exists.
     const resolved = resolveReenrollPhone(data, req.mobileUser, suppliedPhone || null);
@@ -139,7 +139,7 @@ router.post('/api/mobile/identity/otp/verify', requireMobileAuth, asyncRoute(asy
         return res.status(401).json({ code: 'otp_invalid', error: 'That code is incorrect or expired.' });
     }
 
-    const result = await mutatePlatformData((draft) => {
+    const result = await mutatePilotData({ userId: req.mobileUser.id, installId }, (draft) => {
         // Re-validate inside the transaction (TOCTOU): another verify may have
         // consumed it. activateReenrolledKey is idempotent on an already-active key.
         const fresh = prodGetLiveEnrollmentChallenge(draft, { challengeId, installId, mobileUserId: req.mobileUser.id });
@@ -176,7 +176,7 @@ router.post('/api/mobile/identity/phone/request', requireMobileAuth, asyncRoute(
         return res.status(400).json({ code: 'phone_required', error: 'A valid E.164 phone_e164 is required, e.g. +919812345678.' });
     }
 
-    const data = await readPlatformData();
+    const data = await readPilotData({ userId: req.mobileUser.id });
     const sim = prodFindActiveUserSim(data, req.mobileUser.id);
     // v1: changing an already-verified number is out of scope (would need
     // possession proof of the OLD number). Re-verifying the same number is fine.
@@ -198,7 +198,7 @@ router.post('/api/mobile/identity/phone/request', requireMobileAuth, asyncRoute(
     }
 
     await getOtpVerifier().send(`phone:${req.mobileUser.id}`, phone);
-    await mutatePlatformData((draft) => prodInsertIdentityEvent(draft, {
+    await mutatePilotData({ userId: req.mobileUser.id }, (draft) => prodInsertIdentityEvent(draft, {
         mobile_user_id: req.mobileUser.id,
         install_id: null,
         event_type: 'phone_verification_requested',
@@ -216,7 +216,7 @@ router.post('/api/mobile/identity/phone/verify', requireMobileAuth, asyncRoute(a
         return res.status(400).json({ error: 'phone_e164 and code are required' });
     }
 
-    const data = await readPlatformData();
+    const data = await readPilotData({ userId: req.mobileUser.id });
     const sim = prodFindActiveUserSim(data, req.mobileUser.id);
     if (sim && sim.phone_e164 === phone) {
         // Already verified with this number — idempotent success (client retry).
@@ -234,7 +234,7 @@ router.post('/api/mobile/identity/phone/verify', requireMobileAuth, asyncRoute(a
         return res.status(401).json({ code: 'otp_invalid', error: 'That code is incorrect or expired.' });
     }
 
-    await mutatePlatformData((draft) => {
+    await mutatePilotData({ userId: req.mobileUser.id }, (draft) => {
         // FK rule: production.mobile_users must exist before user_sims references it.
         const legacyUser = draft.mobileUsers.find((u) => u.id === req.mobileUser.id) || req.mobileUser;
         mirrorMobileUser(draft, legacyUser);

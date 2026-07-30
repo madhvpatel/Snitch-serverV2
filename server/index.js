@@ -7,9 +7,6 @@ import { fileURLToPath } from 'url';
 
 import swaggerUi from 'swagger-ui-express';
 import swaggerJsdoc from 'swagger-jsdoc';
-import {
-    MEDIA_DIR,
-} from './platformStore.js';
 import { CHUNK_UPLOAD_DIR } from './lib/chunkUploadDir.js';
 import { assertOtpVerifierSafe } from './otpVerifier.js';
 import { getStoreDriver, startPgKeepWarm } from './db.js';
@@ -24,6 +21,7 @@ import {
     isAllowedOrigin,
 } from './config.js';
 import { clientActivityLogger } from './middleware/clientActivity.js';
+import { securityRateLimits } from './middleware/securityRateLimits.js';
 import { runBootGuards } from './boot.js';
 // Pipeline closure now lives in ./pipeline/index.js (Phase F.2). index → pipeline
 // is one-directional (pipeline must never import back). Routes call the queue
@@ -41,6 +39,7 @@ import mobileIdentityRouter from './routes/mobileIdentity.js';
 import portalRouter from './routes/portal.js';
 import adminRouter from './routes/admin.js';
 import authorityPrototypeRouter from './routes/authorityPrototype.js';
+import mediaRouter from './routes/media.js';
 import mobileCaptureRouter from './routes/mobileCapture.js';
 import legacyIdentifyRouter from './routes/legacyIdentify.js';
 
@@ -52,7 +51,10 @@ dotenv.config({ path: path.join(serverDir, '.env') });
 dotenv.config({ path: path.join(serverDir, '..', '.env') });
 
 const app = express();
-app.set('trust proxy', true);
+const configuredTrustProxyHops = Number(process.env.TRUST_PROXY_HOPS || 0);
+app.set('trust proxy', Number.isInteger(configuredTrustProxyHops) && configuredTrustProxyHops > 0
+    ? configuredTrustProxyHops
+    : false);
 
 // Resilience guard. Node's default is to CRASH the process on an unhandled
 // promise rejection. Since the read path can now throw on a Postgres blip
@@ -101,6 +103,7 @@ app.use(cors({
 }));
 
 app.use(express.json());
+app.use(securityRateLimits);
 
 const swaggerOptions = {
     definition: {
@@ -114,7 +117,9 @@ const swaggerOptions = {
     apis: [currentModuleFile, path.join(serverDir, 'routes', '*.js')], // JSDoc blocks in this file + routes/*.js
 };
 const swaggerSpecs = swaggerJsdoc(swaggerOptions);
-app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpecs));
+if (process.env.NODE_ENV !== 'production' && String(process.env.ENABLE_API_DOCS || 'true').toLowerCase() !== 'false') {
+    app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpecs));
+}
 
 if (isMainModule) {
     console.log('🔐 ACRCloud Configuration:');
@@ -123,7 +128,7 @@ if (isMainModule) {
     console.log('Access Secret:', config.access_secret ? 'configured' : 'MISSING');
 }
 
-app.use('/media', express.static(MEDIA_DIR));
+app.use(mediaRouter);
 
 // Health check endpoints (/health, /api/health) — see routes/health.js
 app.use(healthRouter);
@@ -161,7 +166,7 @@ app.use(adminRouter);
 app.use(mobileIdentityRouter);
 
 // AuthorityPrototype (case list/stage/process-advanced/re-evaluate/resolve-field)
-// — see routes/authorityPrototype.js. Unauthenticated by design.
+// — see routes/authorityPrototype.js.
 app.use(authorityPrototypeRouter);
 
 const PORT = process.env.PORT || 3001;

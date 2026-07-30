@@ -10,12 +10,15 @@ const router = express.Router();
 const healthHandler = async (req, res) => {
     try {
         const payload = await buildHealthPayload({ ffmpegPath });
-        res.status(payload.status === 'ok' ? 200 : 503).json(payload);
+        const responsePayload = process.env.NODE_ENV === 'production'
+            ? { status: payload.status, message: payload.message, timestamp: payload.timestamp }
+            : payload;
+        res.status(payload.status === 'ok' ? 200 : 503).json(responsePayload);
     } catch (error) {
         res.status(500).json({
             status: 'error',
             message: 'Failed to build health payload',
-            details: error.message
+            ...(process.env.NODE_ENV === 'production' ? {} : { details: error.message }),
         });
     }
 };

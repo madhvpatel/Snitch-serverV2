@@ -19,6 +19,8 @@ import { startPgKeepWarm } from './db.js';
 import { runQuickIdJob, runAdvancedJob } from './pipeline/index.js';
 import { pipelineMode, startPipelineWorker, stopPipeline } from './jobQueue.js';
 
+process.env.SNITCH_SERVICE_ROLE = process.env.SNITCH_SERVICE_ROLE || 'worker';
+
 if (pipelineMode() !== 'queue') {
     console.error('worker.js requires PIPELINE_MODE=queue (and DATABASE_URL). In inline mode the web process runs the pipeline itself.');
     process.exit(1);

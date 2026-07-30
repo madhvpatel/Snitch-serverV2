@@ -23,15 +23,16 @@ const MIGRATIONS_DIR = path.join(serverDir, 'migrations');
 const dryRun = process.argv.includes('--dry-run');
 
 async function main() {
-    if (!process.env.DATABASE_URL) {
-        throw new Error('DATABASE_URL is not set');
+    const connectionString = process.env.MIGRATION_DATABASE_URL || process.env.DATABASE_URL;
+    if (!connectionString) {
+        throw new Error('MIGRATION_DATABASE_URL is not set');
     }
 
     const files = (await fs.readdir(MIGRATIONS_DIR))
         .filter((name) => name.endsWith('.sql'))
         .sort();
 
-    const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    const client = new pg.Client({ connectionString });
     await client.connect();
 
     try {

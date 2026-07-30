@@ -116,6 +116,46 @@ Return strict JSON with this shape:
 }
 `.trim();
 
+// Role-aware framing for the one bonus venue-evidence photo, keyed by
+// submissions.capture_protocol (the only form of this the server validates
+// and stores — snitch_app_android/src/services/captureProtocols.ts's
+// per-protocol bonusAsk.kind is a client-only concept). Mirrors that file's
+// bonusAsk by protocol key; update both together if either changes. Tunes
+// what the model looks for without changing the output shape, so downstream
+// code and the CRM always get the same fields regardless of protocol.
+const VENUE_PHOTO_ROLE_HINTS = {
+    fixed_premise_background: 'This is a bill, receipt, or UPI payment QR code from a counter.',
+    small_commercial: 'This is a bill, receipt, or UPI payment QR code from a counter.',
+    nightlife_featured_use: 'This is an event poster or promotional flyer.',
+    hotel_multizone: 'This is the venue entrance or signage indicating which zone this is.',
+    community_event: 'This is an entry ticket or wristband.',
+    unclassified: 'This is the venue entrance or signage.',
+};
+
+export const buildVenuePhotoExtractionPrompt = (captureProtocol) => `
+You are extracting identifying details from a single photo submitted as supporting evidence.
+${VENUE_PHOTO_ROLE_HINTS[captureProtocol] || 'This photo was submitted to help identify the business or event.'}
+
+Important:
+- Extract ONLY details that are clearly, legibly visible in the photo.
+- Do not guess, infer, or complete partially-obscured or blurry text (this applies especially to GSTIN and UPI ID — a wrong identifier is worse than a missing one). If a field is not clearly legible, return null for it.
+- Do not speculate beyond what is literally visible.
+- rawText should still capture every other clearly legible snippet, even ones that don't fit a named field below.
+
+Return strict JSON with this shape:
+{
+  "businessName": "...or null",
+  "gstin": "...or null",
+  "upiId": "...or null",
+  "eventName": "...or null",
+  "eventDate": "...or null",
+  "ticketPrice": "...or null",
+  "licenseOrRegistrationNumber": "...or null",
+  "rawText": ["...verbatim transcribed snippet...", "..."],
+  "confidence": 0.0
+}
+`.trim();
+
 export const buildApplicationAssessmentPrompt = (context) => `
 You are an evidence triage assistant for venue music enforcement.
 

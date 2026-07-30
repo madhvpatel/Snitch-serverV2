@@ -37,6 +37,13 @@ jobs:
       - name: Install server dependencies
         run: npm ci --prefix server
 
+      - name: Backend/PostgreSQL pilot contract tests
+        run: |
+          npm --prefix server run test:backend-pg
+          npm --prefix server run test:object-storage
+          npm --prefix server run test:worker-boundary
+          npm --prefix server run test:production-security
+
       - name: Lint new/contract modules
         run: |
           npm ci
@@ -175,16 +182,18 @@ jobs:
         run: |
           node server/scripts/pg-parity.mjs --restore /tmp/snitch-restored
           SNITCH_DATA_DIR=/tmp/snitch-restored node server/scripts/pg-parity.mjs
-      # ── Read path: with driver=pg, reads must come FROM Postgres, not the
-      #    JSON file, and fail closed when pg is down. Boot a fresh pg-mode
-      #    server (inline pipeline, no queue side effects) against the same
-      #    migrated container and run the discriminator e2e.
+      # ── Direct path: pg is authoritative, API is producer-only and a
+      #    separate worker consumes the durable queues.
       - name: Field coverage on the dual-run store (spec covers every field)
         run: SNITCH_DATA_DIR=/tmp/snitch-dual-data node server/scripts/check-read-field-coverage.mjs
-      - name: Start scratch server (pg reads — source of truth)
+      - name: Generate synthetic valid capture media
+        run: ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=black:s=160x120:d=2 -f lavfi -i sine=frequency=440:duration=2 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest /tmp/snitch-valid.mp4
+      - name: Start scratch server (direct pg, producer-only API)
         run: |
-          PORT=3037 SNITCH_STORE_DRIVER=pg PIPELINE_MODE=inline AUTO_ADVANCED=false \
-            SNITCH_DATA_DIR=/tmp/snitch-dual-data \
+          mkdir -p /tmp/snitch-direct-objects
+          PORT=3037 SNITCH_STORE_DRIVER=pg PIPELINE_MODE=queue PIPELINE_WORKER=off AUTO_ADVANCED=false \
+            SNITCH_DATA_DIR=/tmp/snitch-dual-data SNITCH_PRIVATE_OBJECT_DIR=/tmp/snitch-direct-objects \
+            OBJECT_STORAGE_DRIVER=local PGBOSS_MIGRATE=false PGBOSS_CREATE_QUEUES=false \
             node server/index.js > /tmp/pg-server.log 2>&1 &
           echo $! > /tmp/pg-server.pid
           for i in $(seq 1 30); do
@@ -197,18 +206,36 @@ jobs:
               console.log('store:', JSON.stringify(st.driver), 'read_source:', JSON.stringify(st.production_read_source));
               if (st.production_read_source !== 'pg') process.exit(1);
             });"
+      - name: Start independent pg worker
+        run: |
+          SNITCH_STORE_DRIVER=pg PIPELINE_MODE=queue SNITCH_SERVICE_ROLE=worker AUTO_ADVANCED=false \
+            SNITCH_DATA_DIR=/tmp/snitch-dual-data SNITCH_PRIVATE_OBJECT_DIR=/tmp/snitch-direct-objects \
+            OBJECT_STORAGE_DRIVER=local PGBOSS_MIGRATE=false PGBOSS_CREATE_QUEUES=false \
+            node server/worker.js > /tmp/pg-worker.log 2>&1 &
+          echo $! > /tmp/pg-worker.pid
+          for i in $(seq 1 30); do
+            grep -q "snitch-worker running" /tmp/pg-worker.log && break
+            sleep 1
+          done
+          grep -q "snitch-worker running" /tmp/pg-worker.log
+      - name: E2E — direct pg capture and independent worker
+        run: BASE=http://localhost:3037 VERIFY_STORE_DRIVER=pg VERIFY_VIDEO_FILE=/tmp/snitch-valid.mp4 SNITCH_STORE_DRIVER=pg SNITCH_DATA_DIR=/tmp/snitch-dual-data node server/scripts/verify-v2-capture.mjs
       - name: E2E — reads come from Postgres + fail-closed
-        run: BASE=http://localhost:3037 DATABASE_URL=$DATABASE_URL SNITCH_DATA_DIR=/tmp/snitch-dual-data node server/scripts/verify-pg-read-path.mjs
+        run: BASE=http://localhost:3037 DATABASE_URL=$DATABASE_URL VERIFY_VIDEO_FILE=/tmp/snitch-valid.mp4 SNITCH_DATA_DIR=/tmp/snitch-dual-data node server/scripts/verify-pg-read-path.mjs
+      - name: E2E — at-least-once worker delivery is idempotent
+        run: SNITCH_STORE_DRIVER=pg PIPELINE_MODE=queue PIPELINE_WORKER=off PGBOSS_MIGRATE=false PGBOSS_CREATE_QUEUES=false npm --prefix server run test:pg-worker-idempotency
       - name: Server log on failure
         if: failure()
         run: |
           tail -60 /tmp/dual-server.log || true
           tail -60 /tmp/pg-server.log || true
+          tail -100 /tmp/pg-worker.log || true
       - name: Stop scratch servers
         if: always()
         run: |
           kill "$(cat /tmp/dual-server.pid)" 2>/dev/null || true
           kill "$(cat /tmp/pg-server.pid)" 2>/dev/null || true
+          kill "$(cat /tmp/pg-worker.pid)" 2>/dev/null || true
 
   boot-guards:
     runs-on: ubuntu-latest

@@ -63,5 +63,6 @@ export const buildMobileSignedFinalizePayload = (payload) => {
     if ('gpsTrackSha256' in payload) canonical.gpsTrackSha256 = payload.gpsTrackSha256 ?? null;
     if ('selectedVenuePlaceProviderId' in payload) canonical.selectedVenuePlaceProviderId = payload.selectedVenuePlaceProviderId ?? null;
     if ('captureMode' in payload) canonical.captureMode = payload.captureMode ?? null;
+    if ('venuePhotoSha256' in payload) canonical.venuePhotoSha256 = payload.venuePhotoSha256 ?? null;
     return canonical;
 };

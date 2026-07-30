@@ -1,5 +1,6 @@
 import { buildFallbackReviewBrief } from './aiAssessments.js';
 import { buildReportView } from './evidencePackage.js';
+import { buildAssetUrl } from '../platformStore.js';
 import {
     normalizePrototypeAssetUrl,
     splitPrototypeArtists,
@@ -183,14 +184,19 @@ export const buildProductionAuthorityCase = (req, data, report) => {
         ? (prod.assets || []).find((a) => a.id === submission.raw_video_asset_id) || null
         : null;
     // Relative /media URL — resolves same-origin in the CRM and through the tunnel.
-    const videoUrl = rawAsset?.object_key ? `/media/${rawAsset.object_key}` : '';
+    const videoUrl = rawAsset?.object_key ? buildAssetUrl(req, rawAsset) : '';
 
     // Resolve any production asset id to its /media URL + metadata.
     const assetById = new Map((prod.assets || []).map((a) => [a.id, a]));
     const mediaUrlFor = (assetId) => {
         const a = assetId ? assetById.get(assetId) : null;
-        return a?.object_key ? `/media/${a.object_key}` : '';
+        return a?.object_key ? buildAssetUrl(req, a) : '';
     };
+
+    // Optional bonus venue-evidence photo (bill/UPI QR, event poster,
+    // signage, ...) — '' when none was captured, same empty-string contract
+    // as mediaUrlFor's other callers.
+    const venuePhotoUrl = mediaUrlFor(submission?.venue_photo_asset_id);
 
     // ── Demucs: stem assets → CRM artifacts (resolve ids to playable URLs) ──
     // Persisted on the report as audio_deconstruction.stems [{stem, assetId}].
@@ -204,7 +210,7 @@ export const buildProductionAuthorityCase = (req, data, report) => {
                 assetId: s.assetId,
                 mimeType: a.mime_type || 'audio/wav',
                 sizeBytes: a.size_bytes ?? null,
-                url: `/media/${a.object_key}`,
+                url: buildAssetUrl(req, a),
             };
         })
         .filter(Boolean);
@@ -219,7 +225,7 @@ export const buildProductionAuthorityCase = (req, data, report) => {
             assetId: derivedAudioAsset.id,
             mimeType: derivedAudioAsset.mime_type || 'audio/wav',
             sizeBytes: derivedAudioAsset.size_bytes ?? null,
-            url: `/media/${derivedAudioAsset.object_key}`,
+            url: buildAssetUrl(req, derivedAudioAsset),
         });
     }
     const audioDeconstruction = deconstruction ? {
@@ -410,7 +416,11 @@ export const buildProductionAuthorityCase = (req, data, report) => {
             name: 'Capture evidence',
             timestamp: report.created_at,
             videoUrl,
-            images: [],
+            images: venuePhotoUrl ? [venuePhotoUrl] : [],
+            // What kind of bonus photo this is (bill/UPI QR, event poster, ...),
+            // derived from capture_protocol rather than stored separately —
+            // null when no photo was captured.
+            venuePhotoCaptureProtocol: venuePhotoUrl ? (submission?.capture_protocol || null) : null,
             notes: submission?.capture_context?.note || '',
         }],
         chainOfCustody,
@@ -465,6 +475,7 @@ export const buildProductionAuthorityCase = (req, data, report) => {
             forensic_summary: report.forensic_summary || null,
             source_analysis: report.source_analysis || null,
             visual_analysis: report.visual_analysis || null,
+            venue_photo_extraction: report.venue_photo_extraction || null,
             application_assessment: report.application_assessment || null,
             venue_resolution_review: report.venue_resolution_review || null,
             context_reconciliation: report.context_reconciliation || null,

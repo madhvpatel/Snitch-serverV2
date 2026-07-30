@@ -1,12 +1,12 @@
 // AuthorityPrototype router — CRM-facing authority/legal case list, stage
 // transitions, Phase-2 (re)processing trigger, and FK resolve-field.
 // Extracted from index.js (routes phase). Absolute paths, mounted via
-// app.use(router) with no prefix. Unauthenticated by design (collaborative
-// pilot threat model — same surface as /stage).
+// app.use(router) with no prefix.
 import crypto from 'crypto';
 import express from 'express';
 import { asyncRoute } from '../lib/asyncRoute.js';
-import { mutatePlatformData, readPlatformData } from '../platformStore.js';
+import { canAccessOrg, PORTAL_PERMISSION, requireAuth, requirePermission } from '../platformAuth.js';
+import { isDirectPilotPg, mutatePilotData, readPilotData } from '../repositories/pilotPgRepository.js';
 import { recomputeCrmReadiness, deriveResolutionsFromFks } from '../reportContract.js';
 import { stageToLabel, labelToStage, makeCaseEvent, CASE_EVENT_TYPE, ACTOR_TYPE } from '../schema.js';
 import { queueAdvancedProcessing, AUTO_ADVANCED } from '../pipeline/index.js';
@@ -27,25 +27,89 @@ import {
 
 const router = express.Router();
 
-router.get('/api/authority-prototype/cases', asyncRoute(async (req, res) => {
-    const data = await readPlatformData();
+const recordOrgId = (record) => (
+    record?.rights_owner_org_id
+    || record?.rightsOwnerOrgId
+    || record?.org_id
+    || record?.orgId
+    || record?.contract?.rights_owner_org_id
+    || null
+);
+
+const scopeAuthorityData = (data, portalUser) => {
+    if (portalUser.isPlatformAdmin) return data;
+
+    const visibleReports = (data.reports || []).filter((entry) => canAccessOrg(portalUser, recordOrgId(entry)));
+    const visibleReportIds = new Set(visibleReports.map((entry) => entry.id));
+    const visibleCases = (data.cases || []).filter((entry) => canAccessOrg(portalUser, recordOrgId(entry)));
+    const visibleCaseIds = new Set(visibleCases.map((entry) => entry.id));
+    const visibleCaseLedger = (data.caseLedger || []).filter((entry) => (
+        canAccessOrg(portalUser, recordOrgId(entry))
+        || visibleReportIds.has(entry.primaryReportId)
+        || entry.reportIds?.some?.((id) => visibleReportIds.has(id))
+    ));
+
+    return {
+        ...data,
+        production: {
+            ...(data.production || {}),
+            reports: (data.production?.reports || []).filter((entry) => canAccessOrg(portalUser, recordOrgId(entry))),
+        },
+        reports: visibleReports,
+        cases: visibleCases,
+        caseLedger: visibleCaseLedger,
+        caseEvents: (data.caseEvents || []).filter((entry) => visibleCaseIds.has(entry.caseId)),
+        prototypeCases: (data.prototypeCases || []).filter((entry) => canAccessOrg(portalUser, recordOrgId(entry))),
+    };
+};
+
+const productionOnlyAuthorityData = (data) => isDirectPilotPg() ? {
+    ...data,
+    reports: [], cases: [], caseLedger: [], caseEvents: [], prototypeCases: [],
+} : data;
+
+const serverActor = (req) => req.portalUser?.displayName || req.portalUser?.email || req.portalUser?.id || 'Authenticated user';
+
+const assertOrgAccess = (req, record) => {
+    if (!record || !canAccessOrg(req.portalUser, recordOrgId(record))) {
+        const error = new Error('Case not found');
+        error.status = 404;
+        throw error;
+    }
+};
+
+router.get(
+    '/api/authority-prototype/cases',
+    requireAuth,
+    requirePermission(PORTAL_PERMISSION.AUTHORITY_READ),
+    asyncRoute(async (req, res) => {
+    const data = await readPilotData({
+        authorityAdmin: req.portalUser.isPlatformAdmin,
+        authorityOrgId: req.portalUser.orgId,
+    });
+    const scopedData = productionOnlyAuthorityData(scopeAuthorityData(data, req.portalUser));
 
     res.json({
-        cases: buildAuthorityPrototypeCases(req, data),
+        cases: buildAuthorityPrototypeCases(req, scopedData),
         generatedAt: new Date().toISOString(),
     });
-}));
+    }),
+);
 
-router.post('/api/authority-prototype/cases/:id/stage', async (req, res) => {
+router.post(
+    '/api/authority-prototype/cases/:id/stage',
+    requireAuth,
+    requirePermission(PORTAL_PERMISSION.AUTHORITY_STAGE),
+    asyncRoute(async (req, res) => {
     const nextStage = req.body?.stage;
-    const actorRole = String(req.body?.actorRole || 'Admin').trim() || 'Admin';
+    const actorRole = serverActor(req);
     const details = String(req.body?.note || '').trim();
 
     if (!isPrototypeCaseStage(nextStage)) {
         return res.status(400).json({ error: 'Invalid prototype case stage' });
     }
 
-    const result = await mutatePlatformData((data) => {
+    const result = await mutatePilotData({ reportId: req.params.id }, async (data, client) => {
         // Production-first: if the id is a production report, persist the analyst
         // stage there. We store the exact CaseStage label (analyst_stage) for a
         // lossless round-trip plus the coarse analyst_status for the contract.
@@ -53,6 +117,7 @@ router.post('/api/authority-prototype/cases/:id/stage', async (req, res) => {
         // is needed here (FK resolution is a separate action).
         const prodReport = (data.production?.reports || []).find((entry) => entry.id === req.params.id);
         if (prodReport) {
+            assertOrgAccess(req, prodReport);
             const currentStage = prodReport.analyst_stage
                 || PROD_STATUS_TO_STAGE[prodReport.analyst_status || 'unreviewed']
                 || 'New';
@@ -61,6 +126,7 @@ router.post('/api/authority-prototype/cases/:id/stage', async (req, res) => {
             }
             if (currentStage !== nextStage) {
                 const now = new Date().toISOString();
+                const previous = { analyst_stage: currentStage, analyst_status: prodReport.analyst_status || 'unreviewed' };
                 prodReport.analyst_stage = nextStage;
                 prodReport.analyst_status = STAGE_TO_PROD_STATUS[nextStage] || prodReport.analyst_status || 'unreviewed';
                 prodReport.updated_at = now;
@@ -75,9 +141,22 @@ router.post('/api/authority-prototype/cases/:id/stage', async (req, res) => {
                     newStage: nextStage,
                     details: details || null,
                 });
+                if (client) {
+                    await client.query(
+                        `INSERT INTO analyst_actions
+                         (report_id, submission_id, org_id, actor_id, actor_role, action_type, previous_value, next_value, request_id)
+                         VALUES ($1,$2,$3,$4,$5,'stage_changed',$6::jsonb,$7::jsonb,$8)`,
+                        [prodReport.id, prodReport.submission_id, req.portalUser.orgId || null,
+                            req.portalUser.id || req.portalUser.sub, req.portalUser.role || null,
+                            JSON.stringify(previous), JSON.stringify({ analyst_stage: nextStage, analyst_status: prodReport.analyst_status }),
+                            req.id || req.headers['x-request-id'] || null],
+                    );
+                }
             }
             return { production: true, id: prodReport.id };
         }
+
+        if (isDirectPilotPg()) throw new Error('Case not found');
 
         // Canonical path: stage lives on cases.stage (enum). The frontend speaks
         // CRM labels; we validate the transition in label space (existing graph)
@@ -85,6 +164,7 @@ router.post('/api/authority-prototype/cases/:id/stage', async (req, res) => {
         // write once cases are populated -- no split-brain with the read path.
         const canonicalCase = (data.cases || []).find((entry) => entry.id === req.params.id || entry.reference === req.params.id);
         if (canonicalCase) {
+            assertOrgAccess(req, canonicalCase);
             const currentLabel = stageToLabel(canonicalCase.stage);
             if (currentLabel !== nextStage && !PROTOTYPE_STAGE_TRANSITIONS[currentLabel]?.includes(nextStage)) {
                 throw new Error(`Invalid stage transition: ${currentLabel} -> ${nextStage}`);
@@ -111,6 +191,7 @@ router.post('/api/authority-prototype/cases/:id/stage', async (req, res) => {
 
         const importedCase = (data.prototypeCases || []).find((entry) => entry.id === req.params.id);
         if (importedCase) {
+            assertOrgAccess(req, importedCase);
             const currentStage = importedCase.stage || 'New';
             if (currentStage !== nextStage && !PROTOTYPE_STAGE_TRANSITIONS[currentStage]?.includes(nextStage)) {
                 throw new Error(`Invalid stage transition: ${currentStage} -> ${nextStage}`);
@@ -155,6 +236,7 @@ router.post('/api/authority-prototype/cases/:id/stage', async (req, res) => {
         if (!caseRecord || !primaryReport) {
             throw new Error('Case not found');
         }
+        assertOrgAccess(req, primaryReport);
 
         const currentStage = derivePrototypeStageFromCase({ caseRecord, primaryReport });
         if (currentStage !== nextStage && !PROTOTYPE_STAGE_TRANSITIONS[currentStage]?.includes(nextStage)) {
@@ -192,30 +274,34 @@ router.post('/api/authority-prototype/cases/:id/stage', async (req, res) => {
     }).catch((error) => ({ error }));
 
     if (result.error) {
-        return res.status(400).json({ error: result.error.message });
+        return res.status(result.error.status || 400).json({ error: result.error.message });
     }
 
-    const data = await readPlatformData();
-    const updatedCase = buildAuthorityPrototypeCases(req, data).find((entry) => entry.id === req.params.id) || null;
+    const data = await readPilotData({ reportId: req.params.id });
+    const scopedData = productionOnlyAuthorityData(scopeAuthorityData(data, req.portalUser));
+    const updatedCase = buildAuthorityPrototypeCases(req, scopedData).find((entry) => entry.id === req.params.id) || null;
     res.json({
         ok: true,
         case: updatedCase,
     });
-});
+    }),
+);
 
-// CRM-reachable Phase 2 trigger. Mirrors the unauthenticated /stage posture
-// above (collaborative pilot threat model — same surface, no portal auth). The
-// case id IS the production report id; we resolve its submission_id and queue
+// CRM-reachable Phase 2 trigger. The case id IS the production report id; we
+// resolve its submission_id and queue
 // the same advanced pass the admin endpoints use. Idempotent/re-runnable: a
 // repeat call re-enriches in place (processing_stage stays 'full'). /re-evaluate
 // is an alias matching the old CRM call name.
 const triggerAuthorityPrototypeAdvanced = async (req, res) => {
-    const data = await readPlatformData();
+    const data = await readPilotData({ reportId: req.params.id });
     const report = (data.production?.reports || []).find((entry) => entry.id === req.params.id) || null;
     if (!report?.submission_id) {
         return res.status(404).json({ error: 'Case not found or has no submission to process' });
     }
-    queueAdvancedProcessing(report.submission_id);
+    if (!canAccessOrg(req.portalUser, recordOrgId(report))) {
+        return res.status(404).json({ error: 'Case not found or has no submission to process' });
+    }
+    await queueAdvancedProcessing(report.submission_id, { forceNewVersion: true });
     res.json({
         queued: true,
         submission_id: report.submission_id,
@@ -223,14 +309,14 @@ const triggerAuthorityPrototypeAdvanced = async (req, res) => {
         demucs_backend: process.env.DEMUCS_BACKEND || 'local',
     });
 };
-router.post('/api/authority-prototype/cases/:id/process-advanced', triggerAuthorityPrototypeAdvanced);
-router.post('/api/authority-prototype/cases/:id/re-evaluate', triggerAuthorityPrototypeAdvanced);
+router.post('/api/authority-prototype/cases/:id/process-advanced', requireAuth, requirePermission(PORTAL_PERMISSION.AUTHORITY_PROCESS), asyncRoute(triggerAuthorityPrototypeAdvanced));
+router.post('/api/authority-prototype/cases/:id/re-evaluate', requireAuth, requirePermission(PORTAL_PERMISSION.AUTHORITY_PROCESS), asyncRoute(triggerAuthorityPrototypeAdvanced));
 
 // Analyst FK resolution: write rights_owner_org_id or merchant_master_id onto
 // a production report, derive the resolution object, and recompute crm_readiness.
 // This closes the two analyst-owned export blockers (D3) without touching pipeline
 // fields. Returns the updated case so the CRM can apply it without a full refresh.
-router.post('/api/authority-prototype/cases/:id/resolve-field', async (req, res) => {
+router.post('/api/authority-prototype/cases/:id/resolve-field', requireAuth, requirePermission(PORTAL_PERMISSION.AUTHORITY_RESOLVE), asyncRoute(async (req, res) => {
     const { field, value, reason } = req.body || {};
     const allowedFields = { rights_owner: 'rights_owner_org_id', merchant: 'merchant_master_id' };
     const fkField = allowedFields[field];
@@ -241,15 +327,22 @@ router.post('/api/authority-prototype/cases/:id/resolve-field', async (req, res)
         return res.status(400).json({ error: 'value is required' });
     }
 
-    const data = await readPlatformData();
+    const data = await readPilotData({ reportId: req.params.id });
     const report = (data.production?.reports || []).find((entry) => entry.id === req.params.id) || null;
     if (!report) {
         return res.status(404).json({ error: 'Case not found' });
     }
+    if (!canAccessOrg(req.portalUser, recordOrgId(report))) {
+        return res.status(404).json({ error: 'Case not found' });
+    }
+    if (field === 'rights_owner' && !req.portalUser.isPlatformAdmin && value.trim() !== req.portalUser.orgId) {
+        return res.status(403).json({ error: 'Rights owner must remain within your organization' });
+    }
 
-    await mutatePlatformData((draft) => {
+    const result = await mutatePilotData({ reportId: req.params.id }, async (draft, client) => {
         const r = (draft.production?.reports || []).find((entry) => entry.id === req.params.id);
-        if (!r) return;
+        assertOrgAccess(req, r);
+        const previous = { [fkField]: r[fkField] || null };
         r[fkField] = value.trim();
         // Rebuild resolution objects from the updated FK values
         const derived = deriveResolutionsFromFks(r);
@@ -260,12 +353,27 @@ router.post('/api/authority-prototype/cases/:id/resolve-field', async (req, res)
         // Recompute crm_readiness so missing_resolution_fields + analyst_required_actions
         // are immediately accurate for the CRM's export-gate rendering.
         r.crm_readiness = recomputeCrmReadiness(r);
-    });
+        if (client) {
+            await client.query(
+                `INSERT INTO analyst_actions
+                 (report_id, submission_id, org_id, actor_id, actor_role, action_type, previous_value, next_value, request_id)
+                 VALUES ($1,$2,$3,$4,$5,'field_resolved',$6::jsonb,$7::jsonb,$8)`,
+                [r.id, r.submission_id, req.portalUser.orgId || null,
+                    req.portalUser.id || req.portalUser.sub, req.portalUser.role || null,
+                    JSON.stringify(previous), JSON.stringify({ [fkField]: r[fkField], reason: reason || null }),
+                    req.id || req.headers['x-request-id'] || null],
+            );
+        }
+        return r.id;
+    }).catch((error) => ({ error }));
+    if (result?.error) {
+        return res.status(result.error.status || 400).json({ error: result.error.message });
+    }
 
-    const refreshed = await readPlatformData();
+    const refreshed = await readPilotData({ reportId: req.params.id });
     const updatedReport = (refreshed.production?.reports || []).find((entry) => entry.id === req.params.id) || null;
     const updatedCase = updatedReport ? buildProductionAuthorityCase(req, refreshed, updatedReport) : null;
     res.json({ ok: true, case: updatedCase });
-});
+}));
 
 export default router;
