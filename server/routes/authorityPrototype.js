@@ -34,6 +34,11 @@ import {
 import { appendCustodyEvent, CUSTODY_EVENT, recordReportVersion } from '../evidence/custody.js';
 import { buildReportAssertionProvenance } from '../evidence/provenance.js';
 import {
+    evaluateReportRightsPg,
+    loadRightsCaseSummariesPg,
+    recordRightsAnalystDecisionPg,
+} from '../rights/resolutionRepository.js';
+import {
     buildEvidenceManifest,
     createEvidenceExportSigner,
     protectEvidenceManifest,
@@ -103,8 +108,19 @@ router.get(
     });
     const scopedData = productionOnlyAuthorityData(scopeAuthorityData(data, req.portalUser));
 
+    let cases = buildAuthorityPrototypeCases(req, scopedData);
+    if (isDirectPilotPg() && cases.length) {
+        const summaries = await loadRightsCaseSummariesPg({ reportIds: cases.map((entry) => entry.id) });
+        cases = cases.map((entry) => ({
+            ...entry,
+            contract: {
+                ...(entry.contract || {}),
+                music_rights: summaries[entry.id] || entry.contract?.music_rights || null,
+            },
+        }));
+    }
     res.json({
-        cases: buildAuthorityPrototypeCases(req, scopedData),
+        cases,
         generatedAt: new Date().toISOString(),
     });
     }),
@@ -138,6 +154,17 @@ router.post(
             if (currentStage !== nextStage && !PROTOTYPE_STAGE_TRANSITIONS[currentStage]?.includes(nextStage)) {
                 throw new Error(`Invalid stage transition: ${currentStage} -> ${nextStage}`);
             }
+            if (['Ready For Legal', 'Recovery In Progress'].includes(nextStage)
+                && prodReport.rights_actionability?.operations_actionable !== true) {
+                const error = new Error('Rights and licence readiness blocks this stage transition');
+                error.status = 409;
+                error.code = 'rights_actionability_blocked';
+                error.blockingReasonCodes = prodReport.rights_actionability?.blocking_reason_codes || [
+                    'authoritative_rights_source_unavailable',
+                    'licence_not_assessed',
+                ];
+                throw error;
+            }
             if (currentStage !== nextStage) {
                 const now = new Date().toISOString();
                 const previous = { analyst_stage: currentStage, analyst_status: prodReport.analyst_status || 'unreviewed' };
@@ -168,7 +195,7 @@ router.post(
                     prodReport.assertion_provenance = buildReportAssertionProvenance(
                         prodReport,
                         prodReport.assertion_provenance,
-                        { submission: draft.production?.submissions?.find((entry) => entry.id === prodReport.submission_id) || null },
+                        { submission: data.production?.submissions?.find((entry) => entry.id === prodReport.submission_id) || null },
                     );
                     const version = await recordReportVersion(client, {
                         report: prodReport,
@@ -315,7 +342,11 @@ router.post(
     }).catch((error) => ({ error }));
 
     if (result.error) {
-        return res.status(result.error.status || 400).json({ error: result.error.message });
+        return res.status(result.error.status || 400).json({
+            error: result.error.message,
+            code: result.error.code,
+            blockingReasonCodes: result.error.blockingReasonCodes,
+        });
     }
 
     const data = await readPilotData({ reportId: req.params.id });
@@ -353,13 +384,111 @@ const triggerAuthorityPrototypeAdvanced = async (req, res) => {
 router.post('/api/authority-prototype/cases/:id/process-advanced', requireAuth, requirePermission(PORTAL_PERMISSION.AUTHORITY_PROCESS), asyncRoute(triggerAuthorityPrototypeAdvanced));
 router.post('/api/authority-prototype/cases/:id/re-evaluate', requireAuth, requirePermission(PORTAL_PERMISSION.AUTHORITY_PROCESS), asyncRoute(triggerAuthorityPrototypeAdvanced));
 
+router.post(
+    '/api/authority-prototype/cases/:id/rights/re-evaluate',
+    requireAuth,
+    requirePermission(PORTAL_PERMISSION.AUTHORITY_RESOLVE),
+    asyncRoute(async (req, res) => {
+        if (!isDirectPilotPg()) {
+            return res.status(409).json({
+                error: 'Music-rights resolution requires the direct PostgreSQL pilot store',
+                code: 'rights_framework_unavailable',
+            });
+        }
+        const actor = {
+            type: 'authority_user',
+            id: req.portalUser.id || req.portalUser.sub,
+            orgId: req.portalUser.orgId || null,
+            role: req.portalUser.role || null,
+            isPlatformAdmin: req.portalUser.isPlatformAdmin,
+        };
+        try {
+            const result = await evaluateReportRightsPg({
+                reportId: req.params.id,
+                actor,
+                triggerType: 'manual_reevaluation',
+                requestId: req.id || req.headers['x-request-id'] || null,
+            });
+            const summaries = await loadRightsCaseSummariesPg({ reportIds: [req.params.id] });
+            res.json({
+                ok: true,
+                actionability: result.evaluation?.evaluation_payload || null,
+                music_rights: summaries[req.params.id] || null,
+            });
+        } catch (error) {
+            res.status(error.status || 400).json({
+                error: error.message,
+                code: error.code || 'rights_evaluation_failed',
+                blockingReasonCodes: error.blockingReasonCodes || [],
+            });
+        }
+    }),
+);
+
+router.post(
+    '/api/authority-prototype/cases/:id/rights/decisions',
+    requireAuth,
+    requirePermission(PORTAL_PERMISSION.AUTHORITY_RESOLVE),
+    asyncRoute(async (req, res) => {
+        if (!isDirectPilotPg()) {
+            return res.status(409).json({
+                error: 'Music-rights decisions require the direct PostgreSQL pilot store',
+                code: 'rights_framework_unavailable',
+            });
+        }
+        const actor = {
+            type: 'authority_user',
+            id: req.portalUser.id || req.portalUser.sub,
+            orgId: req.portalUser.orgId || null,
+            role: req.portalUser.role || null,
+            isPlatformAdmin: req.portalUser.isPlatformAdmin,
+        };
+        try {
+            const result = await recordRightsAnalystDecisionPg({
+                reportId: req.params.id,
+                actor,
+                requestId: req.id || req.headers['x-request-id'] || null,
+                decisionType: req.body?.decisionType,
+                subjectType: req.body?.subjectType,
+                candidateId: req.body?.candidateId || null,
+                selectedId: req.body?.selectedId || null,
+                reasonCode: req.body?.reasonCode,
+                reasonDetail: req.body?.reasonDetail || null,
+                effectiveAt: req.body?.effectiveAt || null,
+                territoryCode: req.body?.territoryCode || null,
+                useType: req.body?.useType || null,
+                evidenceReferences: Array.isArray(req.body?.evidenceReferences) ? req.body.evidenceReferences : [],
+                sourceReferences: Array.isArray(req.body?.sourceReferences) ? req.body.sourceReferences : [],
+            });
+            const summaries = await loadRightsCaseSummariesPg({ reportIds: [req.params.id] });
+            res.status(result.duplicate ? 200 : 201).json({
+                ok: true,
+                duplicate: Boolean(result.duplicate),
+                decision: result.decision,
+                music_rights: summaries[req.params.id] || null,
+            });
+        } catch (error) {
+            res.status(error.status || 400).json({
+                error: error.message,
+                code: error.code || 'rights_decision_failed',
+            });
+        }
+    }),
+);
+
 // Analyst FK resolution: write rights_owner_org_id or merchant_master_id onto
 // a production report, derive the resolution object, and recompute crm_readiness.
 // This closes the two analyst-owned export blockers (D3) without touching pipeline
 // fields. Returns the updated case so the CRM can apply it without a full refresh.
 router.post('/api/authority-prototype/cases/:id/resolve-field', requireAuth, requirePermission(PORTAL_PERMISSION.AUTHORITY_RESOLVE), asyncRoute(async (req, res) => {
     const { field, value, reason } = req.body || {};
-    const allowedFields = { rights_owner: 'rights_owner_org_id', merchant: 'merchant_master_id' };
+    if (field === 'rights_owner') {
+        return res.status(409).json({
+            error: 'Legacy rights-owner assignment cannot establish ownership. Use a source-backed rights decision.',
+            code: 'source_backed_rights_decision_required',
+        });
+    }
+    const allowedFields = { merchant: 'merchant_master_id' };
     const fkField = allowedFields[field];
     if (!fkField) {
         return res.status(400).json({ error: `field must be one of: ${Object.keys(allowedFields).join(', ')}` });

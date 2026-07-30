@@ -9,6 +9,7 @@ export const CUSTODY_EVENT = Object.freeze({
     SUBMISSION_SEALED: 'ingestion.submission_sealed',
     ARTIFACT_DERIVED: 'derivation.artifact_created',
     REPORT_VERSIONED: 'report.version_created',
+    RIGHTS_EVALUATED: 'report.rights_evaluated',
     GRANT_ISSUED: 'access.grant_issued',
     ACCESS_COMPLETED: 'access.completed',
     HOLD_PLACED: 'retention.hold_placed',

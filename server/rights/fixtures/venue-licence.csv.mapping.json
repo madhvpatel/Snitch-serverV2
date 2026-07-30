@@ -1,0 +1,26 @@
+{
+  "profileVersion": 1,
+  "entityType": "venue_licence",
+  "inputFormat": "csv",
+  "fields": {
+    "licensee.source_licensee_id": { "source": "source_licensee_id", "type": "string", "required": true },
+    "licensee.legal_name": { "source": "licensee_legal_name", "type": "string", "required": true },
+    "licensee.trading_name": { "source": "licensee_trading_name", "type": "string" },
+    "venue.source_venue_id": { "source": "source_venue_id", "type": "string", "required": true },
+    "venue.name": { "source": "venue_name", "type": "string", "required": true },
+    "venue.address": { "source": "venue_address", "type": "string" },
+    "venue.city": { "source": "venue_city", "type": "string" },
+    "venue.postal_code": { "source": "venue_postal_code", "type": "string" },
+    "venue.country_code": { "source": "venue_country_code", "type": "uppercase" },
+    "venue.zone_reference": { "source": "venue_zone_reference", "type": "string" },
+    "licence.source_licence_id": { "source": "source_licence_id", "type": "string", "required": true },
+    "licence.status": { "source": "licence_status", "type": "string", "required": true },
+    "licence.product_code": { "source": "product_code", "type": "string" },
+    "licence.use_type": { "source": "use_type", "type": "string", "default": "public_performance" },
+    "licence.effective_from": { "source": "effective_from", "type": "date" },
+    "licence.effective_through": { "source": "effective_through", "type": "date" },
+    "licence.territories": { "source": "territories", "type": "territory_list", "delimiter": "|" },
+    "licence.scope_notes": { "source": "scope_notes", "type": "string" },
+    "licence.supersedes_source_licence_id": { "source": "supersedes_source_licence_id", "type": "string" }
+  }
+}

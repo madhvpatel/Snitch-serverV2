@@ -46,7 +46,7 @@ export const defaultVenueResolution = () => makeResolution({
 export const defaultRightsOwnerResolution = () => makeResolution({
     owner: RESOLUTION_OWNER.ANALYST,
     status: RESOLUTION_STATUS.PENDING_ANALYST,
-    reason: 'rights_catalog_not_connected',
+    reason: 'legacy_org_scope_not_ownership',
 });
 export const defaultMerchantResolution = () => makeResolution({
     owner: RESOLUTION_OWNER.ANALYST,
@@ -59,12 +59,11 @@ export const defaultMerchantResolution = () => makeResolution({
 // renders this as "potential public performance event requiring rights review."
 export const defaultLicenseVerdict = () => ({
     status: 'not_assessed', // assessed | not_assessed | unknown
-    reason: 'license_registry_not_connected',
+    reason: 'authoritative_licence_source_unavailable',
 });
 
 // FK -> the analyst action label surfaced in crm_readiness.analyst_required_actions
 const FK_TO_ANALYST_ACTION = {
-    rights_owner_org_id: 'resolve_rights_owner',
     merchant_master_id: 'resolve_merchant',
     matched_track_id: 'resolve_track_catalog_link',
     venue_id: 'resolve_venue',
@@ -100,10 +99,27 @@ export const buildCrmReadiness = ({
         }
     }
     return {
-        // Single-report model: a report is reviewable the moment it exists.
-        // Missing analyst fields do not block case-readiness — they are the
-        // analyst's job inside the queue.
-        is_case_ready: true,
+        // Deprecated compatibility field. It must never be interpreted as
+        // operational or legal readiness. The rights-v1 dimensions below are
+        // the only actionability contract.
+        is_case_ready: false,
+        readiness_contract: 'music-rights-v1',
+        evidence_reviewable: true,
+        resolution_complete: false,
+        operations_actionable: false,
+        legal_review_eligible: false,
+        blocking_reason_codes: [
+            'authoritative_rights_source_unavailable',
+            'licence_not_assessed',
+            'human_review_required',
+        ],
+        readiness_dimensions: {
+            recording_identity: 'not_evaluated',
+            sound_recording_rights: 'unresolved',
+            venue_identity: 'not_evaluated',
+            venue_licence: 'not_evaluated',
+            human_review: 'not_evaluated',
+        },
         case_model: 'single_report',
         case_grouping_key: submissionId || null, // D2
         missing_resolution_fields: missing,
@@ -134,9 +150,9 @@ export const deriveResolutionsFromFks = (report) => ({
     venue_resolution: report.venue_id
         ? makeResolution({ owner: RESOLUTION_OWNER.PIPELINE, status: RESOLUTION_STATUS.RESOLVED, reason: 'selected_venue_matched_registry', value: report.venue_id })
         : defaultVenueResolution(),
-    rights_owner_resolution: report.rights_owner_org_id
-        ? makeResolution({ owner: RESOLUTION_OWNER.ANALYST, status: RESOLUTION_STATUS.RESOLVED, reason: 'resolved_by_analyst', value: report.rights_owner_org_id })
-        : defaultRightsOwnerResolution(),
+    // This legacy FK currently scopes a pilot organization. Its presence is
+    // never converted into an ownership or repertoire-control fact.
+    rights_owner_resolution: defaultRightsOwnerResolution(),
     merchant_resolution: report.merchant_master_id
         ? makeResolution({ owner: RESOLUTION_OWNER.ANALYST, status: RESOLUTION_STATUS.RESOLVED, reason: 'resolved_by_analyst', value: report.merchant_master_id })
         : defaultMerchantResolution(),

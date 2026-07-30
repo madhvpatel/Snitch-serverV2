@@ -1,5 +1,12 @@
 # Report Contract (production)
 
+> Music-rights update: the legacy four-FK contract remains for compatibility,
+> but it is not authority for recording identity, ownership, repertoire control,
+> venue licensing, or legal readiness. Migration 010 adds
+> `rights_actionability` and related explicit state fields. The full model and
+> policy boundaries are in
+> [`../docs/music-rights-ppl-framework.md`](../docs/music-rights-ppl-framework.md).
+
 The contract a CRM builds against is the **raw `data.production.reports` row** (snake_case, every field always present). This document defines that shape, the resolution semantics, and the pilot decisions baked in.
 
 Source of truth in code: [`reportContract.js`](reportContract.js) (resolution + readiness logic) and [`productionSchema.js`](productionSchema.js) `makeReport` (the row factory).
@@ -30,13 +37,15 @@ A CRM never has to guess whether a null means "unknown", "not applicable", or "p
 
 | Field | Owner | Pipeline behaviour today |
 |---|---|---|
-| `matched_track_id` | pipeline | attempts ID (ACR), but no catalog link → `unresolved / catalog_not_connected` |
+| `matched_track_id` | pipeline | ambiguous legacy/provider ID; candidate-only and never an internal catalogue FK |
 | `venue_id` | pipeline | attempts registry match in Phase 2 → `resolved` if matched, else `unresolved` |
-| `rights_owner_org_id` | analyst | not faked — `pending_analyst_review / rights_catalog_not_connected` |
+| `rights_owner_org_id` | analyst | legacy field and current pilot organization scope; cannot establish ownership |
 | `merchant_master_id` | analyst | not faked — `pending_analyst_review / merchant_master_not_connected` |
 
-**License** is never called "infringement." Until a registry is wired,
-`license_verdict = { status: "not_assessed", reason: "license_registry_not_connected" }`.
+**Licence** is never called "infringement." Until an active, human-confirmed
+authoritative source is wired, `rights_actionability.operations_actionable` is
+false with `authoritative_licence_source_unavailable` or
+`licence_not_assessed`.
 CRM copy for this state: *"potential public performance event requiring rights review."*
 
 ---
@@ -83,16 +92,36 @@ CRM copy for this state: *"potential public performance event requiring rights r
 ### crm_readiness
 ```jsonc
 {
-  "is_case_ready": true,            // single_report: reviewable as soon as it exists
+  "is_case_ready": false,           // deprecated; never use as an actionability gate
   "case_model": "single_report",
   "case_grouping_key": "<submission_id>",
   "missing_resolution_fields": ["matched_track_id", "rights_owner_org_id", "merchant_master_id"],
-  "analyst_required_actions": ["resolve_rights_owner", "resolve_merchant"]
+  "analyst_required_actions": ["resolve_merchant"],
+  "readiness_contract": "music-rights-v1",
+  "evidence_reviewable": true,
+  "resolution_complete": false,
+  "operations_actionable": false,
+  "legal_review_eligible": false,
+  "blocking_reason_codes": [
+    "authoritative_rights_source_unavailable",
+    "licence_not_assessed",
+    "human_review_required"
+  ],
+  "readiness_dimensions": {
+    "recording_identity": "not_evaluated",
+    "sound_recording_rights": "not_evaluated",
+    "venue_identity": "not_evaluated",
+    "venue_licence": "not_evaluated",
+    "human_review": "not_evaluated"
+  }
 }
 ```
 - `missing_resolution_fields` = every FK whose resolution status ≠ `resolved` (pipeline- AND analyst-owned).
-- `analyst_required_actions` = only the **analyst-owned** gaps → these populate the reviewer's worklist.
-- `is_case_ready` stays `true` even with missing fields; the analyst resolves the rest inside the queue.
+- `is_case_ready` is deprecated and remains false.
+- `rights_actionability` on the report is the complete deterministic evaluation
+  payload. `operations_actionable` is true only after authoritative,
+  effective, territory/use-scoped source records and all human decisions pass.
+- No LLM or provider metadata contributes an authoritative state.
 
 ---
 
@@ -121,6 +150,10 @@ Emitted on every report as: `matched_track_resolution`, `venue_resolution`, `rig
 
 ### Keeping `crm_readiness` honest (for the disposition write-path)
 
-`crm_readiness` is **derived** from the four resolution objects — it is not independently authoritative. Any code path that changes a resolution after creation **must recompute it**, or `missing_resolution_fields` / `analyst_required_actions` will go stale. Use `recomputeCrmReadiness(report)` from `reportContract.js`. This matters most for the upcoming CRM disposition endpoint: when an analyst resolves `rights_owner_org_id` / `merchant_master_id`, set the FK, update its resolution object (`deriveResolutionsFromFks` or a manual `resolved` object), then call `recomputeCrmReadiness`.
+Legacy `crm_readiness` fields are derived for compatibility. Music-rights
+decisions must use `recordRightsAnalystDecisionPg`, which appends the decision,
+re-evaluates explicit readiness dimensions, writes `rights_actionability`,
+records an immutable report version, and appends a custody event. The legacy
+`resolve-field` path cannot resolve a rights owner.
 
 > The backend emits reports that are **incomplete in known places, but never ambiguous.** A CRM can safely build review queues, filters, and analyst workflows on this contract.

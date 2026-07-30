@@ -1,0 +1,13 @@
+{
+  "sourceKey": "fictional-rights-fixture",
+  "displayName": "Fictional Rights Test Fixture",
+  "sourceClass": "test_fixture",
+  "ownerOrgId": null,
+  "authorityScopes": [],
+  "jurisdictionCodes": [],
+  "policyConfirmation": {
+    "fixtureOnly": true,
+    "notPplData": true,
+    "notForProduction": true
+  }
+}

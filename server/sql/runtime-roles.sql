@@ -47,6 +47,28 @@ GRANT SELECT ON
     user_sims, enrollment_challenges,
     pilot_organizations
 TO snitch_worker_runtime;
+
+-- Rights catalogue configuration/import/publication is performed only by the
+-- migration/operations owner. Runtime roles can read published source records;
+-- only the API can append candidates, analyst decisions and evaluations.
+GRANT SELECT ON
+    rights_data_sources, rights_mapping_profiles, rights_import_batches,
+    rights_import_raw_rows, rights_catalogue_versions,
+    rights_catalogue_publication_events, rights_recordings,
+    rights_recording_versions, rights_recording_identifiers, rights_works,
+    rights_work_versions, rights_work_identifiers, rights_recording_work_links,
+    rights_parties, rights_party_versions, rights_recording_credits,
+    rights_territories, rights_mandates, rights_mandate_territories,
+    rights_licensees, rights_licensee_versions, rights_venue_records,
+    rights_venue_versions, rights_licences, rights_licence_versions,
+    rights_licence_venues, rights_licence_territories,
+    rights_resolution_candidates, rights_analyst_decisions,
+    rights_report_evaluations
+TO snitch_api_runtime, snitch_worker_runtime;
+GRANT INSERT ON
+    rights_resolution_candidates, rights_analyst_decisions,
+    rights_report_evaluations
+TO snitch_api_runtime;
 GRANT SELECT, INSERT, UPDATE ON
     processing_jobs, pipeline_outbox, service_heartbeats
 TO snitch_worker_runtime;
@@ -75,6 +97,28 @@ REVOKE UPDATE, DELETE ON
     evidence_access_grants, evidence_access_events, evidence_legal_hold_events,
     trusted_timestamp_receipts, evidence_exports
 FROM snitch_api_runtime, snitch_worker_runtime;
+
+REVOKE INSERT, UPDATE, DELETE ON
+    rights_data_sources, rights_mapping_profiles, rights_import_batches,
+    rights_import_raw_rows, rights_catalogue_versions,
+    rights_catalogue_publication_events,
+    rights_recordings, rights_recording_versions, rights_recording_identifiers,
+    rights_works, rights_work_versions, rights_work_identifiers,
+    rights_recording_work_links, rights_parties, rights_party_versions,
+    rights_recording_credits, rights_territories,
+    rights_mandates, rights_mandate_territories,
+    rights_licensees, rights_licensee_versions, rights_venue_records,
+    rights_venue_versions, rights_licences, rights_licence_versions,
+    rights_licence_venues, rights_licence_territories
+FROM snitch_api_runtime, snitch_worker_runtime;
+REVOKE INSERT, UPDATE, DELETE ON
+    rights_resolution_candidates, rights_analyst_decisions,
+    rights_report_evaluations
+FROM snitch_worker_runtime;
+REVOKE UPDATE, DELETE ON
+    rights_resolution_candidates, rights_analyst_decisions,
+    rights_report_evaluations
+FROM snitch_api_runtime;
 
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO snitch_api_runtime, snitch_worker_runtime;
 

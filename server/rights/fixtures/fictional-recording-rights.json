@@ -1,0 +1,40 @@
+[
+  {
+    "source_recording_id": "REC-JSON-FIC-001",
+    "recording_title": "Fictional JSON Song",
+    "version_title": "Original",
+    "primary_artist": "Fictional JSON Artist",
+    "performer_id": "PER-JSON-FIC-001",
+    "performer_name": "Fictional JSON Artist",
+    "isrc": "ZZFIC2600101",
+    "rights_party_id": "PTY-JSON-FIC-001",
+    "rights_party_name": "Fictional JSON Rights Party",
+    "rights_party_type": "rights_owner",
+    "source_mandate_id": "MAN-JSON-FIC-001",
+    "rights_layer": "sound_recording",
+    "mandate_role": "owner",
+    "share_percent": 100,
+    "territories": "IN",
+    "effective_from": "2026-01-01",
+    "effective_through": "2026-12-31",
+    "mandate_status": "active"
+  },
+  {
+    "source_recording_id": "REC-JSON-FIC-002",
+    "recording_title": "Fictional JSON Song Without ISRC",
+    "primary_artist": "Fictional JSON Artist Two",
+    "performer_id": "PER-JSON-FIC-002",
+    "performer_name": "Fictional JSON Artist Two",
+    "rights_party_id": "PTY-JSON-FIC-002",
+    "rights_party_name": "Fictional JSON Rights Party Two",
+    "rights_party_type": "representative",
+    "source_mandate_id": "MAN-JSON-FIC-002",
+    "rights_layer": "sound_recording",
+    "mandate_role": "mandated_representative",
+    "share_percent": 100,
+    "territories": "IN",
+    "effective_from": "2026-01-01",
+    "effective_through": "2026-12-31",
+    "mandate_status": "active"
+  }
+]

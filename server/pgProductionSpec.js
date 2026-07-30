@@ -145,7 +145,11 @@ export const TABLES = {
             merchant_resolution: 'jsonb', license_verdict: 'jsonb', case_grouping_key: 'scalar',
             crm_readiness: 'jsonb', ai_review_brief: 'jsonb', audio_deconstruction: 'jsonb',
             frame_asset_ids: 'array', report_evidence_hash: 'scalar', report_evidence_version: 'scalar',
-            assertion_provenance: 'jsonb', created_at: 'scalar', updated_at: 'scalar',
+            assertion_provenance: 'jsonb', resolved_recording_id: 'scalar',
+            recording_catalogue_version_id: 'scalar', recording_resolution_state: 'scalar',
+            repertoire_resolution_state: 'scalar', venue_licence_resolution_state: 'scalar',
+            rights_actionability: 'jsonb', rights_evaluated_at: 'scalar',
+            created_at: 'scalar', updated_at: 'scalar',
         },
     },
     processing_jobs: {
@@ -218,6 +222,15 @@ export const NOT_NULL_DEFAULTS = {
         export_status: 'not_exported', processing_stage: 'quick_id', space_class: 'NEEDS_REVIEW',
         matched_track_resolution: {}, venue_resolution: {}, rights_owner_resolution: {},
         merchant_resolution: {}, license_verdict: {},
+        recording_resolution_state: 'not_evaluated', repertoire_resolution_state: 'not_evaluated',
+        venue_licence_resolution_state: 'not_evaluated', rights_actionability: {
+            framework_version: 1,
+            evidence_reviewable: false,
+            resolution_complete: false,
+            operations_actionable: false,
+            legal_review_eligible: false,
+            blocking_reason_codes: ['authoritative_rights_source_unavailable', 'licence_not_assessed'],
+        },
     },
     processing_jobs: { provider: 'internal', status: 'pending', attempt: 1, stage_version: 1, attempt_count: 0 },
 };

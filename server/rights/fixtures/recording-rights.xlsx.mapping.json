@@ -1,0 +1,22 @@
+{
+  "profileVersion": 1,
+  "entityType": "recording_rights",
+  "inputFormat": "xlsx",
+  "fields": {
+    "recording.source_recording_id": { "source": "source_recording_id", "type": "string", "required": true },
+    "recording.title": { "source": "recording_title", "type": "string", "required": true },
+    "recording.version_title": { "source": "version_title", "type": "string" },
+    "recording.primary_artist": { "source": "primary_artist", "type": "string" },
+    "recording.isrc": { "source": "isrc", "type": "isrc" },
+    "party.source_party_id": { "source": "rights_party_id", "type": "string" },
+    "party.display_name": { "source": "rights_party_name", "type": "string" },
+    "mandate.source_mandate_id": { "source": "source_mandate_id", "type": "string" },
+    "mandate.rights_layer": { "source": "rights_layer", "type": "string", "default": "sound_recording" },
+    "mandate.role": { "source": "mandate_role", "type": "string" },
+    "mandate.share_percent": { "source": "share_percent", "type": "decimal" },
+    "mandate.territories": { "source": "territories", "type": "territory_list", "delimiter": "|" },
+    "mandate.effective_from": { "source": "effective_from", "type": "date" },
+    "mandate.effective_through": { "source": "effective_through", "type": "date" },
+    "mandate.status": { "source": "mandate_status", "type": "string", "default": "active" }
+  }
+}

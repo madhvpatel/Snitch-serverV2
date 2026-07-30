@@ -159,19 +159,18 @@ const buildCaseNarrative = ({ submission, report, venueDelta, venueAttrStatus })
                     : { id: 'venue', tone: 'amber', label: 'Unresolved', text: 'Venue identity is unresolved.' }
     );
 
-    lines.push(report.crm_readiness?.is_case_ready
-        ? { id: 'reviewable', tone: 'green', label: 'Reviewable', text: 'The case is reviewable.' }
-        : { id: 'reviewable', tone: 'red', label: 'Blocked', text: 'The case is not yet reviewable.' });
+    const actionability = report.rights_actionability || {};
+    const evidenceReviewable = actionability.evidence_reviewable === true;
+    lines.push(evidenceReviewable
+        ? { id: 'reviewable', tone: 'green', label: 'Reviewable', text: 'The evidence is available for analyst review.' }
+        : { id: 'reviewable', tone: 'red', label: 'Blocked', text: 'The evidence is not yet reviewable.' });
 
-    // Export gate: analyst-owned gaps + license ONLY — deliberately excludes
-    // matched_track_id (pipeline-owned per D3, not an analyst export blocker).
-    const gateLabels = { resolve_rights_owner: 'ownership', resolve_merchant: 'merchant' };
-    const blockers = (report.crm_readiness?.analyst_required_actions || [])
-        .map((action) => gateLabels[action]).filter(Boolean);
-    if (report.license_verdict?.status !== 'assessed') blockers.push('license');
-    lines.push(blockers.length
-        ? { id: 'export', tone: 'amber', label: 'Not ready', text: `It is not export-ready because ${joinWithAnd(blockers)} checks are unresolved.`, blockers }
-        : { id: 'export', tone: 'green', label: 'Ready', text: 'It is export-ready.', blockers: [] });
+    const blockers = Array.isArray(actionability.blocking_reason_codes)
+        ? actionability.blocking_reason_codes
+        : ['authoritative_rights_source_unavailable', 'licence_not_assessed'];
+    lines.push(actionability.operations_actionable === true
+        ? { id: 'rights-actionability', tone: 'green', label: 'Operationally actionable', text: 'All configured technical rights and licence gates passed human review.', blockers: [] }
+        : { id: 'rights-actionability', tone: 'amber', label: 'Not actionable', text: `Rights actionability is blocked by ${joinWithAnd(blockers)}.`, blockers });
 
     return lines;
 };
@@ -321,7 +320,7 @@ export const buildProductionAuthorityCase = (req, data, report) => {
 
     const songResolved = Boolean(report.title) && report.title !== 'Unknown Track';
     const labelResolved = Boolean(report.label) && report.label !== 'Unknown Label';
-    const rightsResolved = report.rights_owner_resolution?.status === 'resolved';
+    const rightsResolved = report.rights_actionability?.dimensions?.sound_recording_rights === 'authoritative';
     const sigVerified = submission?.signature_status === 'signed_and_verified';
     const trackHasGps = Number(submission?.gps_track_analysis?.pointCount || 0) >= 2;
     // Compute the venue delta + AI-summary enrichment ONCE so every brief
@@ -405,7 +404,7 @@ export const buildProductionAuthorityCase = (req, data, report) => {
             labelOwner: labelResolved ? report.label : '',
             isrc: report.isrc || '',
             upc: report.upc || '',
-            rightsAssociation: rightsResolved ? (report.rights_org || 'Resolved') : 'Pending analyst review',
+            rightsAssociation: rightsResolved ? 'Authoritative source confirmed' : 'Unresolved',
         },
         absoluteProof: {
             smallVideoUrl: videoUrl,
@@ -462,6 +461,18 @@ export const buildProductionAuthorityCase = (req, data, report) => {
             space_class: report.space_class,
             license_verdict: report.license_verdict || null,
             crm_readiness: report.crm_readiness || null,
+            music_rights: {
+                framework_version: 1,
+                actionability: report.rights_actionability || null,
+                candidates: [],
+                mandates: [],
+                licences: [],
+                analyst_decisions: [],
+                provenance: report.rights_evaluated_at ? {
+                    evaluated_at: report.rights_evaluated_at,
+                } : null,
+                policy_note: 'Technical readiness only. No ownership, licence, infringement, liability or legal conclusion.',
+            },
             ai_review_brief: brief,
             venue_delta: venueDelta,
             narrative,
