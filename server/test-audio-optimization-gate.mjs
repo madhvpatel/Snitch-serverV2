@@ -136,6 +136,35 @@ assert.equal(normalizeAudioSourceReview({
     correctionReasonCode: 'wrong_emitter',
     evidenceBasis: ['blurred_frame'],
 }).blinded, true);
+const labelledClip = normalizeAudioSourceReview({
+    acousticEmitter: 'pa_system',
+    contentOrigin: 'recorded_music',
+    correctionReasonCode: 'prediction_correct',
+    evidenceBasis: ['audio'],
+    sourceAssetId: 'asset-evaluation-music',
+    clipWindowStartMs: 1200,
+    clipWindowEndMs: 4600,
+    blinded: false,
+});
+assert.equal(labelledClip.sourceAssetId, 'asset-evaluation-music');
+assert.equal(labelledClip.clipWindowStartMs, 1200);
+assert.equal(labelledClip.clipWindowEndMs, 4600);
+assert.equal(labelledClip.blinded, false);
+assert.throws(() => normalizeAudioSourceReview({
+    acousticEmitter: 'pa_system',
+    contentOrigin: 'recorded_music',
+    correctionReasonCode: 'prediction_correct',
+    evidenceBasis: ['audio'],
+    clipWindowStartMs: 4600,
+    clipWindowEndMs: 1200,
+}), /end must be after/i);
+assert.throws(() => normalizeAudioSourceReview({
+    acousticEmitter: 'pa_system',
+    contentOrigin: 'recorded_music',
+    correctionReasonCode: 'prediction_correct',
+    evidenceBasis: ['audio'],
+    clipWindowStartMs: 1200,
+}), /provided together/i);
 
 const samples = new Float32Array(44_100 * 2);
 for (let index = 0; index < samples.length; index += 1) samples[index] = Math.sin(index / 30) * 0.2;
@@ -311,11 +340,25 @@ for (const required of [
     'deny_audio_source_reviews_mutation',
     'audio_capture_cost_summary',
 ]) assert.match(migration, new RegExp(required));
+const evaluationClipMigration = await read('./migrations/012_audio_source_evaluation_clips.sql');
+assert.doesNotMatch(evaluationClipMigration, /\b(?:DROP|TRUNCATE)\b/i);
+for (const required of [
+    'source_asset_id',
+    'clip_window_start_ms',
+    'clip_window_end_ms',
+    'audio_source_reviews_clip_window_check',
+]) assert.match(evaluationClipMigration, new RegExp(required));
+const evaluationClipPairMigration = await read('./migrations/013_audio_source_evaluation_clip_pair.sql');
+assert.doesNotMatch(evaluationClipPairMigration, /\b(?:DROP|TRUNCATE)\b/i);
+assert.match(evaluationClipPairMigration, /audio_source_reviews_clip_pair_check/);
+assert.match(evaluationClipPairMigration, /clip_window_start_ms IS NOT NULL/);
+assert.match(evaluationClipPairMigration, /clip_window_end_ms IS NOT NULL/);
 
 const pipelineSource = await read('./pipeline/index.js');
 const queueSource = await read('./jobQueue.js');
 const identitySource = await read('./services/audioIdentity.js');
 const provenanceSource = await read('./evidence/provenance.js');
+const rightsRepositorySource = await read('./rights/resolutionRepository.js');
 assert.match(pipelineSource, /AUTO_ADVANCED \?\? 'false'/);
 assert.match(queueSource, /AUTO_ADVANCED \?\? 'false'/);
 assert.doesNotMatch(queueSource, /identified:\\s*10 \\* 60/);
@@ -324,5 +367,10 @@ assert.match(identitySource, /rights_org: null/);
 assert.doesNotMatch(identitySource, /enrichMetadataWithAI/);
 assert.match(provenanceSource, /audio_identity_candidates/);
 assert.match(provenanceSource, /audio_calibrated_probability: ASSERTION_PROVENANCE\.UNRESOLVED/);
+assert.doesNotMatch(
+    rightsRepositorySource,
+    /const \[candidates,\s*decisions,\s*mandates,\s*licences\]\s*=\s*await Promise\.all/,
+    'transaction-client rights reads must remain sequential for pg@9',
+);
 
 console.log('audio DSP & ML optimization gate: PASS');

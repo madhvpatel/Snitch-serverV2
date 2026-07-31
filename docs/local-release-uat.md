@@ -24,7 +24,7 @@ The local PostGIS container is deliberately split into three databases:
 
 - `snitch_neon_snapshot`: untouched restore of the source Neon snapshot at
   migrations 001–007.
-- `snitch_local`: engineering clone with migrations 008–011 applied.
+- `snitch_local`: engineering clone with migrations 008–013 applied.
 - `snitch_local_uat`: disposable copy used for end-to-end tests.
 
 The UAT copy neutralizes old `pending`/`running` application jobs and live
@@ -84,3 +84,45 @@ amplitude does not prove distance or speaker identity because gain control,
 reverberation, occlusion, and phone orientation alter loudness. Automatic
 source localization requires additional calibrated spatial evidence and must
 remain analyst-confirmed.
+
+The main case-review wizard now renders the raw and isolated-song envelopes in
+Video Proofing. Both lanes seek the same video playhead, and isolated mode keeps
+the video visible while a separate stem plays in sync. The strongest measured
+window can be saved as a human-labelled evaluation clip. Migration 012 adds the
+source asset and start/end milliseconds to the immutable `audio_source_reviews`
+fact, so later accuracy work can compare predictions with the exact evidence an
+analyst reviewed. Migration 013 strengthens the database constraint so clip
+bounds must either both be present or both be absent.
+
+For local PostgreSQL clones, new objects remain in `data/private-objects`.
+Previously migrated rows may still point at bytes in `data/assets`; the local
+object adapter has a read-only fallback for those authorized legacy objects.
+Production object storage is unaffected.
+
+## PostgreSQL client warning
+
+The authority cases read used to start four rights-summary queries concurrently
+on the same transaction client. `pg@8` emitted a deprecation warning and
+continued; `pg@9` will reject that pattern. Those reads are now intentionally
+ordered. Parallel pool queries remain valid because the pool can assign
+different clients.
+
+The remaining startup warnings seen under `NODE_OPTIONS=--trace-deprecation`
+come from third-party `punycode` and Swagger `url.parse()` usage. They are
+separate dependency debt; neither is the fixed concurrent-query warning.
+
+## CRM module and bundle boundary
+
+`App.tsx` previously exceeded Babel's 500 KB transform threshold, and the
+production build emitted one 1.21 MB JavaScript bundle. The measured-media
+review, venue list, and backend-analysis controls now live in focused
+components. The audio review is loaded only when the wizard reaches Video
+Proofing, and map, chart, motion, and drag/drop dependencies build as separate
+chunks. The obsolete authority evidence package and unused raw-video panel were
+removed.
+
+The verified production output now has a 474 KB main chunk and a 16.75 KB lazy
+measured-media chunk; no generated JavaScript chunk crosses Vite's 500 KB
+warning threshold. `App.tsx` is below Babel's transform threshold as well. This
+is a meaningful first module boundary, not a claim that the remaining CRM
+screen should never be decomposed further.

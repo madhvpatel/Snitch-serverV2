@@ -734,12 +734,14 @@ const loadSummaryWithClient = async (client, reportId) => {
         'SELECT rights_actionability FROM reports WHERE id = $1',
         [reportId],
     )).rows[0] || null;
-    const [candidates, decisions, mandates, licences] = await Promise.all([
-        loadCandidates(client, reportId),
-        latestDecisions(client, reportId),
-        loadMandates(client, reportId),
-        loadLicences(client, reportId),
-    ]);
+    // A transaction owns one pg Client. Queries on that client must remain
+    // ordered: pg@8 only warns when client.query() overlaps, while pg@9 will
+    // reject the pattern. Pool-level reads may run in parallel; transaction
+    // client reads may not.
+    const candidates = await loadCandidates(client, reportId);
+    const decisions = await latestDecisions(client, reportId);
+    const mandates = await loadMandates(client, reportId);
+    const licences = await loadLicences(client, reportId);
     const actionability = evaluation?.evaluation_payload || report?.rights_actionability || null;
     return {
         framework_version: 1,

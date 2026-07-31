@@ -22,6 +22,14 @@ const EVIDENCE_BASIS = new Set([
 ]);
 
 const stringValue = (value) => typeof value === 'string' ? value.trim() : '';
+const optionalNonNegativeInteger = (value, label) => {
+    if (value == null || value === '') return null;
+    const parsed = Number(value);
+    if (!Number.isSafeInteger(parsed) || parsed < 0) {
+        throw new Error(`${label} must be a non-negative integer`);
+    }
+    return parsed;
+};
 
 export const normalizeAudioSourceReview = (input = {}) => {
     const acousticEmitter = stringValue(input.acousticEmitter ?? input.acoustic_emitter);
@@ -53,6 +61,21 @@ export const normalizeAudioSourceReview = (input = {}) => {
     if (needsCorroboration && !hasVisualOrLabelEvidence) {
         throw new Error('Television/live labels require visual, capture-label, or analyst evidence');
     }
+    const sourceAssetId = stringValue(input.sourceAssetId ?? input.source_asset_id) || null;
+    const clipWindowStartMs = optionalNonNegativeInteger(
+        input.clipWindowStartMs ?? input.clip_window_start_ms,
+        'Clip window start',
+    );
+    const clipWindowEndMs = optionalNonNegativeInteger(
+        input.clipWindowEndMs ?? input.clip_window_end_ms,
+        'Clip window end',
+    );
+    if ((clipWindowStartMs == null) !== (clipWindowEndMs == null)) {
+        throw new Error('Clip window start and end must be provided together');
+    }
+    if (clipWindowStartMs != null && clipWindowEndMs <= clipWindowStartMs) {
+        throw new Error('Clip window end must be after its start');
+    }
 
     return {
         acousticEmitter,
@@ -62,6 +85,9 @@ export const normalizeAudioSourceReview = (input = {}) => {
         correctionNote: stringValue(input.correctionNote ?? input.correction_note).slice(0, 1000) || null,
         blinded: input.blinded !== false,
         reviewRound: Math.max(1, Number(input.reviewRound ?? input.review_round ?? 1) || 1),
+        sourceAssetId,
+        clipWindowStartMs,
+        clipWindowEndMs,
     };
 };
 
@@ -104,9 +130,10 @@ export const recordAudioSourceReviewPg = async ({
                 id, report_id, submission_id, reviewer_id, reviewer_org_id,
                 acoustic_emitter, content_origin, evidence_basis,
                 correction_reason_code, correction_note, blinded, review_round,
-                predicted_snapshot, request_id, idempotency_key
+                predicted_snapshot, request_id, idempotency_key,
+                source_asset_id, clip_window_start_ms, clip_window_end_ms
              ) VALUES (
-                $1,$2,$3,$4,$5,$6,$7,$8::text[],$9,$10,$11,$12,$13::jsonb,$14,$15
+                $1,$2,$3,$4,$5,$6,$7,$8::text[],$9,$10,$11,$12,$13::jsonb,$14,$15,$16,$17,$18
              )
              ON CONFLICT (idempotency_key) DO NOTHING
              RETURNING *`,
@@ -126,6 +153,9 @@ export const recordAudioSourceReviewPg = async ({
                 JSON.stringify(predictedSnapshot),
                 requestId,
                 stableIdempotencyKey,
+                normalized.sourceAssetId,
+                normalized.clipWindowStartMs,
+                normalized.clipWindowEndMs,
             ],
         );
         if (result.rows[0]) return result.rows[0];
@@ -146,7 +176,8 @@ export const exportAudioSourceReviewsPg = async ({ reviewerOrgId = null, platfor
             asr.id, asr.report_id, asr.submission_id,
             asr.acoustic_emitter, asr.content_origin, asr.evidence_basis,
             asr.correction_reason_code, asr.blinded, asr.review_round,
-            asr.predicted_snapshot, asr.created_at
+            asr.predicted_snapshot, asr.source_asset_id,
+            asr.clip_window_start_ms, asr.clip_window_end_ms, asr.created_at
          FROM audio_source_reviews asr
          WHERE $1::boolean OR asr.reviewer_org_id = $2
          ORDER BY asr.created_at, asr.id`,

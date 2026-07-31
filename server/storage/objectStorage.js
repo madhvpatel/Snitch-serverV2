@@ -55,16 +55,32 @@ const hashFile = async (filePath) => {
 };
 
 class LocalPrivateObjectStorage {
-    constructor(root = process.env.SNITCH_PRIVATE_OBJECT_DIR || path.join(DATA_DIR, 'private-objects')) {
+    constructor(
+        root = process.env.SNITCH_PRIVATE_OBJECT_DIR || path.join(DATA_DIR, 'private-objects'),
+        legacyRoot = path.join(DATA_DIR, 'assets'),
+    ) {
         this.provider = 'local-private';
         this.bucket = null;
         this.root = path.resolve(root);
+        // PostgreSQL backfills retained legacy object_key values while their
+        // bytes remained under data/assets. New writes stay in private-objects;
+        // this second root is a read-only compatibility seam for those already
+        // authorized, migrated assets.
+        this.legacyRoot = legacyRoot ? path.resolve(legacyRoot) : null;
+    }
+
+    resolveFrom(root, key) {
+        const absolute = path.resolve(root, normalizeKey(key));
+        if (!absolute.startsWith(`${root}${path.sep}`)) throw new Error('Invalid private object path');
+        return absolute;
     }
 
     resolve(key) {
-        const absolute = path.resolve(this.root, normalizeKey(key));
-        if (!absolute.startsWith(`${this.root}${path.sep}`)) throw new Error('Invalid private object path');
-        return absolute;
+        return this.resolveFrom(this.root, key);
+    }
+
+    resolveLegacy(key) {
+        return this.legacyRoot ? this.resolveFrom(this.legacyRoot, key) : null;
     }
 
     async putFile({ key, sourcePath, contentType }) {
@@ -98,14 +114,22 @@ class LocalPrivateObjectStorage {
     }
 
     async head(key) {
-        const stats = await fsp.stat(this.resolve(key)).catch(() => null);
+        let stats = await fsp.stat(this.resolve(key)).catch(() => null);
+        if (!stats?.isFile()) {
+            const legacyPath = this.resolveLegacy(key);
+            stats = legacyPath ? await fsp.stat(legacyPath).catch(() => null) : null;
+        }
         return stats?.isFile() ? { sizeBytes: stats.size } : null;
     }
 
     async materialize(key) {
-        const filePath = this.resolve(key);
-        const stats = await fsp.stat(filePath);
-        if (!stats.isFile()) throw new Error('Private object not found');
+        let filePath = this.resolve(key);
+        let stats = await fsp.stat(filePath).catch(() => null);
+        if (!stats?.isFile()) {
+            filePath = this.resolveLegacy(key);
+            stats = filePath ? await fsp.stat(filePath).catch(() => null) : null;
+        }
+        if (!stats?.isFile() || !filePath) throw new Error('Private object not found');
         return { filePath, cleanup: async () => {} };
     }
 }

@@ -9,9 +9,10 @@ import {
 } from './storage/objectStorage.js';
 
 const tempRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'snitch-private-storage-test-'));
+const legacyRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'snitch-legacy-storage-test-'));
 
 try {
-    const storage = new objectStorageInternals.LocalPrivateObjectStorage(tempRoot);
+    const storage = new objectStorageInternals.LocalPrivateObjectStorage(tempRoot, legacyRoot);
     const key = buildDeterministicObjectKey({
         kind: 'derived-audio',
         assetId: 'asset-test-1',
@@ -32,6 +33,15 @@ try {
     const materialized = await storage.materialize(key);
     assert.deepEqual(await fsp.readFile(materialized.filePath), body);
     await materialized.cleanup();
+
+    const legacyKey = 'audio-stem/legacy-evidence.wav';
+    const legacyBody = Buffer.from('migrated local evidence fixture');
+    await fsp.mkdir(path.dirname(path.join(legacyRoot, legacyKey)), { recursive: true });
+    await fsp.writeFile(path.join(legacyRoot, legacyKey), legacyBody);
+    assert.deepEqual(await storage.head(legacyKey), { sizeBytes: legacyBody.length });
+    const legacyMaterialized = await storage.materialize(legacyKey);
+    assert.equal(legacyMaterialized.filePath, path.join(legacyRoot, legacyKey));
+    assert.deepEqual(await fsp.readFile(legacyMaterialized.filePath), legacyBody);
 
     await assert.rejects(
         storage.putBuffer({ key, buffer: Buffer.from('different'), contentType: 'audio/wav' }),
@@ -66,4 +76,5 @@ try {
     console.log('private object storage adapters: PASS');
 } finally {
     await fsp.rm(tempRoot, { recursive: true, force: true });
+    await fsp.rm(legacyRoot, { recursive: true, force: true });
 }
