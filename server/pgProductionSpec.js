@@ -132,6 +132,10 @@ export const TABLES = {
         columns: {
             id: 'scalar', reference: 'scalar', submission_id: 'scalar', venue_id: 'scalar',
             place_provider_id: 'scalar', matched_track_id: 'scalar', matched_track_confidence: 'scalar',
+            matched_track_provider_score: 'scalar', matched_track_dsp_ranking_score: 'scalar',
+            matched_track_calibrated_probability: 'scalar', audio_score_contract_version: 'scalar',
+            audio_identity_candidates: 'jsonb', selected_audio_candidate_id: 'scalar',
+            audio_candidate_conflict: 'scalar', audio_escalation_policy: 'jsonb',
             isrc: 'scalar', upc: 'scalar', musicbrainz_id: 'scalar',
             rights_owner_org_id: 'scalar', rights_type: 'scalar', title: 'scalar', artist: 'scalar',
             label: 'scalar', rights_org: 'scalar', forensic_summary: 'scalar', device_trust_band: 'scalar',
@@ -220,6 +224,10 @@ export const NOT_NULL_DEFAULTS = {
     reports: {
         matched_track_confidence: 0, device_trust_band: 'unscored', analyst_status: 'unreviewed',
         export_status: 'not_exported', processing_stage: 'quick_id', space_class: 'NEEDS_REVIEW',
+        matched_track_provider_score: null, matched_track_dsp_ranking_score: null,
+        matched_track_calibrated_probability: null, audio_score_contract_version: 'audio-score-v1',
+        audio_identity_candidates: [], selected_audio_candidate_id: null,
+        audio_candidate_conflict: false, audio_escalation_policy: {},
         matched_track_resolution: {}, venue_resolution: {}, rights_owner_resolution: {},
         merchant_resolution: {}, license_verdict: {},
         recording_resolution_state: 'not_evaluated', repertoire_resolution_state: 'not_evaluated',
@@ -239,7 +247,8 @@ export const NOT_NULL_DEFAULTS = {
 // strings (numeric / bigint). Used by the restore/parity transform.
 export const NUMERIC_COLUMNS = new Set([
     'duration_seconds', 'file_size', 'size_bytes', 'total_rewards_inr',
-    'matched_track_confidence',
+    'matched_track_confidence', 'matched_track_provider_score',
+    'matched_track_dsp_ranking_score', 'matched_track_calibrated_probability',
 ]);
 
 export const buildValue = (row, column, type, tableDefaults = {}) => {

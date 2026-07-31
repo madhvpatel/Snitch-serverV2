@@ -35,7 +35,8 @@ export const DLQ_ADVANCED = 'advanced-processing-dlq';
 
 // Mirrors index.js's AUTO_ADVANCED (same env var, same default) — parsed here
 // too because index.js imports this module and a reverse import would cycle.
-const AUTO_ADVANCED = String(process.env.AUTO_ADVANCED ?? 'true').toLowerCase() !== 'false';
+const AUTO_ADVANCED = String(process.env.AUTO_ADVANCED ?? 'false').toLowerCase() === 'true';
+const AUTO_ADVANCED_POLICY_APPROVED = String(process.env.AUTO_ADVANCED_POLICY_APPROVED ?? 'false').toLowerCase() === 'true';
 
 const RECONCILE_INTERVAL_MS = Number(process.env.RECONCILE_INTERVAL_MS || 5 * 60 * 1000);
 // How long a submission may sit in a transient status before the reconciler
@@ -43,7 +44,6 @@ const RECONCILE_INTERVAL_MS = Number(process.env.RECONCILE_INTERVAL_MS || 5 * 60
 const STALLED_AFTER_MS = {
     stored: 5 * 60 * 1000,        // finalized but quick-id never started
     identifying: 10 * 60 * 1000,  // crashed mid-quick-id
-    identified: 10 * 60 * 1000,   // quick-id done but the advanced chain was lost
     needs_advanced: 10 * 60 * 1000,
     processing: 45 * 60 * 1000,   // crashed mid-advanced (Demucs runs are minutes)
 };
@@ -253,10 +253,13 @@ export const runReconcilerOnce = async () => {
                 await enqueueQuickId(submission.id);
             }
             requeued.quick_id += 1;
-        } else if (AUTO_ADVANCED) {
-            // identified / needs_advanced / processing → the advanced pass
-            // either never ran or died mid-run. Skipped when AUTO_ADVANCED=false:
-            // that flag means Phase 2 is a deliberate manual/cost decision.
+        } else if (
+            submission.status === 'processing'
+            || (submission.status === 'needs_advanced' && AUTO_ADVANCED && AUTO_ADVANCED_POLICY_APPROVED)
+        ) {
+            // Recover an already-authorized in-progress run regardless of the
+            // current feature flag. New automatic escalation requires both
+            // explicit flags and never targets a successfully identified row.
             if (getStoreDriver() === 'pg') {
                 await ensurePipelineIntentPg({ submissionId: submission.id, stage: 'advanced', forceNewVersion: false, requeue: true });
             } else {

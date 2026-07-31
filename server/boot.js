@@ -109,6 +109,34 @@ export function validateProductionSecurityConfig(env = process.env) {
     if (!['local', 'replicate'].includes(String(env.DEMUCS_BACKEND || 'local').toLowerCase())) {
         throw new Error('Refusing to start in production with an unsupported DEMUCS_BACKEND.');
     }
+    const autoAdvanced = String(env.AUTO_ADVANCED || 'false').toLowerCase() === 'true';
+    const autoAdvancedApproved = String(env.AUTO_ADVANCED_POLICY_APPROVED || 'false').toLowerCase() === 'true';
+    if (autoAdvanced && !autoAdvancedApproved) {
+        throw new Error('Refusing automatic advanced audio processing without AUTO_ADVANCED_POLICY_APPROVED=true.');
+    }
+    const boundedPositive = (name, max) => {
+        const value = Number(env[name]);
+        if (!Number.isInteger(value) || value < 1 || value > max) {
+            throw new Error(`Refusing to start in production without a bounded ${name} (1-${max}).`);
+        }
+    };
+    boundedPositive('AUDIO_QUICK_ACR_MAX_CALLS', 2);
+    boundedPositive('AUDIO_LIGHTWEIGHT_ACR_MAX_CALLS', 2);
+    boundedPositive('AUDIO_ADVANCED_ACR_MAX_CALLS', 4);
+    boundedPositive('AUDIO_ACR_MAX_CALLS_PER_DAY', 100000);
+    boundedPositive('DEMUCS_MAX_CALLS_PER_SUBMISSION_PER_DAY', 1);
+    boundedPositive('DEMUCS_MAX_CALLS_PER_DAY', 10000);
+    if (String(env.DEMUCS_BACKEND || 'local').toLowerCase() === 'replicate') {
+        if (!env.REPLICATE_API_TOKEN) {
+            throw new Error('Refusing Replicate Demucs without REPLICATE_API_TOKEN.');
+        }
+        if (Number(env.REPLICATE_DEMUCS_ESTIMATED_COST_MICROUSD_PER_CALL) <= 0) {
+            throw new Error('Refusing paid Replicate calls without a positive configured estimated cost.');
+        }
+        if (Number(env.DEMUCS_MAX_COST_MICROUSD_PER_DAY) <= 0) {
+            throw new Error('Refusing paid Replicate calls without a positive daily spend budget.');
+        }
+    }
     if (!['local', 'replicate'].includes(String(env.FACE_BLUR_BACKEND || 'local').toLowerCase())) {
         throw new Error('Refusing to start in production with an unsupported FACE_BLUR_BACKEND.');
     }
@@ -164,6 +192,15 @@ export async function runBootGuards() {
                 const migrated = await pgQuery('SELECT count(*)::int AS n FROM schema_migrations');
                 if (!migrated.rows[0].n) {
                     throw new Error('schema_migrations is empty — run: node server/scripts/migrate.mjs');
+                }
+                const audioMigration = await pgQuery(
+                    `SELECT EXISTS (
+                        SELECT 1 FROM schema_migrations
+                        WHERE name = '011_audio_dsp_ml_optimization.sql'
+                    ) AS applied`,
+                );
+                if (!audioMigration.rows[0]?.applied) {
+                    throw new Error('database schema is behind (missing audio DSP/ML migration 011) — run: npm run migrate');
                 }
                 const missingColumns = await findMissingRequiredSubmissionColumns();
                 if (missingColumns.length) {

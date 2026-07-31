@@ -336,12 +336,20 @@ export const mutatePilotData = async (scope, mutator) => {
     if (!isDirectPilotPg()) return mutatePlatformData(mutator);
     return withTransaction(async (client) => {
         const data = await buildDirectData(client, scope, { lock: true });
-        const before = Object.fromEntries(Object.entries(data.production).map(([table, rows]) => [
+        const snapshotProduction = () => Object.fromEntries(Object.entries(data.production).map(([table, rows]) => [
             table,
             new Map((rows || []).map((row) => [row[TABLES[table]?.pk || 'id'], structuredClone(row)])),
         ]));
-        const result = await mutator(data, client);
-        await persistDirectData(client, data, before);
+        let before = snapshotProduction();
+        // Some append-only facts have FKs to rows created by the same logical
+        // mutation. Let the mutator flush its draft inside this transaction
+        // before appending those facts, then continue tracking later changes.
+        const flushDraft = async () => {
+            await persistDirectData(client, data, before);
+            before = snapshotProduction();
+        };
+        const result = await mutator(data, client, flushDraft);
+        await flushDraft();
         return result;
     });
 };
@@ -396,6 +404,22 @@ export const findAuthorityUserPg = async ({ id = null, email = null } = {}) => {
     const row = result.rows[0];
     if (!row) return null;
     return authorityUserShape(row, row.org_id ? { id: row.org_id, name: row.org_name, status: row.org_status } : null);
+};
+
+export const listDemoAuthorityUsersPg = async () => {
+    const result = await query(
+        `SELECT u.email, u.role, u.totp_secret, u.org_id, o.name AS org_name
+         FROM pilot_authority_users u
+         LEFT JOIN pilot_organizations o ON o.id = u.org_id
+         WHERE u.status = 'active'
+         ORDER BY lower(u.email)`,
+    );
+    return result.rows.map((row) => ({
+        email: row.email,
+        role: row.role,
+        org: row.org_name || row.org_id || null,
+        totpSecret: row.totp_secret,
+    }));
 };
 
 export const authorizeMediaObjectPg = async ({ objectKey, viewerType, subjectId }) => withTransaction(async (client) => {
@@ -680,7 +704,13 @@ export const createPipelineIntent = async (client, job, payload) => {
     return result.rows[0];
 };
 
-export const ensurePipelineIntentPg = async ({ submissionId, stage, forceNewVersion = false, requeue = false }) => withTransaction(async (client) => {
+export const ensurePipelineIntentPg = async ({
+    submissionId,
+    stage,
+    forceNewVersion = false,
+    requeue = false,
+    authorizedAnalystRequest = false,
+}) => withTransaction(async (client) => {
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`pipeline:${submissionId}:${stage}`]);
     const submissionResult = await client.query(
         'SELECT id, raw_video_asset_id, media_sha256 FROM submissions WHERE id = $1 FOR UPDATE',
@@ -698,6 +728,11 @@ export const ensurePipelineIntentPg = async ({ submissionId, stage, forceNewVers
     const inputFingerprint = submission.media_sha256 || null;
     const idempotencyKey = `${submissionId}:${stage}:v${stageVersion}:${inputFingerprint || 'no-hash'}`;
     const existing = await client.query('SELECT * FROM processing_jobs WHERE idempotency_key = $1 FOR UPDATE', [idempotencyKey]);
+    const effectiveAnalystRequest = Boolean(
+        authorizedAnalystRequest
+        || forceNewVersion
+        || existing.rows[0]?.request_payload?.authorized_analyst_request
+    );
     const job = existing.rows[0] || makeProcessingJob({
         submission_id: submissionId,
         job_type: jobType,
@@ -709,7 +744,11 @@ export const ensurePipelineIntentPg = async ({ submissionId, stage, forceNewVers
         stage_version: stageVersion,
         input_fingerprint: inputFingerprint,
         idempotency_key: idempotencyKey,
-        request_payload: { source: forceNewVersion ? 'analyst_reprocess' : 'pipeline_chain', schema_version: 1 },
+        request_payload: {
+            source: effectiveAnalystRequest ? 'analyst_reprocess' : 'pipeline_chain',
+            schema_version: 1,
+            authorized_analyst_request: effectiveAnalystRequest,
+        },
     });
     const payload = {
         schemaVersion: 1,
@@ -719,6 +758,7 @@ export const ensurePipelineIntentPg = async ({ submissionId, stage, forceNewVers
         runId: job.id,
         inputSha256: inputFingerprint,
         idempotencyKey,
+        authorizedAnalystRequest: effectiveAnalystRequest,
     };
     await createPipelineIntent(client, job, payload);
     if (requeue && job.status !== 'done') {

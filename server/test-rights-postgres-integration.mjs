@@ -20,8 +20,8 @@ if (!connectionString) {
 }
 const target = new URL(connectionString);
 if (!['127.0.0.1', 'localhost', '::1'].includes(target.hostname)
-    || !/(test|disposable)/i.test(target.pathname)) {
-    throw new Error('Refusing rights integration verification against a non-local or non-test database');
+    || !/(test|uat|disposable)/i.test(target.pathname)) {
+    throw new Error('Refusing rights integration verification against a non-local or non-test/UAT database');
 }
 
 const fixture = (name) => new URL(`./rights/fixtures/${name}`, import.meta.url);

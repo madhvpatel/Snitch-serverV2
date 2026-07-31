@@ -348,7 +348,7 @@ export const buildProductionAuthorityCase = (req, data, report) => {
         timestamp: report.created_at,
         event: 'Phase 1 quick ID',
         actor: 'ACRCloud',
-        hash: `match:${report.matched_track_confidence ?? 0}`,
+        hash: `provider-score:${report.matched_track_provider_score ?? report.matched_track_confidence ?? 0}`,
         deviceId: 'pipeline',
         status: songResolved ? 'Provider result recorded' : 'Unresolved',
     });
@@ -458,6 +458,24 @@ export const buildProductionAuthorityCase = (req, data, report) => {
             capture_mode: submission?.capture_mode || 'standard',
             capture_mode_signed_supported: Boolean(submission?.capture_mode_signed_supported),
             processing_stage: report.processing_stage,
+            audio_identity: {
+                score_contract_version: report.audio_score_contract_version || 'audio-score-v1',
+                provider_score: report.matched_track_provider_score == null ? null : {
+                    provider: 'acrcloud',
+                    value: Number(report.matched_track_provider_score),
+                    scale: '0-100',
+                    semantics: 'provider_match_score_not_probability',
+                },
+                dsp_ranking_score: report.matched_track_dsp_ranking_score,
+                calibrated_probability: report.matched_track_calibrated_probability,
+                calibration_status: report.matched_track_calibrated_probability == null
+                    ? 'not_validated'
+                    : 'externally_validated_required',
+                candidates: report.audio_identity_candidates || [],
+                selected_candidate_id: report.selected_audio_candidate_id || null,
+                conflict_requires_review: Boolean(report.audio_candidate_conflict),
+                legal_semantics: 'identity_candidate_only',
+            },
             space_class: report.space_class,
             license_verdict: report.license_verdict || null,
             crm_readiness: report.crm_readiness || null,

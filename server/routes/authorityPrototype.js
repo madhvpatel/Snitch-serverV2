@@ -14,7 +14,13 @@ import {
     recordEvidenceExportPg,
     recordEvidenceLegalHoldPg,
 } from '../repositories/pilotPgRepository.js';
-import { recomputeCrmReadiness, deriveResolutionsFromFks } from '../reportContract.js';
+import {
+    makeResolution,
+    RESOLUTION_OWNER,
+    RESOLUTION_STATUS,
+    recomputeCrmReadiness,
+    deriveResolutionsFromFks,
+} from '../reportContract.js';
 import { stageToLabel, labelToStage, makeCaseEvent, CASE_EVENT_TYPE, ACTOR_TYPE } from '../schema.js';
 import { queueAdvancedProcessing, AUTO_ADVANCED } from '../pipeline/index.js';
 import {
@@ -43,6 +49,11 @@ import {
     createEvidenceExportSigner,
     protectEvidenceManifest,
 } from '../evidence/manifest.js';
+import {
+    exportAudioSourceReviewsPg,
+    recordAudioSourceReviewPg,
+} from '../audio/sourceReviews.js';
+import { applyAnalystIdentityCandidateSelection } from '../audio/contracts.js';
 
 const router = express.Router();
 
@@ -123,6 +134,142 @@ router.get(
         cases,
         generatedAt: new Date().toISOString(),
     });
+    }),
+);
+
+router.post(
+    '/api/authority-prototype/cases/:id/audio-candidate-selection',
+    requireAuth,
+    requirePermission(PORTAL_PERMISSION.AUTHORITY_RESOLVE),
+    asyncRoute(async (req, res) => {
+        if (!isDirectPilotPg()) {
+            return res.status(409).json({
+                error: 'Audio candidate selection requires the direct PostgreSQL pilot store',
+            });
+        }
+        const actorId = req.portalUser.id || req.portalUser.sub;
+        const requestId = req.headers['idempotency-key']
+            || req.headers['x-request-id']
+            || req.id
+            || null;
+        const result = await mutatePilotData({ reportId: req.params.id }, async (data, client) => {
+            const report = (data.production?.reports || []).find((entry) => entry.id === req.params.id);
+            if (!report) throw Object.assign(new Error('Case not found'), { status: 404 });
+            assertOrgAccess(req, report);
+            if (client && requestId) {
+                const replay = await client.query(
+                    `SELECT 1 FROM analyst_actions
+                     WHERE report_id = $1 AND action_type = 'audio_candidate_selected' AND request_id = $2
+                     LIMIT 1`,
+                    [report.id, requestId],
+                );
+                if (replay.rows[0]) {
+                    const selectedCandidate = (report.audio_identity_candidates || [])
+                        .find((candidate) => candidate.id === report.selected_audio_candidate_id);
+                    return { report, selectedCandidate };
+                }
+            }
+            const previousCandidateId = report.selected_audio_candidate_id || null;
+            const selection = applyAnalystIdentityCandidateSelection(report, {
+                candidateId: req.body?.candidate_id || req.body?.candidateId,
+                reason: req.body?.reason,
+                actorId,
+            });
+            const selectedCandidate = selection.selectedCandidate;
+            delete selection.selectedCandidate;
+            Object.assign(report, selection, {
+                matched_track_id: report.matched_track_id || null,
+                matched_track_resolution: report.matched_track_id
+                    ? report.matched_track_resolution
+                    : makeResolution({
+                        owner: RESOLUTION_OWNER.PIPELINE,
+                        status: RESOLUTION_STATUS.UNRESOLVED,
+                        reason: 'analyst_selected_provider_candidate_requires_catalog_resolution',
+                    }),
+            });
+            report.assertion_provenance = buildReportAssertionProvenance(
+                report,
+                report.assertion_provenance,
+                { submission: data.production?.submissions?.find((entry) => entry.id === report.submission_id) || null },
+            );
+            if (client) {
+                await client.query(
+                    `INSERT INTO analyst_actions
+                     (report_id, submission_id, org_id, actor_id, actor_role, action_type,
+                      previous_value, next_value, request_id)
+                     VALUES ($1,$2,$3,$4,$5,'audio_candidate_selected',$6::jsonb,$7::jsonb,$8)`,
+                    [
+                        report.id,
+                        report.submission_id,
+                        req.portalUser.orgId || null,
+                        actorId,
+                        req.portalUser.role || null,
+                        JSON.stringify({ selected_audio_candidate_id: previousCandidateId }),
+                        JSON.stringify({
+                            selected_audio_candidate_id: report.selected_audio_candidate_id,
+                            reason: String(req.body?.reason || '').trim(),
+                            legal_semantics: 'identity_candidate_only',
+                        }),
+                        requestId,
+                    ],
+                );
+                const version = await recordReportVersion(client, {
+                    report,
+                    submissionId: report.submission_id,
+                    assertionProvenance: report.assertion_provenance,
+                    reason: 'analyst_audio_candidate_selected',
+                });
+                report.report_evidence_hash = version.report_sha256;
+                report.report_evidence_version = version.version_no;
+                await appendCustodyEvent(client, {
+                    submissionId: report.submission_id,
+                    eventType: CUSTODY_EVENT.REPORT_VERSIONED,
+                    actorType: 'authority_user',
+                    actorId,
+                    orgId: req.portalUser.orgId || null,
+                    requestId,
+                    purpose: 'analyst_review',
+                    objectType: 'report',
+                    objectId: report.id,
+                    objectSha256: version.report_sha256,
+                    idempotencyKey: requestId ? `${report.submission_id}:audio-candidate:${requestId}` : null,
+                    payload: {
+                        version_no: version.version_no,
+                        previous_candidate_id: previousCandidateId,
+                        selected_candidate_id: report.selected_audio_candidate_id,
+                    },
+                });
+                await client.query(
+                    `UPDATE audio_provider_attempts
+                     SET selected = id = ANY($2::uuid[]),
+                         metadata = CASE
+                             WHEN id = ANY($2::uuid[]) THEN metadata || $3::jsonb
+                             ELSE metadata
+                         END,
+                         updated_at = now()
+                     WHERE report_id = $1`,
+                    [
+                        report.id,
+                        selectedCandidate.providerAttemptIds || [],
+                        JSON.stringify({
+                            selected_candidate_id: selectedCandidate.id,
+                            selection_reason: 'selected_by_authorized_analyst',
+                        }),
+                    ],
+                );
+            }
+            return { report, selectedCandidate };
+        }).catch((error) => ({ error }));
+        if (result.error) {
+            return res.status(result.error.status || 400).json({ error: result.error.message });
+        }
+        res.json({
+            ok: true,
+            report_id: result.report.id,
+            selected_candidate_id: result.report.selected_audio_candidate_id,
+            conflict_requires_review: result.report.audio_candidate_conflict,
+            semantics: 'identity_candidate_only',
+        });
     }),
 );
 
@@ -383,6 +530,57 @@ const triggerAuthorityPrototypeAdvanced = async (req, res) => {
 };
 router.post('/api/authority-prototype/cases/:id/process-advanced', requireAuth, requirePermission(PORTAL_PERMISSION.AUTHORITY_PROCESS), asyncRoute(triggerAuthorityPrototypeAdvanced));
 router.post('/api/authority-prototype/cases/:id/re-evaluate', requireAuth, requirePermission(PORTAL_PERMISSION.AUTHORITY_PROCESS), asyncRoute(triggerAuthorityPrototypeAdvanced));
+
+router.post(
+    '/api/authority-prototype/cases/:id/source-review-v2',
+    requireAuth,
+    requirePermission(PORTAL_PERMISSION.AUTHORITY_RESOLVE),
+    asyncRoute(async (req, res) => {
+        if (!isDirectPilotPg()) {
+            return res.status(409).json({
+                error: 'Audio source review v2 requires the direct PostgreSQL pilot store',
+                code: 'audio_source_review_unavailable',
+            });
+        }
+        const data = await readPilotData({ reportId: req.params.id });
+        const report = (data.production?.reports || []).find((entry) => entry.id === req.params.id) || null;
+        if (!report || !canAccessOrg(req.portalUser, recordOrgId(report))) {
+            return res.status(404).json({ error: 'Case not found' });
+        }
+        const review = await recordAudioSourceReviewPg({
+            reportId: report.id,
+            reviewerId: req.portalUser.id || req.portalUser.sub,
+            reviewerOrgId: req.portalUser.orgId || null,
+            requestId: req.get('X-Request-Id') || null,
+            idempotencyKey: req.get('Idempotency-Key') || null,
+            input: req.body,
+        });
+        res.status(201).json({
+            ok: true,
+            review,
+            semantics: 'human_label_not_rights_decision',
+        });
+    }),
+);
+
+router.get(
+    '/api/authority-prototype/audio/source-reviews/export',
+    requireAuth,
+    requirePermission(PORTAL_PERMISSION.AUTHORITY_RESOLVE),
+    asyncRoute(async (req, res) => {
+        if (!isDirectPilotPg()) {
+            return res.status(409).json({
+                error: 'Audio source review v2 requires the direct PostgreSQL pilot store',
+                code: 'audio_source_review_unavailable',
+            });
+        }
+        res.set('Cache-Control', 'no-store');
+        res.json(await exportAudioSourceReviewsPg({
+            reviewerOrgId: req.portalUser.orgId || null,
+            platformAdmin: Boolean(req.portalUser.isPlatformAdmin),
+        }));
+    }),
+);
 
 router.post(
     '/api/authority-prototype/cases/:id/rights/re-evaluate',

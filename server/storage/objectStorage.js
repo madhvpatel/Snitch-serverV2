@@ -155,7 +155,13 @@ class S3CompatibleObjectStorage {
         const signingKey = hmac(serviceKey, 'aws4_request');
         const signature = hmac(signingKey, stringToSign, 'hex');
         headers.authorization = `AWS4-HMAC-SHA256 Credential=${this.accessKeyId}/${scope}, SignedHeaders=${signedHeaderNames.join(';')}, Signature=${signature}`;
-        return fetch(`${endpoint.origin}${canonicalUri}`, { method, headers, body, ...(body ? { duplex: 'half' } : {}) });
+        return fetch(`${endpoint.origin}${canonicalUri}`, {
+            method,
+            headers,
+            body,
+            signal: AbortSignal.timeout(Number(process.env.OBJECT_STORAGE_TIMEOUT_MS || 30000)),
+            ...(body ? { duplex: 'half' } : {}),
+        });
     }
 
     async putFile({ key, sourcePath, contentType }) {

@@ -69,8 +69,8 @@ Also verified, per the landmine list:
 | Document store | `server/data/platform-db.json` (1.0 MB) via `platformStore.js` | On the Render disk |
 | Media blobs | `server/data/assets/` (**1.3 GB for 22 captures**, ≈60 MB/capture with stems/frames) | Same disk, served publicly at `/media` |
 | Mobile capture app | `SnitchV1/frontend` (Expo SDK 54) | EAS profiles; no store distribution yet |
-| CRM (pilot retrofit) | `Snitch-CRM-` (last commit 2026-04-17; retrofit uncommitted) | dist/ built; serving path unclear |
-| CRM (active) | `Snitch-CRM-1` (last commit 2026-07-02; has `BACKEND-API-CONTRACT.md` + `vercel.json`) | Vercel |
+| CRM (retired prototype) | `Snitch-CRM-` | Historical reference only; never deploy |
+| CRM (canonical) | `Snitch-CRM-1` (has `BACKEND-API-CONTRACT.md` + `vercel.json`) | Vercel |
 | Audio analyzer | `Snitch-Audio` (separate tool, Jan 2026) | standalone |
 | Demucs | `python-backend/` Flask + `Demucs-Gui` venv (local), or Replicate (`DEMUCS_BACKEND=replicate`, `replicateDemucs.js`) | local dev / Replicate in cloud |
 | AI assessments | Groq `llama-4-scout` (`index.js:408`); Gemini SDK still a dependency | Groq API |
@@ -656,14 +656,10 @@ pipeline doesn't have. The resolution objects on the report make either owner ex
 *Recommendation:* confirm **Neon Postgres + raw `pg`**, plus `node-pg-migrate` (migrations)
 and `pg-boss` (queue, same DB), PostGIS enabled. No ORM.
 
-**D5 — Canonical CRM.** The evidence conflicts: `pilot-finish-line.md` (2026-06-21) names
-`Snitch-CRM-` as the retrofitted pilot CRM (its retrofit is present but **uncommitted**; last
-commit April 17), while `Snitch-CRM-1` is the actively developed one (commits through
-July 2, has `BACKEND-API-CONTRACT.md` against the Render prod URL and a `vercel.json`). Both
-consume the same `/api/authority-prototype` contract.
-*Recommendation:* **`Snitch-CRM-1` as canonical**, fold anything unique from the `Snitch-CRM-`
-retrofit into it, retire `Snitch-CRM-` and keep `Snitch-Audio` as an internal tool. But this
-is your call — you know which one you've been living in.
+**D5 — Canonical CRM.** **Decision (2026-07-31): `Snitch-CRM-1` is the
+only canonical CRM.** The older `Snitch-CRM-` prototype is retired and must
+not be deployed or treated as an active implementation. `Snitch-Audio`
+remains an internal interaction reference, not a production evidence source.
 
 **D6 — Hosting/deploy targets.**
 *Recommendation:* keep what exists — Render (api + new worker + staging copies), Neon (DB,

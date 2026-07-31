@@ -67,6 +67,17 @@ import {
     generateVenuePhotoExtraction,
 } from '../services/aiAssessments.js';
 import { resolveSongIdentity } from '../services/audioIdentity.js';
+import { evaluateLightweightFingerprintRun } from '../lib/fingerprint.js';
+import { runDeterministicLightweightAnalysis } from '../audio/lightweight.js';
+import {
+    AUDIO_SCORE_CONTRACT_VERSION,
+    AUDIO_STAGE_CONTRACTS,
+    DEFAULT_AUDIO_POLICY,
+    buildIdentityCandidate,
+    preserveIdentityCandidates,
+    shouldEscalateToAdvanced,
+} from '../audio/contracts.js';
+import { markProviderAttemptsSelected } from '../audio/providerTelemetry.js';
 import { processingSubmissions } from '../state/processingSubmissions.js';
 import { appendCustodyEvent, CUSTODY_EVENT, recordReportVersion } from '../evidence/custody.js';
 import { buildReportAssertionProvenance } from '../evidence/provenance.js';
@@ -104,7 +115,7 @@ import {
 
 // ─── Phase 1: Quick ID (runs at submit, light) ───
 // A SINGLE ACRCloud pass on the raw extracted audio — just enough to show the
-// snitcher the track + who owns it. No Demucs, source/visual/application
+// snitcher a provider identity candidate. No Demucs, source/visual/application
 // analysis, or reconciliation (that is Phase 2, deferred). Sets the submission
 // to 'identified' (song found) or 'needs_advanced' (the quick pass couldn't
 // decode it — advanced techniques required later).
@@ -196,10 +207,67 @@ const quickIdentifySubmission = async (submissionId, { jobContext = null, rethro
         // Extract audio in-memory and run ONE ACRCloud pass on the raw audio.
         const audioBuffer = await extractAudioFromFile(rawAssetPath);
         const acrConfigured = Boolean(config.host && config.access_key && config.access_secret);
-        const songResult = acrConfigured
-            ? await resolveSongIdentity(audioBuffer, { filename: `${submission.reference}.wav`, contentType: 'audio/wav' })
+        const audioSha256 = crypto.createHash('sha256').update(audioBuffer).digest('hex');
+        let identityStage = AUDIO_STAGE_CONTRACTS.QUICK.name;
+        let lightweightAnalysis = null;
+        let matchedFingerprintCandidate = null;
+        let songResult = acrConfigured
+            ? await resolveSongIdentity(audioBuffer, {
+                filename: `${submission.reference}.wav`,
+                contentType: 'audio/wav',
+                providerContext: {
+                    stage: AUDIO_STAGE_CONTRACTS.QUICK.name,
+                    stageVersion: AUDIO_STAGE_CONTRACTS.QUICK.version,
+                    runId: jobId,
+                    submissionId,
+                    inputAssetId: rawAssetRow.id,
+                    inputSha256: audioSha256,
+                    passLabel: 'raw_full_clip',
+                },
+            })
                 .catch((err) => ({ ok: false, error: err.message }))
             : { ok: false, error: 'ACRCloud not configured' };
+        if (!songResult.ok) {
+            try {
+                lightweightAnalysis = runDeterministicLightweightAnalysis(audioBuffer, {
+                    sourceClassifierMode: submission.capture_context?.source_classifier_mode || DEFAULT_SOURCE_CLASSIFIER_MODE,
+                });
+                if (acrConfigured && lightweightAnalysis.technicallyUsable) {
+                    try {
+                        const lightweightRun = await evaluateLightweightFingerprintRun({
+                            audioBuffer,
+                            reference: submission.reference,
+                            maxProviderCalls: DEFAULT_AUDIO_POLICY.lightweightAcrWindowMaxCalls,
+                            providerContext: {
+                                stage: AUDIO_STAGE_CONTRACTS.LIGHTWEIGHT.name,
+                                stageVersion: AUDIO_STAGE_CONTRACTS.LIGHTWEIGHT.version,
+                                runId: jobId,
+                                submissionId,
+                                inputAssetId: rawAssetRow.id,
+                                inputSha256: audioSha256,
+                            },
+                        });
+                        if (lightweightRun.result?.ok) {
+                            songResult = lightweightRun.result;
+                            identityStage = AUDIO_STAGE_CONTRACTS.LIGHTWEIGHT.name;
+                            matchedFingerprintCandidate = lightweightRun.matchedCandidate;
+                        }
+                    } catch (providerError) {
+                        lightweightAnalysis.providerLookup = {
+                            status: 'unavailable',
+                            errorClass: providerError.errorClass || 'provider_error',
+                        };
+                    }
+                }
+            } catch {
+                lightweightAnalysis = {
+                    contractVersion: 'lightweight-audio-v1',
+                    technicallyUsable: false,
+                    technicalReason: 'analysis_failed',
+                    errorClass: 'deterministic_analysis_error',
+                };
+            }
+        }
         const song = songResult.ok ? songResult.data : null;
 
         // ISRC resolution: prefer ACRCloud's own external_ids (free, instant), fall
@@ -210,36 +278,93 @@ const quickIdentifySubmission = async (submissionId, { jobContext = null, rethro
             if (acrIsrc) {
                 isrcResult = { isrc: acrIsrc, mbid: null, source: 'acrcloud' };
             } else {
-                const mb = await lookupMusicBrainzIsrc(song.title, song.artist);
+                const mb = await lookupMusicBrainzIsrc(song.title, song.artist, {
+                    stage: identityStage,
+                    stageVersion: identityStage === AUDIO_STAGE_CONTRACTS.QUICK.name
+                        ? AUDIO_STAGE_CONTRACTS.QUICK.version
+                        : AUDIO_STAGE_CONTRACTS.LIGHTWEIGHT.version,
+                    runId: jobId,
+                    submissionId,
+                    inputAssetId: rawAssetRow.id,
+                    inputSha256: audioSha256,
+                });
                 if (mb) isrcResult = { isrc: mb.isrc, mbid: mb.mbid, source: 'musicbrainz' };
             }
         }
-        const matchedTrackResolution = isrcResult
+        const matchedTrackResolution = song
             ? makeResolution({
                 owner: RESOLUTION_OWNER.PIPELINE,
-                status: RESOLUTION_STATUS.RESOLVED,
-                reason: `isrc_resolved_via_${isrcResult.source}`,
-                value: isrcResult.mbid || isrcResult.isrc,
-                resolvedAt: new Date().toISOString(),
+                status: RESOLUTION_STATUS.UNRESOLVED,
+                reason: 'provider_identity_candidate_requires_catalog_resolution',
             })
             : defaultMatchedTrackResolution();
 
         await mutatePilotData({ submissionId }, async (draft, client) => {
             const reportCreatedAt = new Date().toISOString();
             const existingReport = draft.production?.reports?.find((entry) => entry.submission_id === submissionId) || null;
+            const newCandidate = buildIdentityCandidate({
+                song: song ? {
+                    ...song,
+                    external_ids: {
+                        ...(song.external_ids || {}),
+                        ...(isrcResult?.isrc ? { isrc: isrcResult.isrc } : {}),
+                        ...(isrcResult?.mbid ? { musicbrainz: isrcResult.mbid } : {}),
+                    },
+                } : null,
+                stage: identityStage,
+                runId: jobId,
+                provider: 'acrcloud',
+                modelRevision: process.env.ACRCLOUD_MODEL_REVISION || 'host-managed',
+                inputSha256: audioSha256,
+                window: matchedFingerprintCandidate ? {
+                    startMs: Math.round(matchedFingerprintCandidate.startSeconds * 1000),
+                    endMs: Math.round(matchedFingerprintCandidate.endSeconds * 1000),
+                } : null,
+                passLabel: matchedFingerprintCandidate ? 'raw_peak_window' : 'raw_full_clip',
+                dspRankingScore: matchedFingerprintCandidate?.score ?? null,
+                providerAttemptIds: songResult.providerAttemptIds || [],
+                createdAt: reportCreatedAt,
+            });
+            const identityCandidates = preserveIdentityCandidates({
+                existingCandidates: existingReport?.audio_identity_candidates || [],
+                existingSelectedId: existingReport?.selected_audio_candidate_id || null,
+                newCandidate,
+            });
+            const selectedIdentity = identityCandidates.selectedCandidate;
+            const selectedProviderScore = selectedIdentity?.scores?.providerScore?.value ?? null;
+            const selectedDspScore = selectedIdentity?.scores?.dspRankingScore?.value ?? null;
+            const selectedIsNewCandidate = selectedIdentity?.id && selectedIdentity.id === newCandidate?.id;
             const reportFields = {
                 reference: createReference('REP'),
                 submission_id: submissionId,
                 processing_stage: 'quick_id',
-                matched_track_confidence: Number(song?.matchScore ?? 0),
-                title: song?.title || 'Unknown Track',
-                artist: song?.artist || 'Unknown Artist',
-                label: song?.label || 'Unknown Label',
-                rights_org: song?.rights_org || null,
-                isrc: isrcResult?.isrc || null,
-                musicbrainz_id: isrcResult?.mbid || null,
-                matched_track_id: isrcResult?.mbid || null,
-                matched_track_resolution: matchedTrackResolution,
+                matched_track_confidence: Number(selectedProviderScore ?? existingReport?.matched_track_confidence ?? 0),
+                matched_track_provider_score: selectedProviderScore,
+                matched_track_dsp_ranking_score: selectedDspScore,
+                matched_track_calibrated_probability: null,
+                audio_score_contract_version: AUDIO_SCORE_CONTRACT_VERSION,
+                audio_identity_candidates: identityCandidates.candidates,
+                selected_audio_candidate_id: identityCandidates.selectedCandidateId,
+                audio_candidate_conflict: identityCandidates.conflict,
+                audio_escalation_policy: {
+                    ...DEFAULT_AUDIO_POLICY,
+                    quickResolved: Boolean(song),
+                    lightweightExecuted: Boolean(lightweightAnalysis),
+                    technicallyUsable: lightweightAnalysis?.technicallyUsable ?? null,
+                },
+                title: selectedIdentity?.title || existingReport?.title || 'Unknown Track',
+                artist: selectedIdentity?.artist || existingReport?.artist || 'Unknown Artist',
+                label: selectedIdentity?.label || existingReport?.label || 'Unknown Label',
+                rights_org: existingReport?.rights_org || null,
+                isrc: selectedIsNewCandidate ? (isrcResult?.isrc || null) : (existingReport?.isrc || null),
+                musicbrainz_id: selectedIsNewCandidate ? (isrcResult?.mbid || null) : (existingReport?.musicbrainz_id || null),
+                // Provider/MB identifiers remain candidates. Only the rights
+                // resolution workflow may set resolved_recording_id.
+                matched_track_id: existingReport?.matched_track_id || null,
+                matched_track_resolution: existingReport?.matched_track_id
+                    ? existingReport.matched_track_resolution
+                    : matchedTrackResolution,
+                source_analysis: lightweightAnalysis?.sourceAssist || existingReport?.source_analysis || null,
                 created_at: reportCreatedAt,
                 updated_at: reportCreatedAt,
             };
@@ -253,7 +378,7 @@ const quickIdentifySubmission = async (submissionId, { jobContext = null, rethro
                 { submission: draft.production?.submissions?.find((entry) => entry.id === submissionId) || null },
             );
             prodUpdateSubmissionFields(draft, submissionId, {
-                status: song ? 'identified' : 'needs_advanced',
+                status: selectedIdentity ? 'identified' : 'needs_advanced',
                 report_ids: [reportRow.id],
             });
             if (jobId) {
@@ -264,8 +389,11 @@ const quickIdentifySubmission = async (submissionId, { jobContext = null, rethro
                         song_title: song?.title || null,
                         artist: song?.artist || null,
                         label: song?.label || null,
-                        rights_org: song?.rights_org || null,
-                        match_score: Number(song?.matchScore ?? 0),
+                        candidate_only: true,
+                        provider_score: Number(song?.matchScore ?? 0),
+                        provider_score_scale: '0-100',
+                        calibrated_probability: null,
+                        score_contract_version: AUDIO_SCORE_CONTRACT_VERSION,
                     },
                     status: 'done',
                     heartbeat_at: new Date().toISOString(),
@@ -303,6 +431,18 @@ const quickIdentifySubmission = async (submissionId, { jobContext = null, rethro
                 });
             }
         });
+        if (songResult.providerAttemptIds?.length && song) {
+            const selected = (await readPilotData({ submissionId })).production?.reports
+                ?.find((entry) => entry.submission_id === submissionId);
+            const candidate = selected?.audio_identity_candidates
+                ?.find((entry) => entry.id === selected.selected_audio_candidate_id);
+            await markProviderAttemptsSelected({
+                attemptIds: songResult.providerAttemptIds,
+                candidateId: candidate?.id || null,
+                reason: candidate?.selectionReason || 'selected_identity_candidate',
+                reportId: selected?.id || null,
+            });
+        }
     } catch (error) {
         console.error('Quick-ID failed:', error);
         await mutatePilotData({ submissionId }, (draft) => {
@@ -328,11 +468,26 @@ const quickIdentifySubmission = async (submissionId, { jobContext = null, rethro
     }
 };
 
-// AUTO_ADVANCED closes the capture→enrichment loop: when on (default), every
-// finalized capture flows finalize → Phase 1 → Phase 2 automatically. Turn it
-// off (AUTO_ADVANCED=false) to make Phase 2 manual-only — each auto-run fires a
-// paid Demucs/Groq pass, so it's a per-capture cost knob, not free.
-const AUTO_ADVANCED = String(process.env.AUTO_ADVANCED ?? 'true').toLowerCase() !== 'false';
+// Advanced processing is opt-in. Historical paired aggregates show one net
+// identity rescue across 33 reports, so unconditional Demucs is not justified.
+const AUTO_ADVANCED = String(process.env.AUTO_ADVANCED ?? 'false').toLowerCase() === 'true';
+const AUTO_ADVANCED_POLICY_APPROVED = String(process.env.AUTO_ADVANCED_POLICY_APPROVED ?? 'false').toLowerCase() === 'true';
+
+const getAutomaticEscalationDecision = (data, submissionId) => {
+    const sub = prodFindSubmission(data, submissionId);
+    const report = data.production?.reports?.find((entry) => entry.submission_id === submissionId) || null;
+    return {
+        sub,
+        decision: shouldEscalateToAdvanced({
+            identityResolved: Boolean(report?.selected_audio_candidate_id || (report?.title && report.title !== 'Unknown Track')),
+            technicallyUsable: report?.audio_escalation_policy?.technicallyUsable === true,
+            autoAdvanced: AUTO_ADVANCED,
+            authorizedAnalystRequest: false,
+            policyOrCaseValuePermits: AUTO_ADVANCED_POLICY_APPROVED,
+            providerBudgetAvailable: true, // hard enforcement occurs at each provider adapter
+        }),
+    };
+};
 
 const inlineQueueQuickIdentify = (submissionId) => {
     setTimeout(() => {
@@ -346,10 +501,9 @@ const inlineQueueQuickIdentify = (submissionId) => {
                 // old minimal durability: a restart drops this chain (the queue
                 // mode's reconciler is the fix; inline recovery stays the batch
                 // admin endpoint).
-                if (!AUTO_ADVANCED) return;
                 const data = await readPilotData({ submissionId });
-                const sub = prodFindSubmission(data, submissionId);
-                if (sub && (sub.status === 'identified' || sub.status === 'needs_advanced')) {
+                const { sub, decision } = getAutomaticEscalationDecision(data, submissionId);
+                if (sub?.status === 'needs_advanced' && decision.escalate) {
                     queueAdvancedProcessing(submissionId);
                 }
             })
@@ -447,6 +601,36 @@ const runAdvancedProcessing = async (submissionId, { rethrowOnError = false, job
         if (!submission) {
             throw new Error('V2 submission not found');
         }
+        const preflightReport = data.production?.reports?.find((entry) => entry.submission_id === submissionId) || null;
+        const authorizedAnalystRequest = jobContext?.authorizedAnalystRequest === true;
+        const automaticDecision = shouldEscalateToAdvanced({
+            identityResolved: Boolean(preflightReport?.selected_audio_candidate_id || (preflightReport?.title && preflightReport.title !== 'Unknown Track')),
+            technicallyUsable: preflightReport?.audio_escalation_policy?.technicallyUsable === true,
+            autoAdvanced: AUTO_ADVANCED,
+            authorizedAnalystRequest,
+            policyOrCaseValuePermits: AUTO_ADVANCED_POLICY_APPROVED,
+            providerBudgetAvailable: true,
+        });
+        if (!automaticDecision.escalate) {
+            await mutatePilotData({ submissionId }, (draft) => {
+                prodUpdateSubmissionFields(draft, submissionId, {
+                    status: preflightReport?.title && preflightReport.title !== 'Unknown Track'
+                        ? 'identified'
+                        : 'needs_advanced',
+                });
+                if (jobId) prodUpdateProcessingJob(draft, jobId, {
+                    status: 'done',
+                    response_payload: {
+                        skipped: true,
+                        skip_reason: automaticDecision.reason,
+                        provider_calls: 0,
+                    },
+                    heartbeat_at: new Date().toISOString(),
+                    finished_at: new Date().toISOString(),
+                });
+            });
+            return;
+        }
 
         // Resolve raw asset path from the production assets table.
         const rawAssetRow = data.production?.assets?.find(
@@ -499,6 +683,37 @@ const runAdvancedProcessing = async (submissionId, { rethrowOnError = false, job
         const captureSession = data.production?.capture_sessions?.find(
             (cs) => cs.id === submission.capture_session_id,
         ) || null;
+        const quickReport = data.production?.reports?.find((entry) => entry.submission_id === submissionId) || null;
+        const quickCandidate = quickReport?.audio_identity_candidates
+            ?.find((entry) => entry.id === quickReport.selected_audio_candidate_id)
+            || quickReport?.audio_identity_candidates?.find((entry) => entry.selected)
+            || null;
+        const initialQuickSong = quickCandidate ? {
+            title: quickCandidate.title,
+            artist: quickCandidate.artist,
+            label: quickCandidate.label,
+            matchScore: quickCandidate.scores?.providerScore?.value ?? quickReport?.matched_track_confidence ?? 0,
+            external_ids: quickCandidate.externalIds || {},
+            rights_org: null,
+        } : (quickReport?.title && quickReport.title !== 'Unknown Track' ? {
+            title: quickReport.title,
+            artist: quickReport.artist,
+            label: quickReport.label,
+            matchScore: Number(quickReport.matched_track_provider_score ?? quickReport.matched_track_confidence ?? 0),
+            external_ids: {
+                ...(quickReport.isrc ? { isrc: quickReport.isrc } : {}),
+                ...(quickReport.upc ? { upc: quickReport.upc } : {}),
+            },
+            rights_org: null,
+        } : null);
+        const initialBestSongIdentity = initialQuickSong ? {
+            song: initialQuickSong,
+            sourceType: 'quick_preserved',
+            jobId: null,
+            passLabel: 'raw_full_clip',
+            matchScore: Number(initialQuickSong.matchScore || 0),
+            matchedCandidate: null,
+        } : null;
 
         const pipeline = await runEvidencePipeline({
             rawAssetPath,
@@ -509,10 +724,26 @@ const runAdvancedProcessing = async (submissionId, { rethrowOnError = false, job
             measuredStartOffsetMs: captureSession?.measured_start_offset_ms || 0,
             measuredEndOffsetMs: captureSession?.measured_end_offset_ms || 0,
             sourceClassifierMode: submission.capture_context?.source_classifier_mode || DEFAULT_SOURCE_CLASSIFIER_MODE,
-            bestSongIdentity: null,
+            bestSongIdentity: initialBestSongIdentity,
             venue,
             stageVersion: jobContext?.stageVersion || 1,
             rawAsset: rawAssetRow,
+            providerContext: {
+                runId: jobId,
+                reportId: quickReport?.id || null,
+                submissionId,
+                inputAssetId: rawAssetRow.id,
+            },
+            retainDerivedArtifacts: Boolean(
+                jobContext?.authorizedAnalystRequest
+                || quickReport?.analyst_status === 'in_review'
+                || rawAssetRow.legal_hold_status === 'held'
+            ),
+            derivedRetentionReason: rawAssetRow.legal_hold_status === 'held'
+                ? 'legal_hold'
+                : jobContext?.authorizedAnalystRequest || quickReport?.analyst_status === 'in_review'
+                    ? 'authorized_active_review'
+                    : null,
         });
 
         const {
@@ -526,6 +757,11 @@ const runAdvancedProcessing = async (submissionId, { rethrowOnError = false, job
             forensicSummary,
             visualAnalysis,
             signageOcr,
+            advancedSong,
+            matchedFingerprintCandidate,
+            identityProviderAttemptIds,
+            demucsProviderAttemptIds,
+            audioBuffer,
         } = pipeline;
 
         // Bonus venue-photo extraction — separate from runEvidencePipeline
@@ -678,16 +914,25 @@ const runAdvancedProcessing = async (submissionId, { rethrowOnError = false, job
         // resolved the ISRC it will be on the existing report; we only re-lookup if
         // the song identity changed (different title/artist from the heavier pass).
         let p2IsrcResult = null;
-        if (song) {
-            const acrIsrc = song.external_ids?.isrc || null;
+        if (advancedSong) {
+            const acrIsrc = advancedSong.external_ids?.isrc || null;
             if (acrIsrc) {
                 p2IsrcResult = { isrc: acrIsrc, mbid: null, source: 'acrcloud' };
             } else {
-                const mb = await lookupMusicBrainzIsrc(song.title, song.artist);
+                const mb = await lookupMusicBrainzIsrc(advancedSong.title, advancedSong.artist, {
+                    stage: AUDIO_STAGE_CONTRACTS.ADVANCED.name,
+                    stageVersion: AUDIO_STAGE_CONTRACTS.ADVANCED.version,
+                    runId: jobId,
+                    submissionId,
+                    reportId: quickReport?.id || null,
+                    inputAssetId: rawAssetRow.id,
+                    inputSha256: crypto.createHash('sha256').update(audioBuffer).digest('hex'),
+                });
                 if (mb) p2IsrcResult = { isrc: mb.isrc, mbid: mb.mbid, source: 'musicbrainz' };
             }
         }
 
+        let advancedSelection = null;
         await mutatePilotData({ submissionId }, async (draft, client) => {
             const reportCreatedAt = new Date().toISOString();
             // Enrich the Phase 1 quick-ID report in place; insert only if none
@@ -698,25 +943,107 @@ const runAdvancedProcessing = async (submissionId, { rethrowOnError = false, job
                 || draft.production?.reports?.find((r) => r.submission_id === submissionId)
                 || null;
 
-            // Use ISRC from Phase 2 if found, fall back to what Phase 1 stored.
-            const resolvedIsrc = p2IsrcResult?.isrc || existingReport?.isrc || null;
-            const resolvedMbid = p2IsrcResult?.mbid || existingReport?.musicbrainz_id || null;
-            const resolvedIsrcSource = p2IsrcResult ? `isrc_resolved_via_${p2IsrcResult.source}` : (existingReport?.isrc ? 'isrc_from_phase1' : null);
-
-            // Song: prefer the heavy multi-pass result; otherwise keep whatever
-            // Phase 1's quick pass already found on the report.
-            const songFields = song ? {
-                matched_track_confidence: Number(pipeline.bestSongIdentityRecord?.matchScore ?? 1),
-                title: song.title || 'Unknown Track',
-                artist: song.artist || 'Unknown Artist',
-                label: song.label || 'Unknown Label',
-                rights_org: song.rights_org || null,
+            const legacyQuickCandidate = (
+                existingReport?.title
+                && existingReport.title !== 'Unknown Track'
+                && !(existingReport.audio_identity_candidates || []).length
+            ) ? buildIdentityCandidate({
+                song: {
+                    title: existingReport.title,
+                    artist: existingReport.artist,
+                    label: existingReport.label,
+                    matchScore: Number(existingReport.matched_track_provider_score ?? existingReport.matched_track_confidence ?? 0),
+                    external_ids: {
+                        ...(existingReport.isrc ? { isrc: existingReport.isrc } : {}),
+                        ...(existingReport.upc ? { upc: existingReport.upc } : {}),
+                        ...(existingReport.musicbrainz_id ? { musicbrainz: existingReport.musicbrainz_id } : {}),
+                    },
+                },
+                stage: AUDIO_STAGE_CONTRACTS.QUICK.name,
+                provider: 'acrcloud',
+                modelRevision: 'historical_unversioned',
+                inputSha256: submission.media_sha256 || null,
+                passLabel: 'legacy_quick_candidate',
+                createdAt: existingReport.created_at || reportCreatedAt,
+            }) : null;
+            const advancedCandidate = buildIdentityCandidate({
+                song: advancedSong ? {
+                    ...advancedSong,
+                    external_ids: {
+                        ...(advancedSong.external_ids || {}),
+                        ...(p2IsrcResult?.isrc ? { isrc: p2IsrcResult.isrc } : {}),
+                        ...(p2IsrcResult?.mbid ? { musicbrainz: p2IsrcResult.mbid } : {}),
+                    },
+                } : null,
+                stage: AUDIO_STAGE_CONTRACTS.ADVANCED.name,
+                runId: jobId,
+                provider: 'acrcloud',
+                modelRevision: process.env.ACRCLOUD_MODEL_REVISION || 'host-managed',
+                inputSha256: crypto.createHash('sha256').update(audioBuffer).digest('hex'),
+                window: matchedFingerprintCandidate ? {
+                    startMs: Math.round(matchedFingerprintCandidate.startSeconds * 1000),
+                    endMs: Math.round(matchedFingerprintCandidate.endSeconds * 1000),
+                } : null,
+                passLabel: pipeline.bestSongIdentityRecord?.passLabel || 'original',
+                dspRankingScore: matchedFingerprintCandidate?.score ?? null,
+                providerAttemptIds: identityProviderAttemptIds,
+                createdAt: reportCreatedAt,
+            });
+            const identityCandidates = preserveIdentityCandidates({
+                existingCandidates: [
+                    ...(existingReport?.audio_identity_candidates || []),
+                    legacyQuickCandidate,
+                ],
+                existingSelectedId: existingReport?.selected_audio_candidate_id || legacyQuickCandidate?.id || null,
+                newCandidate: advancedCandidate,
+            });
+            const selectedIdentity = identityCandidates.selectedCandidate;
+            const selectedIsAdvanced = selectedIdentity?.id && selectedIdentity.id === advancedCandidate?.id;
+            advancedSelection = {
+                selectedIsAdvanced: Boolean(selectedIsAdvanced),
+                candidateId: advancedCandidate?.id || null,
+                selectionReason: selectedIsAdvanced
+                    ? 'first_resolved_candidate'
+                    : identityCandidates.conflict
+                        ? 'conflict_requires_analyst_review'
+                        : 'advanced_candidate_not_selected',
+            };
+            const resolvedIsrc = selectedIsAdvanced
+                ? (p2IsrcResult?.isrc || null)
+                : (existingReport?.isrc || selectedIdentity?.externalIds?.isrc || null);
+            const resolvedMbid = selectedIsAdvanced
+                ? (p2IsrcResult?.mbid || null)
+                : (existingReport?.musicbrainz_id || null);
+            const songFields = selectedIdentity ? {
+                matched_track_confidence: Number(selectedIdentity.scores?.providerScore?.value || 0),
+                matched_track_provider_score: selectedIdentity.scores?.providerScore?.value ?? null,
+                matched_track_dsp_ranking_score: selectedIdentity.scores?.dspRankingScore?.value ?? null,
+                matched_track_calibrated_probability: null,
+                audio_score_contract_version: AUDIO_SCORE_CONTRACT_VERSION,
+                audio_identity_candidates: identityCandidates.candidates,
+                selected_audio_candidate_id: identityCandidates.selectedCandidateId,
+                audio_candidate_conflict: identityCandidates.conflict,
+                title: selectedIdentity.title || 'Unknown Track',
+                artist: selectedIdentity.artist || 'Unknown Artist',
+                label: selectedIdentity.label || 'Unknown Label',
+                rights_org: existingReport?.rights_org || null,
                 isrc: resolvedIsrc,
-                upc: song.external_ids?.upc || existingReport?.upc || null,
+                upc: selectedIdentity.externalIds?.upc || existingReport?.upc || null,
                 musicbrainz_id: resolvedMbid,
-                matched_track_id: resolvedMbid || null,
-            } : (existingReport && existingReport.title !== 'Unknown Track' ? {} : {
+                matched_track_id: existingReport?.matched_track_id || null,
+            } : (existingReport && existingReport.title !== 'Unknown Track' ? {
+                audio_identity_candidates: identityCandidates.candidates,
+                selected_audio_candidate_id: identityCandidates.selectedCandidateId,
+                audio_candidate_conflict: identityCandidates.conflict,
+            } : {
                 matched_track_confidence: 0,
+                matched_track_provider_score: null,
+                matched_track_dsp_ranking_score: null,
+                matched_track_calibrated_probability: null,
+                audio_score_contract_version: AUDIO_SCORE_CONTRACT_VERSION,
+                audio_identity_candidates: identityCandidates.candidates,
+                selected_audio_candidate_id: null,
+                audio_candidate_conflict: false,
                 title: 'Unknown Track',
                 artist: 'Unknown Artist',
                 label: 'Unknown Label',
@@ -739,15 +1066,17 @@ const runAdvancedProcessing = async (submissionId, { rethrowOnError = false, job
                     status: RESOLUTION_STATUS.UNRESOLVED,
                     reason: 'no_registry_match_for_selected_venue',
                 });
-            const matchedTrackResolution = resolvedIsrc
-                ? makeResolution({
-                    owner: RESOLUTION_OWNER.PIPELINE,
-                    status: RESOLUTION_STATUS.RESOLVED,
-                    reason: resolvedIsrcSource,
-                    value: resolvedMbid || resolvedIsrc,
-                    resolvedAt: new Date().toISOString(),
-                })
-                : defaultMatchedTrackResolution();
+            const matchedTrackResolution = existingReport?.matched_track_id
+                ? existingReport.matched_track_resolution
+                : selectedIdentity
+                    ? makeResolution({
+                        owner: RESOLUTION_OWNER.PIPELINE,
+                        status: RESOLUTION_STATUS.UNRESOLVED,
+                        reason: identityCandidates.conflict
+                            ? 'conflicting_provider_identity_candidates_require_analyst_review'
+                            : 'provider_identity_candidate_requires_catalog_resolution',
+                    })
+                    : defaultMatchedTrackResolution();
             const rightsOwnerResolution = defaultRightsOwnerResolution();
             const merchantResolution = defaultMerchantResolution();
             const crmReadiness = buildCrmReadiness({
@@ -763,7 +1092,11 @@ const runAdvancedProcessing = async (submissionId, { rethrowOnError = false, job
                 place_provider_id: prodVenueRow?.place_provider_id || null,
                 processing_stage: 'full',
                 forensic_summary: forensicSummary,
-                source_analysis: sourceAnalysis,
+                source_analysis: sourceAnalysis ? {
+                    ...sourceAnalysis,
+                    confidenceSemantics: 'uncalibrated_analyst_assistance',
+                    calibratedProbability: null,
+                } : null,
                 visual_analysis: { ...visualAnalysis, peakWindows, signageOcr },
                 venue_photo_extraction: venuePhotoExtraction,
                 application_assessment: finalApplicationAssessment,
@@ -788,6 +1121,15 @@ const runAdvancedProcessing = async (submissionId, { rethrowOnError = false, job
                 // {stem, assetId} linkage built in buildAudioDeconstructionRecord.
                 audio_deconstruction: audioDeconstruction,
                 frame_asset_ids: frameAssets.map((a) => a.productionId),
+                audio_escalation_policy: {
+                    ...DEFAULT_AUDIO_POLICY,
+                    advancedRunId: jobId,
+                    advancedReason: jobContext?.authorizedAnalystRequest
+                        ? 'authorized_analyst_request'
+                        : 'explicit_automatic_policy',
+                    derivedAudioRetained: pipeline.derivedAudioRetained,
+                    advancedIdentityRescue: pipeline.advancedIdentityRescue,
+                },
                 ...songFields,
             };
 
@@ -821,16 +1163,18 @@ const runAdvancedProcessing = async (submissionId, { rethrowOnError = false, job
 
             prodUpdateSubmissionFields(draft, submissionId, {
                 status: 'ready',
-                derived_audio_asset_id: audioAsset.productionId,
+                derived_audio_asset_id: audioAsset?.productionId || prodFindSubmission(draft, submissionId)?.derived_audio_asset_id || null,
                 report_ids: [reportRow.id],
             });
 
             if (jobId) {
                 prodUpdateProcessingJob(draft, jobId, {
                     report_id: reportRow.id,
-                    output_asset_ids: [audioAsset.productionId, ...frameAssets.map((a) => a.productionId)],
+                    output_asset_ids: [audioAsset?.productionId, ...frameAssets.map((a) => a.productionId)].filter(Boolean),
                     response_payload: {
-                        song_identified: Boolean(song),
+                        identity_candidate_available: Boolean(selectedIdentity),
+                        candidate_only: true,
+                        candidate_conflict: identityCandidates.conflict,
                         song_title: song?.title || null,
                         source_class: sourceAnalysis?.sourceClass || null,
                         space_class: reconciliation.spaceClass,
@@ -874,6 +1218,22 @@ const runAdvancedProcessing = async (submissionId, { rethrowOnError = false, job
                 });
             }
         });
+        if (demucsProviderAttemptIds?.length) {
+            await markProviderAttemptsSelected({
+                attemptIds: demucsProviderAttemptIds,
+                candidateId: advancedSelection?.candidateId || null,
+                reason: 'demucs_pass_selected_for_advanced_analysis',
+                reportId: quickReport?.id || null,
+            });
+        }
+        if (advancedSelection?.selectedIsAdvanced && identityProviderAttemptIds?.length) {
+            await markProviderAttemptsSelected({
+                attemptIds: identityProviderAttemptIds,
+                candidateId: advancedSelection.candidateId,
+                reason: advancedSelection.selectionReason,
+                reportId: quickReport?.id || null,
+            });
+        }
     } catch (error) {
         console.error('V2 submission processing failed:', error);
         await mutatePilotData({ submissionId }, (draft) => {
@@ -898,9 +1258,11 @@ const runAdvancedProcessing = async (submissionId, { rethrowOnError = false, job
     }
 };
 
-const inlineQueueAdvancedProcessing = (submissionId) => {
+const inlineQueueAdvancedProcessing = (submissionId, { authorizedAnalystRequest = false } = {}) => {
     setTimeout(() => {
-        runAdvancedProcessing(submissionId).catch((error) => {
+        runAdvancedProcessing(submissionId, {
+            jobContext: { authorizedAnalystRequest },
+        }).catch((error) => {
             console.error('Queued advanced processing failed:', error);
         });
     }, 0);
@@ -912,7 +1274,12 @@ const inlineQueueAdvancedProcessing = (submissionId) => {
 // (the reconciler would eventually catch it, but why wait).
 const queueAdvancedProcessing = async (submissionId, { forceNewVersion = false } = {}) => {
     if (isDirectPilotPg()) {
-        await ensurePipelineIntentPg({ submissionId, stage: 'advanced', forceNewVersion });
+        await ensurePipelineIntentPg({
+            submissionId,
+            stage: 'advanced',
+            forceNewVersion,
+            authorizedAnalystRequest: forceNewVersion,
+        });
         publishPendingOutboxSoon();
         return;
     }
@@ -920,11 +1287,13 @@ const queueAdvancedProcessing = async (submissionId, { forceNewVersion = false }
         await enqueueAdvanced(submissionId).catch((error) => {
             noteEnqueueFailure();
             console.error(`[pipeline] enqueue advanced failed for ${submissionId}: ${error.message}`);
-            if (!isDirectPilotPg() && process.env.NODE_ENV !== 'production') inlineQueueAdvancedProcessing(submissionId);
+            if (!isDirectPilotPg() && process.env.NODE_ENV !== 'production') {
+                inlineQueueAdvancedProcessing(submissionId, { authorizedAnalystRequest: forceNewVersion });
+            }
         });
         return;
     }
-    inlineQueueAdvancedProcessing(submissionId);
+    inlineQueueAdvancedProcessing(submissionId, { authorizedAnalystRequest: forceNewVersion });
 };
 
 // ─── Queue-worker job entrypoints (exported; consumed by jobQueue worker) ───
@@ -934,12 +1303,16 @@ const queueAdvancedProcessing = async (submissionId, { forceNewVersion = false }
 // .then() chain that a restart dropped.
 export const runQuickIdJob = async (submissionId, jobContext = null) => {
     await quickIdentifySubmission(submissionId, { jobContext, rethrowOnError: true });
-    if (!AUTO_ADVANCED) return;
     const data = await readPilotData({ submissionId });
-    const sub = prodFindSubmission(data, submissionId);
-    if (sub && (sub.status === 'identified' || sub.status === 'needs_advanced')) {
+    const { sub, decision } = getAutomaticEscalationDecision(data, submissionId);
+    if (sub?.status === 'needs_advanced' && decision.escalate) {
         if (isDirectPilotPg()) {
-            await ensurePipelineIntentPg({ submissionId, stage: 'advanced', forceNewVersion: false });
+            await ensurePipelineIntentPg({
+                submissionId,
+                stage: 'advanced',
+                forceNewVersion: false,
+                authorizedAnalystRequest: false,
+            });
             publishPendingOutboxSoon();
         } else {
             await enqueueAdvanced(submissionId);

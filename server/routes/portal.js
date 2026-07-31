@@ -13,6 +13,7 @@ import {
     requirePermission,
 } from '../platformAuth.js';
 import { buildAssetUrl, createReference, listDemoUsers, mutatePlatformData, readPlatformData, saveAsset } from '../platformStore.js';
+import { isDirectPilotPg, listDemoAuthorityUsersPg } from '../repositories/pilotPgRepository.js';
 import {
     REWARD_STAGE_KEYS,
     buildRewardHoldDate,
@@ -297,7 +298,9 @@ router.get('/api/auth/demo-accounts', async (req, res) => {
         return res.status(404).json({ error: 'Unavailable' });
     }
 
-    const accounts = await listDemoUsers();
+    // Development credentials must come from the same source as login. A
+    // direct-PostgreSQL API cannot advertise users from the legacy JSON store.
+    const accounts = isDirectPilotPg() ? await listDemoAuthorityUsersPg() : await listDemoUsers();
     res.json({
         accounts: accounts.map((account) => ({
             email: account.email,

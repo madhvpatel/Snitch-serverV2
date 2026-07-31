@@ -7,7 +7,11 @@ import express from 'express';
 import { asyncRoute } from '../lib/asyncRoute.js';
 import { requireAuth, requirePlatformAdmin } from '../platformAuth.js';
 import { listDemoUsers, mutatePlatformData, readPlatformData, stableHash } from '../platformStore.js';
-import { mutatePilotData, readPilotData } from '../repositories/pilotPgRepository.js';
+import {
+    isDirectPilotPg,
+    mutatePilotData,
+    readPilotData,
+} from '../repositories/pilotPgRepository.js';
 import { readCsvRecords } from '../platformCsv.js';
 import { getCityTier, inferVenueType } from '../platformRewards.js';
 import { upload } from '../lib/uploads.js';
@@ -28,6 +32,7 @@ import {
 import { pipelineMode, getPipelineStatus, runReconcilerOnce } from '../jobQueue.js';
 import { clientActivityLoggingEnabled, connectedClients } from '../middleware/clientActivity.js';
 import { findOrCreateVenueFromRecord, buildRewardsOverview, rescoreStoredEvidence } from '../services/admin.js';
+import { getAudioOperationalMetrics } from '../audio/providerTelemetry.js';
 
 const router = express.Router();
 
@@ -388,13 +393,14 @@ router.post('/api/admin/v2/submissions/:id/process-advanced', requireAuth, requi
     }
 });
 
-// Batch Phase 2: trigger advanced processing for every submission still awaiting
-// it (status 'identified' or 'needs_advanced'). Optional ?status= filter.
+// Batch Phase 2: manual, authorized escalation for unresolved submissions.
+// Successfully identified submissions are excluded unless an admin explicitly
+// supplies a status filter for a reviewed experiment.
 router.post('/api/admin/v2/process-advanced/batch', requireAuth, requirePlatformAdmin, async (req, res) => {
     try {
         const wanted = req.query.status
             ? new Set(String(req.query.status).split(','))
-            : new Set(['identified', 'needs_advanced']);
+            : new Set(['needs_advanced']);
         const data = await readPilotData({ submissionStatuses: [...wanted], limit: 500 });
         const pending = (data.production?.submissions || []).filter((s) => wanted.has(s.status));
         await Promise.all(pending.map((s) => queueAdvancedProcessing(s.id, { forceNewVersion: true })));
@@ -410,6 +416,16 @@ router.post('/api/admin/v2/process-advanced/batch', requireAuth, requirePlatform
 // 'failed' + processingError from the last attempt).
 router.get('/api/admin/v2/pipeline', requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
     res.json(await getPipelineStatus());
+}));
+
+router.get('/api/admin/v2/audio/metrics', requireAuth, requirePlatformAdmin, asyncRoute(async (req, res) => {
+    if (!isDirectPilotPg()) {
+        return res.status(409).json({
+            error: 'Audio operational metrics require the direct PostgreSQL pilot store',
+        });
+    }
+    res.set('Cache-Control', 'no-store');
+    res.json(await getAudioOperationalMetrics());
 }));
 
 // Manual reconciler sweep — same logic the worker runs on its interval.

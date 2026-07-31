@@ -44,7 +44,7 @@ const buildWavSnippet = (decoded, startSeconds, endSeconds) => {
     });
 };
 
-const buildFingerprintCandidates = ({
+export const buildFingerprintCandidates = ({
     audioBuffer,
     reference,
     deconstructionResult = null,
@@ -170,23 +170,36 @@ const resolveSongIdentityAcrossCandidates = async ({
     reference,
     deconstructionResult = null,
     includeRawSource = true,
+    maxProviderCalls = FINGERPRINT_MAX_ATTEMPTS,
+    providerContext = {},
+    candidateTypes = null,
 }) => {
     const candidates = buildFingerprintCandidates({
         audioBuffer,
         reference,
         deconstructionResult,
         includeRawSource,
-    });
+    }).filter((candidate) => !candidateTypes || candidateTypes.includes(candidate.type));
     const attempts = [];
 
+    let providerCalls = 0;
     for (const candidate of candidates) {
         const maxCandidateAttempts = candidate.stem === 'music' && candidate.type === 'window'
             ? FINGERPRINT_WINDOW_RETRY_ATTEMPTS
             : 1;
         for (let attemptIndex = 0; attemptIndex < maxCandidateAttempts; attemptIndex += 1) {
+            if (providerCalls >= maxProviderCalls) break;
+            providerCalls += 1;
             const result = await resolveSongIdentity(candidate.buffer, {
                 filename: candidate.filename,
                 contentType: 'audio/wav',
+                providerContext: {
+                    ...providerContext,
+                    windowStartMs: Math.round(candidate.startSeconds * 1000),
+                    windowEndMs: Math.round(candidate.endSeconds * 1000),
+                    passLabel: providerContext.passLabel || candidate.passLabel || null,
+                    dspRankingScore: candidate.score,
+                },
             });
             attempts.push({
                 ...candidate,
@@ -195,6 +208,7 @@ const resolveSongIdentityAcrossCandidates = async ({
                 error: result.error || null,
                 details: result.details || null,
                 code: result.code ?? null,
+                providerAttemptIds: result.providerAttemptIds || [],
             });
             if (result.ok) {
                 return {
@@ -252,12 +266,19 @@ const normalizeIsolationWav = (audioBuffer, options = {}) => {
     }
 };
 
-export const buildIsolationPasses = ({ audioBuffer, reference }) => {
+export const buildIsolationPasses = ({
+    audioBuffer,
+    reference,
+    includeExperimentalNormalization = String(process.env.AUDIO_EXPERIMENTAL_NORMALIZATION_PASSES || 'false').toLowerCase() === 'true',
+}) => {
     const passes = [{
         label: 'original',
         audioBuffer,
         fileName: `${reference}.wav`,
     }];
+    if (!includeExperimentalNormalization) {
+        return passes;
+    }
     const leveled = normalizeIsolationWav(audioBuffer, {
         targetPeak: 0.92,
         minGain: 1.08,
@@ -377,12 +398,21 @@ export const evaluateFingerprintRun = async ({
     includeRawSource = true,
     sourceType = 'current',
     passLabel = null,
+    maxProviderCalls = FINGERPRINT_MAX_ATTEMPTS,
+    providerContext = {},
+    candidateTypes = null,
 }) => {
     const fingerprinting = await resolveSongIdentityAcrossCandidates({
         audioBuffer,
         reference,
         deconstructionResult,
         includeRawSource,
+        maxProviderCalls,
+        providerContext: {
+            ...providerContext,
+            passLabel: providerContext.passLabel || passLabel,
+        },
+        candidateTypes,
     });
 
     return {
@@ -407,3 +437,22 @@ export const evaluateFingerprintRun = async ({
         })),
     };
 };
+
+// Deterministic peak selection over the raw signal only. This is the
+// lightweight unresolved-identity arm: no stem separation and no ML model.
+export const evaluateLightweightFingerprintRun = ({
+    audioBuffer,
+    reference,
+    maxProviderCalls = 2,
+    providerContext = {},
+}) => evaluateFingerprintRun({
+    audioBuffer,
+    reference,
+    deconstructionResult: null,
+    includeRawSource: true,
+    sourceType: 'lightweight_raw_window',
+    passLabel: 'raw_peak_window',
+    maxProviderCalls,
+    providerContext,
+    candidateTypes: ['window'],
+});

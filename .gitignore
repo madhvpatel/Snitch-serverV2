@@ -40,3 +40,12 @@ python-backend/separated/
 output/
 backup.txt
 certs/
+
+# Local evidence and generated processing artifacts.
+# These belong in private object storage/local backups, never source control.
+server/data/assets/
+server/data/platform-db*.json
+
+# Retired prototype retained locally only for historical reference.
+# Snitch-CRM-1 is the sole canonical CRM.
+/Snitch-CRM-/

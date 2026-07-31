@@ -50,6 +50,21 @@ assert.match(roles, /GRANT SELECT ON schema_migrations TO snitch_api_runtime, sn
 assert.match(roles, /GRANT DELETE ON wifi_observations, bluetooth_observations TO snitch_api_runtime/);
 assert.doesNotMatch(roles, /GRANT\s+ALL/i, 'runtime roles must receive explicit grants');
 
+const repository = await read('repositories/pilotPgRepository.js');
+assert.match(repository, /mutator\(data,\s*client,\s*flushDraft\)/,
+    'direct PostgreSQL mutations must expose an in-transaction draft flush');
+assert.match(repository, /export const listDemoAuthorityUsersPg/,
+    'direct PostgreSQL development login must enumerate the canonical authority users');
+const captureRoute = await read('routes/mobileCapture.js');
+assert.match(
+    captureRoute,
+    /prodInsertRadioObservations[\s\S]*await flushDraft\(\);[\s\S]*await appendCustodyEvent/,
+    'submission rows must be persisted before their FK-backed custody events',
+);
+const portalRoute = await read('routes/portal.js');
+assert.match(portalRoute, /isDirectPilotPg\(\)\s*\?\s*await listDemoAuthorityUsersPg\(\)/,
+    'demo-account discovery must use the same direct PostgreSQL source as login');
+
 const queueProvisioner = await read('scripts/provision-pipeline-queues.mjs');
 assert.match(queueProvisioner, /MIGRATION_DATABASE_URL/);
 assert.match(queueProvisioner, /migrate: true/);

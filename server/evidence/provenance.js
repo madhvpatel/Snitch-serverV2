@@ -22,6 +22,17 @@ export const buildReportAssertionProvenance = (report = {}, previous = {}, { sub
     matched_track: report.matched_track_id || report.title !== 'Unknown Track'
         ? ASSERTION_PROVENANCE.PROVIDER_CLAIM
         : ASSERTION_PROVENANCE.UNRESOLVED,
+    audio_identity_candidates: report.audio_identity_candidates?.length
+        ? ASSERTION_PROVENANCE.PROVIDER_CLAIM
+        : ASSERTION_PROVENANCE.UNRESOLVED,
+    audio_provider_score: report.matched_track_provider_score != null
+        ? ASSERTION_PROVENANCE.PROVIDER_CLAIM
+        : ASSERTION_PROVENANCE.UNRESOLVED,
+    audio_dsp_ranking_score: report.matched_track_dsp_ranking_score != null
+        ? ASSERTION_PROVENANCE.SERVER_DERIVED
+        : ASSERTION_PROVENANCE.UNRESOLVED,
+    // Reserved until a separately validated calibration process exists.
+    audio_calibrated_probability: ASSERTION_PROVENANCE.UNRESOLVED,
     venue_resolution: report.venue_resolution?.owner === 'analyst'
         ? ASSERTION_PROVENANCE.ANALYST_DECISION
         : (report.venue_id ? ASSERTION_PROVENANCE.SERVER_DERIVED : ASSERTION_PROVENANCE.UNRESOLVED),

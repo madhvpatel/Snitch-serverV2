@@ -348,6 +348,18 @@ export const makeReport = ({
     place_provider_id = null,
     matched_track_id = null,
     matched_track_confidence = 0,
+    // Compatibility field above mirrors the selected provider's score. It is
+    // not a probability. The three explicit fields below prevent provider
+    // scores, deterministic DSP ranking and future calibration from being
+    // conflated by APIs or analyst tooling.
+    matched_track_provider_score = null,
+    matched_track_dsp_ranking_score = null,
+    matched_track_calibrated_probability = null,
+    audio_score_contract_version = 'audio-score-v1',
+    audio_identity_candidates = [],
+    selected_audio_candidate_id = null,
+    audio_candidate_conflict = false,
+    audio_escalation_policy = {},
     // ISRC resolved by the pipeline (from ACRCloud external_ids or MusicBrainz lookup).
     // Null until a fingerprint pass succeeds and an ISRC can be derived. The companion
     // matched_track_resolution object carries status/owner/reason so null is never silent.
@@ -451,6 +463,14 @@ export const makeReport = ({
     place_provider_id,
     matched_track_id,
     matched_track_confidence,
+    matched_track_provider_score,
+    matched_track_dsp_ranking_score,
+    matched_track_calibrated_probability,
+    audio_score_contract_version,
+    audio_identity_candidates,
+    selected_audio_candidate_id,
+    audio_candidate_conflict,
+    audio_escalation_policy,
     isrc,
     upc,
     musicbrainz_id,

@@ -1,0 +1,140 @@
+{
+  "schemaVersion": "audio-ablation-fixture-v1",
+  "fixtureId": "synthetic-contract-fixture-v1",
+  "approved": true,
+  "containsRealEvidence": false,
+  "samples": [
+    {
+      "id": "synthetic-1",
+      "identityTruthId": "track-a",
+      "sourceTruth": {
+        "acousticEmitter": "pa_system",
+        "contentOrigin": "recorded_music"
+      },
+      "arms": {
+        "acr_only": {
+          "identityCandidateId": "track-a",
+          "providerScore": 82,
+          "calibratedProbability": null,
+          "latencyMs": 8000,
+          "providerCostMicrousd": 0,
+          "storageBytes": 0,
+          "sourcePrediction": {
+            "acousticEmitter": "inconclusive",
+            "contentOrigin": "inconclusive"
+          }
+        },
+        "lightweight": {
+          "identityCandidateId": "track-a",
+          "providerScore": 82,
+          "dspRankingScore": 0.41,
+          "calibratedProbability": null,
+          "latencyMs": 9000,
+          "providerCostMicrousd": 0,
+          "storageBytes": 0,
+          "sourcePrediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive"
+          }
+        },
+        "advanced": {
+          "identityCandidateId": "track-a",
+          "providerScore": 88,
+          "dspRankingScore": 0.66,
+          "calibratedProbability": null,
+          "latencyMs": 100000,
+          "providerCostMicrousd": 100000,
+          "storageBytes": 0,
+          "sourcePrediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive"
+          }
+        }
+      }
+    },
+    {
+      "id": "synthetic-2",
+      "identityTruthId": "track-b",
+      "sourceTruth": {
+        "acousticEmitter": "small_speaker",
+        "contentOrigin": "recorded_music"
+      },
+      "arms": {
+        "acr_only": {
+          "abstained": true,
+          "calibratedProbability": null,
+          "latencyMs": 10000,
+          "providerCostMicrousd": 0,
+          "storageBytes": 0
+        },
+        "lightweight": {
+          "identityCandidateId": "track-b",
+          "providerScore": 61,
+          "dspRankingScore": 0.29,
+          "calibratedProbability": null,
+          "latencyMs": 14000,
+          "providerCostMicrousd": 0,
+          "storageBytes": 0,
+          "sourcePrediction": {
+            "acousticEmitter": "small_speaker",
+            "contentOrigin": "inconclusive"
+          }
+        },
+        "advanced": {
+          "identityCandidateId": "track-b",
+          "providerScore": 71,
+          "dspRankingScore": 0.55,
+          "calibratedProbability": null,
+          "latencyMs": 125000,
+          "providerCostMicrousd": 100000,
+          "storageBytes": 16000000,
+          "sourcePrediction": {
+            "acousticEmitter": "small_speaker",
+            "contentOrigin": "inconclusive"
+          }
+        }
+      }
+    },
+    {
+      "id": "synthetic-3",
+      "identityTruthId": null,
+      "sourceTruth": {
+        "acousticEmitter": "television",
+        "contentOrigin": "television_broadcast"
+      },
+      "arms": {
+        "acr_only": {
+          "abstained": true,
+          "calibratedProbability": null,
+          "latencyMs": 7000,
+          "providerCostMicrousd": 0,
+          "storageBytes": 0
+        },
+        "lightweight": {
+          "abstained": true,
+          "calibratedProbability": null,
+          "latencyMs": 8000,
+          "providerCostMicrousd": 0,
+          "storageBytes": 0,
+          "sourcePrediction": {
+            "acousticEmitter": "inconclusive",
+            "contentOrigin": "inconclusive"
+          }
+        },
+        "advanced": {
+          "identityCandidateId": "wrong-track",
+          "providerScore": 39,
+          "dspRankingScore": 0.18,
+          "calibratedProbability": null,
+          "latencyMs": 110000,
+          "providerCostMicrousd": 100000,
+          "storageBytes": 0,
+          "sourcePrediction": {
+            "acousticEmitter": "inconclusive",
+            "contentOrigin": "inconclusive"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -33,6 +33,11 @@
         "test:pg-worker-idempotency": "node scripts/verify-pg-worker-idempotency.mjs",
         "test:backend-gate": "npm run test:backend-pg && npm run test:object-storage && npm run test:worker-boundary && npm run test:production-security && npm run test:security-gate",
         "test:source": "node test-source-analysis-regressions.js",
+        "test:audio-gate": "node test-audio-optimization-gate.mjs",
+        "test:audio-migration": "node scripts/verify-audio-migration.mjs",
+        "roles:provision": "node scripts/provision-runtime-roles.mjs",
+        "test:runtime-roles": "node scripts/verify-runtime-roles.mjs",
+        "audio:ablation": "node scripts/run-audio-ablation.mjs",
         "recompute:source": "node scripts/recompute-source-assessments.mjs"
     },
     "dependencies": {

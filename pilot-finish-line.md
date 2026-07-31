@@ -4,9 +4,12 @@
 
 **Threat model for THIS pilot:** collaborative, not adversarial. The agents are vetted insiders. The pipeline must be **correct and complete**, not un-gameable. Every anti-abuse / anti-spoofing item is therefore out of scope (see §2).
 
-**Build context (revised 2026-06-21):** decision changed — instead of a greenfield CRM, we are **retrofitting `Snitch-CRM-` to the production contract**. Pass 1 (done): `/api/authority-prototype/cases` now serves `data.production.reports` mapped into the CRM's `Case` shape (honest mapping — no fabricated fines/scores/verdicts; see `server/index.js` `buildProductionAuthorityCase`). The CRM renders production cases with zero frontend change. Pass 2 (done): disposition write-path `/cases/:id/stage` now persists to the production report (`analyst_stage` lossless + coarse `analyst_status`, audit trail, transition-validated) — verified round-trip. CRM UI surfaces the contract: `types.ts` extended with `CaseContract`, and a "Review readiness" panel renders the honest `license_verdict`, the `crm_readiness` analyst-action worklist, and the four resolution states (vite build clean). FK-resolution actions (resolve rights owner/merchant) are surfaced as worklist items but their write-path + `recomputeCrmReadiness` wiring is the remaining follow-up. **Pipeline correctness remains the gate**; the retrofit rides on top of the same production contract.
-
-> Earlier versions of this doc treated the old CRM as throwaway. That is superseded — `Snitch-CRM-` is the pilot CRM, retrofitted, not replaced.
+**Build context (revised 2026-07-31):** `Snitch-CRM-1` is the sole
+canonical CRM. It authenticates through the backend JWT/TOTP flow and consumes
+the `/api/authority-prototype` production contract. The older `Snitch-CRM-`
+prototype is retired and must not be deployed, reviewed as the active product,
+or used as a source of production behaviour. Its history remains recoverable
+from its original repository.
 
 This changes the analysis from the previous version:
 - The "reviewer can't see production data" seam is **moot** — no one is fixing the old CRM. The new CRM will read `data.production.*` natively.

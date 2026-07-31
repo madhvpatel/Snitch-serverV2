@@ -21,7 +21,7 @@ import crypto from 'crypto';
 
 const execFileAsync = promisify(execFile);
 
-const REPLICATE_DEMUCS_MODEL = process.env.REPLICATE_DEMUCS_MODEL
+export const REPLICATE_DEMUCS_MODEL = process.env.REPLICATE_DEMUCS_MODEL
     || 'ryan5453/demucs:5a7041cc9b82e5a558fea6b3d7b12dea89625e89da33f0447bd727c2d0ab9e77';
 
 const ffmpegPath = process.env.FFMPEG_PATH || 'ffmpeg';
@@ -50,7 +50,11 @@ const resolveStemUrl = (value) => {
 };
 
 // Mirror requestAudioDeconstruction({ audioBuffer, fileName, mimeType }).
-export const requestAudioDeconstructionReplicate = async ({ audioBuffer, fileName = 'input.wav', mimeType = 'audio/wav' }) => {
+export const requestAudioDeconstructionReplicate = async ({
+    audioBuffer,
+    mimeType = 'audio/wav',
+    signal,
+}) => {
     if (!process.env.REPLICATE_API_TOKEN) {
         throw new Error('REPLICATE_API_TOKEN is not set');
     }
@@ -63,13 +67,14 @@ export const requestAudioDeconstructionReplicate = async ({ audioBuffer, fileNam
     const audio = new Blob([audioBuffer], { type: mimeType });
     const output = await replicate.run(REPLICATE_DEMUCS_MODEL, {
         input: { audio, stem: 'none', output_format: 'wav' },
+        signal,
     });
 
     const stems = {};
     for (const [name, value] of Object.entries(output || {})) {
         const url = resolveStemUrl(value);
         if (!url) continue;
-        const res = await fetch(url);
+        const res = await fetch(url, { signal });
         if (!res.ok) continue;
         const raw = Buffer.from(await res.arrayBuffer());
         const buffer = await transcodeTo16BitWav(raw); // 24-bit → 16-bit

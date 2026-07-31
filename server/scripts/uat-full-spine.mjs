@@ -1,9 +1,9 @@
 // UAT full-spine: proves one real submission traverses the WHOLE chain on the
-// live pg store — capture → upload → finalize → Phase 1 (quick-id) → Phase 2
-// (advanced) → report at processing_stage 'full' → analyst can read it back
-// through the portal API. Unlike verify-v2-capture (which stops at 'stored' on
-// a throwaway JSON dir), this runs against the real backend + Neon and is the
-// UAT sign-off artifact for pipeline plumbing.
+// live pg store — capture → upload → finalize → Phase 1 (quick-id) → report →
+// authenticated analyst read-back through the canonical CRM API. Advanced
+// processing is conditional and off by default, so it is not a valid default
+// UAT requirement. Set UAT_REQUIRE_STAGE=full only in a separately authorized
+// advanced-processing test.
 //
 //   BASE=http://localhost:3001 MEDIA_FILE=clip.mp4 node scripts/uat-full-spine.mjs
 //
@@ -27,6 +27,10 @@ const MEDIA_FILE = process.env.MEDIA_FILE;
 if (!MEDIA_FILE) throw new Error('set MEDIA_FILE to a decodable audio/video clip');
 const MEDIA_BYTES = readFileSync(MEDIA_FILE);
 const POLL_TIMEOUT_MS = Number(process.env.POLL_TIMEOUT_MS || 240000);
+const REQUIRED_STAGE = process.env.UAT_REQUIRE_STAGE || 'quick_id';
+if (!['quick_id', 'full'].includes(REQUIRED_STAGE)) {
+    throw new Error('UAT_REQUIRE_STAGE must be quick_id or full');
+}
 
 const b64 = (buf) => Buffer.from(buf).toString('base64');
 const canonicalize = (value) => {
@@ -121,25 +125,44 @@ async function main() {
         body: JSON.stringify({ media_hash: mediaHash, signature: b64(sig), signed_payload: signed }),
     }));
 
-    // --- The spine: poll the live pipeline until Phase 2 lands the report at 'full' ---
+    // --- The spine: poll until the policy-required processing stage lands. ---
     const started = Date.now();
     let status = null;
     while (Date.now() - started < POLL_TIMEOUT_MS) {
         status = await j(await fetch(`${BASE}/api/mobile/v2/capture/submissions/${submissionId}/status`, {
             headers: { Authorization: `Bearer ${token}` },
         }));
-        if (status.processing_stage === 'full') break;
+        if (
+            status.processing_stage === REQUIRED_STAGE
+            || (REQUIRED_STAGE === 'quick_id' && status.processing_stage === 'full')
+        ) break;
         await sleep(4000);
     }
     const waited = Math.round((Date.now() - started) / 1000);
 
     // --- Analyst read-back through the CRM's real read path (authority cases).
     // This is the endpoint Snitch-CRM-1 hits — the production report mapped into
-    // the analyst Case shape. /api/portal/reports is legacy/empty; the CRM does
-    // NOT use it, so asserting against it gave a false negative. No auth needed. ---
+    // the analyst Case shape. Authenticate exactly as the CRM does; a missing
+    // or rejected JWT must never fall back to mock cases. ---
     let acase = null, reportErr = null;
     try {
-        const list = await j(await fetch(`${BASE}/api/authority-prototype/cases`));
+        const demo = await j(await fetch(`${BASE}/api/auth/demo-accounts`));
+        const admin = demo.accounts?.find((account) => account.email === 'admin@snitch.local')
+            || demo.accounts?.find((account) => account.role === 'admin');
+        if (!admin) throw new Error('local UAT admin account is unavailable');
+        const portalSession = await j(await fetch(`${BASE}/api/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                email: admin.email,
+                password: process.env.SNITCH_DEMO_PASSWORD || 'snitch-demo-2026',
+                totpCode: admin.currentTotpCode,
+            }),
+        }));
+        if (!portalSession.token) throw new Error('CRM login did not return a token');
+        const list = await j(await fetch(`${BASE}/api/authority-prototype/cases`, {
+            headers: { Authorization: `Bearer ${portalSession.token}` },
+        }));
         const cases = Array.isArray(list) ? list : (list.cases || list.data || []);
         // The case maps report→analyst view; it does NOT expose submission_id at
         // top level (the linkage lives in contract.crm_readiness.case_grouping_key).
@@ -153,15 +176,23 @@ async function main() {
     const assert = (name, cond) => checks.push({ name, ok: !!cond });
     assert('finalize → has_valid_signature true', fin.has_valid_signature === true);
     assert('finalize → status stored', fin.status === 'stored');
-    assert('pipeline reached processing_stage=full', status?.processing_stage === 'full');
-    assert('analyst can read case through CRM read path', !!acase);
+    assert(
+        `pipeline reached processing_stage=${REQUIRED_STAGE}`,
+        status?.processing_stage === REQUIRED_STAGE
+            || (REQUIRED_STAGE === 'quick_id' && status?.processing_stage === 'full'),
+    );
+    assert('authenticated analyst can read case through CRM path', !!acase);
     if (acase) {
         // The mapped analyst view carries the derived evidence blocks — proves
         // Phase 2 output survived the report→case mapping the CRM renders.
         assert('case has songAssessment', 'songAssessment' in acase);
         assert('case has audioDeconstruction', 'audioDeconstruction' in acase);
         assert('case has chainOfCustody', 'chainOfCustody' in acase);
-        assert('case contract at processing_stage=full', acase.contract?.processing_stage === 'full');
+        assert(
+            `case contract at processing_stage=${REQUIRED_STAGE}`,
+            acase.contract?.processing_stage === REQUIRED_STAGE
+                || (REQUIRED_STAGE === 'quick_id' && acase.contract?.processing_stage === 'full'),
+        );
     }
 
     console.log(`\nsubmission=${submissionId}  waited=${waited}s  stage=${status?.processing_stage}  recognized=${status?.recognized}`);

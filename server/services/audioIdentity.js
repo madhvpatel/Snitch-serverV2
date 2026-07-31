@@ -1,13 +1,36 @@
 // Audio identity service: ACRCloud fingerprint identify + normalization into
-// the song-identity shape (with optional Groq metadata enrichment when ACRCloud
-// leaves the label / performing-rights org blank).
+// the song-identity candidate shape. Provider identity metadata is never
+// promoted to a rights-owner, licensing, infringement or actionability fact.
 
 import crypto from 'crypto';
 import FormData from 'form-data';
 import fetch from 'node-fetch';
 import { config } from '../config.js';
-import { parseRightsOrgFromText } from '../lib/rightsOrg.js';
-import { enrichMetadataWithAI } from './aiAssessments.js';
+import {
+    executeProviderCall,
+    ProviderCallError,
+    PROVIDER_ERROR_CLASS,
+} from '../audio/providerRuntime.js';
+import { providerTelemetryHooks } from '../audio/providerTelemetry.js';
+
+const envNumber = (name, fallback) => {
+    const value = Number(process.env[name]);
+    return Number.isFinite(value) && value >= 0 ? value : fallback;
+};
+
+const acrBudgetFor = (stage) => {
+    const stageDefault = stage === 'quick_identity'
+        ? 2
+        : stage === 'lightweight_audio_analysis'
+            ? 2
+            : 4;
+    return {
+        maxCallsPerSubmission: envNumber(`AUDIO_${stage === 'quick_identity' ? 'QUICK' : stage === 'lightweight_audio_analysis' ? 'LIGHTWEIGHT' : 'ADVANCED'}_ACR_MAX_CALLS`, stageDefault),
+        maxCallsPerDay: envNumber('AUDIO_ACR_MAX_CALLS_PER_DAY', 500),
+        maxCostMicrousdPerSubmission: envNumber('AUDIO_ACR_MAX_COST_MICROUSD_PER_SUBMISSION', 1_000_000),
+        maxCostMicrousdPerDay: envNumber('AUDIO_ACR_MAX_COST_MICROUSD_PER_DAY', 10_000_000),
+    };
+};
 
 // Function to identify audio using ACRCloud REST API
 export async function identifyAudio(audioBuffer, options = {}) {
@@ -37,14 +60,82 @@ export async function identifyAudio(audioBuffer, options = {}) {
     const response = await fetch(url, {
         method: 'POST',
         body: formData,
-        headers: formData.getHeaders()
+        headers: formData.getHeaders(),
+        signal: options.signal,
     });
 
-    return await response.json();
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) {
+        throw new ProviderCallError(`ACRCloud HTTP ${response.status}`, {
+            errorClass: response.status === 429
+                ? PROVIDER_ERROR_CLASS.RATE_LIMIT
+                : response.status >= 500
+                    ? PROVIDER_ERROR_CLASS.UNAVAILABLE
+                    : response.status === 401 || response.status === 403
+                        ? PROVIDER_ERROR_CLASS.AUTHENTICATION
+                        : PROVIDER_ERROR_CLASS.INVALID_REQUEST,
+            transient: response.status === 429 || response.status >= 500,
+            statusCode: response.status,
+        });
+    }
+    if (!payload?.status) {
+        throw new ProviderCallError('ACRCloud returned an invalid response', {
+            errorClass: PROVIDER_ERROR_CLASS.INVALID_RESPONSE,
+            transient: false,
+        });
+    }
+    return payload;
 }
 
 export async function resolveSongIdentity(audioBuffer, uploadMeta = {}) {
-    const result = await identifyAudio(audioBuffer, uploadMeta);
+    const providerContext = uploadMeta.providerContext || {};
+    const stage = providerContext.stage || 'advanced_audio_analysis';
+    const inputSha256 = providerContext.inputSha256
+        || crypto.createHash('sha256').update(audioBuffer).digest('hex');
+    const { result: providerResult, attemptIds } = await executeProviderCall({
+        provider: 'acrcloud',
+        operation: 'identify',
+        modelRevision: process.env.ACRCLOUD_MODEL_REVISION || 'host-managed',
+        stage,
+        stageVersion: Number(providerContext.stageVersion || 1),
+        runId: providerContext.runId || null,
+        submissionId: providerContext.submissionId || null,
+        reportId: providerContext.reportId || null,
+        inputAssetId: providerContext.inputAssetId || null,
+        inputSha256,
+        inputBytes: audioBuffer.length,
+        windowStartMs: providerContext.windowStartMs ?? null,
+        windowEndMs: providerContext.windowEndMs ?? null,
+        passLabel: providerContext.passLabel || null,
+        dspRankingScore: providerContext.dspRankingScore ?? null,
+        estimatedCostMicrousd: envNumber('ACRCLOUD_ESTIMATED_COST_MICROUSD_PER_CALL', 0),
+        timeoutMs: envNumber('ACRCLOUD_TIMEOUT_MS', 12_000),
+        retryLimit: envNumber('ACRCLOUD_RETRY_LIMIT', 1),
+        retryBaseMs: envNumber('ACRCLOUD_RETRY_BASE_MS', 250),
+        budget: providerContext.budget || acrBudgetFor(stage),
+        ...providerTelemetryHooks,
+        call: async ({ signal }) => {
+            const payload = await identifyAudio(audioBuffer, { ...uploadMeta, signal });
+            if (Number(payload.status?.code) === 3001) {
+                throw new ProviderCallError('ACRCloud authentication failed', {
+                    errorClass: PROVIDER_ERROR_CLASS.AUTHENTICATION,
+                    transient: false,
+                    providerCode: payload.status.code,
+                });
+            }
+            const recognized = Number(payload.status?.code) === 0
+                && Array.isArray(payload.metadata?.music)
+                && payload.metadata.music.length > 0;
+            return {
+                ok: recognized,
+                data: recognized
+                    ? { matchScore: Number(payload.metadata.music[0]?.score || 0) }
+                    : null,
+                providerPayload: payload,
+            };
+        },
+    });
+    const result = providerResult.providerPayload;
 
     if (result.status.code !== 0) {
         return {
@@ -52,7 +143,8 @@ export async function resolveSongIdentity(audioBuffer, uploadMeta = {}) {
             statusCode: result.status.code === 3001 ? 401 : 404,
             error: result.status.code === 3001 ? 'Authentication failed' : 'Song not recognized',
             details: result.status.msg,
-            code: result.status.code
+            code: result.status.code,
+            providerAttemptIds: attemptIds,
         };
     }
 
@@ -61,20 +153,22 @@ export async function resolveSongIdentity(audioBuffer, uploadMeta = {}) {
         return {
             ok: false,
             statusCode: 404,
-            error: 'No music found in audio'
+            error: 'No music found in audio',
+            providerAttemptIds: attemptIds,
         };
     }
 
     const song = metadata.music[0];
-    const rightsText = song.external_metadata?.spotify?.album?.copyrights?.[0]?.text || null;
     const response = {
         title: song.title,
         artist: song.artists ? song.artists.map((artist) => artist.name).join(', ') : 'Unknown Artist',
         label: song.label || 'Unknown Label',
         matchScore: Number(song.score || 0),
-        rights_org: parseRightsOrgFromText(rightsText),
-        rights_text: rightsText,
-        pro: parseRightsOrgFromText(rightsText),
+        // Provider copyright text, if present, remains in external_metadata.
+        // It is not a rights ownership or mandate assertion.
+        rights_org: null,
+        rights_text: null,
+        pro: null,
         album: song.album?.name,
         release_date: song.release_date,
         cover: song.album?.cover || null,
@@ -82,26 +176,9 @@ export async function resolveSongIdentity(audioBuffer, uploadMeta = {}) {
         external_metadata: song.external_metadata
     };
 
-    const needsLabel = !response.label || response.label === 'Unknown Label';
-    const needsPRO = !response.rights_org;
-
-    if ((needsLabel || needsPRO) && config.groq_key) {
-        try {
-            const aiMetadata = await enrichMetadataWithAI(response.title, response.artist);
-            if (needsLabel && aiMetadata?.label) {
-                response.label = aiMetadata.label;
-            }
-            if (needsPRO && aiMetadata?.rights_org) {
-                response.rights_org = aiMetadata.rights_org;
-                response.pro = aiMetadata.rights_org;
-            }
-        } catch (error) {
-            console.error('Song enrichment error:', error);
-        }
-    }
-
     return {
         ok: true,
-        data: response
+        data: response,
+        providerAttemptIds: attemptIds,
     };
 }

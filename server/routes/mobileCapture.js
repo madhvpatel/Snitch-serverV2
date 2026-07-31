@@ -603,7 +603,7 @@ router.post('/api/mobile/v2/capture/submissions', requireMobileAuth, asyncRoute(
         sessionId,
         installId,
         placeProviderId: selectedVenueContext?.place_provider_id || null,
-    }, async (draft, client) => {
+    }, async (draft, client, flushDraft) => {
         // Auth still owns the canonical user in data.mobileUsers; project it into
         // production.mobile_users for the FK. Install + session already live in
         // production.* (written by the install/session endpoints) — no mirror.
@@ -700,6 +700,10 @@ router.post('/api/mobile/v2/capture/submissions', requireMobileAuth, asyncRoute(
         });
 
         if (client) {
+            // The custody ledger has a database FK to submissions. Persist the
+            // new submission and its observations inside this same transaction
+            // before appending the first immutable custody facts.
+            await flushDraft();
             await appendCustodyEvent(client, {
                 submissionId: submissionRow.id,
                 eventType: CUSTODY_EVENT.SESSION_ISSUED,
@@ -1464,9 +1468,9 @@ router.post('/api/mobile/v2/capture/submissions/:id/finalize', requireMobileAuth
         console.log(`[latency] ${result.reference} hash=${clientTimings.hash_ms ?? '-'}ms create=${clientTimings.create_ms ?? '-'}ms upload=${clientTimings.upload_ms ?? '-'}ms size=${clientTimings.file_size ?? '-'}B`);
     }
 
-    // Phase 1 only: a single quick ACRCloud pass so the snitcher gets the track +
-    // ownership fast. The heavy pass (Demucs/source/visual/reconciliation) is
-    // deferred to Phase 2, triggered later/manually.
+    // Phase 1 only: a single quick ACRCloud pass so the snitcher gets a
+    // provider identity candidate fast. The heavy pass
+    // (Demucs/source/visual/reconciliation) is deferred and policy-gated.
     if (isDirectPilotPg()) publishPendingOutboxSoon();
     else queueQuickIdentify(result.id);
 
@@ -1485,7 +1489,7 @@ router.get('/api/mobile/v2/capture/submissions/:id/status', requireMobileAuth, a
         return res.status(404).json({ error: 'Submission not found' });
     }
 
-    // Surface the quick-ID result so the snitcher sees the track + ownership.
+    // Surface the quick-ID provider candidate; this is not a rights assertion.
     const report = (submission.report_ids || [])
         .map((rid) => data.production?.reports?.find((r) => r.id === rid))
         .find(Boolean) || null;
@@ -1496,7 +1500,20 @@ router.get('/api/mobile/v2/capture/submissions/:id/status', requireMobileAuth, a
         artist: report.artist,
         label: report.label,
         rights_org: report.rights_org,
+        // Deprecated compatibility mirror; use provider_score below.
         match_score: report.matched_track_confidence,
+        provider_score: report.matched_track_provider_score == null ? null : {
+            provider: 'acrcloud',
+            value: Number(report.matched_track_provider_score),
+            scale: '0-100',
+            semantics: 'provider_match_score_not_probability',
+        },
+        dsp_ranking_score: report.matched_track_dsp_ranking_score,
+        calibrated_probability: report.matched_track_calibrated_probability,
+        calibration_status: report.matched_track_calibrated_probability == null
+            ? 'not_validated'
+            : 'externally_validated_required',
+        identity_semantics: 'candidate_only',
     } : null;
 
     res.set('Cache-Control', 'no-store');

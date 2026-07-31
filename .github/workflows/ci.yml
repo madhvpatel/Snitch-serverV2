@@ -10,8 +10,9 @@
 # and no external API keys — every provider integration degrades gracefully.
 #
 # Not in CI (deliberately): source-classifier regression tests — their WAV
-# fixtures live only on the dev machine (server/data/assets/, gitignored).
-# Run `npm --prefix server run test:source` locally before release.
+# fixtures are private local evidence under server/data/assets/, which is never
+# source-controlled. Run `npm --prefix server run test:source` locally before
+# release until an approved synthetic fixture replaces them.
 
 name: ci
 
@@ -21,6 +22,71 @@ on:
   pull_request:
 
 jobs:
+  release-contract-gates:
+    # Provider-free release gates added after the Security, Evidence, Mobile,
+    # Music Rights and Audio DSP/ML implementation checkpoints. The disposable
+    # PostGIS database contains fictional fixtures only.
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: snitch_disposable_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d snitch_disposable_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/snitch_disposable_test
+      MIGRATION_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/snitch_disposable_test
+      ROLE_ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/snitch_disposable_test
+      AUTO_ADVANCED: "false"
+      AUTO_ADVANCED_POLICY_APPROVED: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm ci --prefix server
+          npm ci --prefix Snitch-CRM-1
+      - name: Type-check canonical CRM
+        run: npm --prefix Snitch-CRM-1 run lint
+      - name: Apply all migrations and verify a second run is clean
+        run: |
+          npm --prefix server run migrate
+          npm --prefix server run migrate
+      - name: Provision and verify least-privilege service roles
+        run: |
+          npm --prefix server run roles:provision
+          npm --prefix server run test:runtime-roles
+      - name: Backend and security gates
+        run: npm --prefix server run test:backend-gate
+      - name: Evidence contract and database guards
+        run: |
+          npm --prefix server run test:evidence-gate
+          npm --prefix server run test:evidence-migration
+      - name: Mobile reliability gate
+        run: npm --prefix server run test:mobile-reliability
+      - name: Music Rights framework and PostgreSQL integration
+        run: |
+          npm --prefix server run test:rights-framework
+          npm --prefix server run test:rights-integration
+      - name: Audio policy and provider-free ablation
+        run: |
+          npm --prefix server run test:audio-migration
+          npm --prefix server run test:audio-gate
+          npm --prefix server run audio:ablation -- audio/fixtures/ablation.synthetic.json
+
   contract-and-e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 10

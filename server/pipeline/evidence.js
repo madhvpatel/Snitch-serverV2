@@ -24,7 +24,10 @@ import {
     DEFAULT_SOURCE_CLASSIFIER_MODE,
     toOperationalSourceLabel,
 } from '../sourceAnalysis.js';
-import { requestAudioDeconstructionReplicate } from '../replicateDemucs.js';
+import {
+    REPLICATE_DEMUCS_MODEL,
+    requestAudioDeconstructionReplicate,
+} from '../replicateDemucs.js';
 import { blurFramesFailClosed } from '../faceBlur.js';
 import { selectPeakWindows } from '../peakFrameAnalysis.js';
 import {
@@ -48,6 +51,13 @@ import {
     pickBetterBestSongIdentityRecord,
     evaluateFingerprintRun,
 } from '../lib/fingerprint.js';
+import {
+    executeProviderCall,
+    ProviderCallError,
+    PROVIDER_ERROR_CLASS,
+} from '../audio/providerRuntime.js';
+import { providerTelemetryHooks } from '../audio/providerTelemetry.js';
+import { buildAudioOnlySourceTaxonomy } from '../audio/lightweight.js';
 
 const bufferToDataUrl = (buffer, mimeType) => (
     buffer && mimeType
@@ -156,7 +166,7 @@ const saveProductionAsset = async ({ buffer, fileName, mimeType, kind, metadata 
                 idempotency_key: `${submissionId}:advanced:v${stageVersion}:${assetSlot}`,
                 metadata: { ...metadata, lineage: undefined, submission_id: submissionId },
                 retention_state: 'retained',
-                legal_hold_status: 'none',
+                legal_hold_status: metadata.legalHoldStatus === 'held' ? 'held' : 'none',
                 deletion_status: 'not_requested',
             });
             const lineage = metadata.lineage || {};
@@ -296,8 +306,8 @@ const loadHistoricalStemJobs = async ({ data, submissionId }) => {
     return loaded;
 };
 
-const fetchBinaryPayload = async (url) => {
-    const response = await fetch(url);
+const fetchBinaryPayload = async (url, { signal } = {}) => {
+    const response = await fetch(url, { signal });
     if (!response.ok) {
         throw new Error(`Failed to fetch separated audio artifact: ${response.status} ${response.statusText}`);
     }
@@ -308,12 +318,17 @@ const fetchBinaryPayload = async (url) => {
     };
 };
 
-const requestAudioDeconstruction = async ({ audioBuffer, fileName = 'input.wav', mimeType = 'audio/wav' }) => {
+const requestAudioDeconstructionRaw = async ({
+    audioBuffer,
+    fileName = 'input.wav',
+    mimeType = 'audio/wav',
+    signal,
+}) => {
     // DEMUCS_BACKEND=replicate routes stem separation to Replicate-hosted Demucs
     // (no local Python service needed). Default is the self-hosted backend, which
     // can also be pointed at a tunnel to a local box via PYTHON_AI_BASE_URL.
     if ((process.env.DEMUCS_BACKEND || 'local').toLowerCase() === 'replicate') {
-        return requestAudioDeconstructionReplicate({ audioBuffer, fileName, mimeType });
+        return requestAudioDeconstructionReplicate({ audioBuffer, fileName, mimeType, signal });
     }
 
     const formData = new FormData();
@@ -326,6 +341,7 @@ const requestAudioDeconstruction = async ({ audioBuffer, fileName = 'input.wav',
         method: 'POST',
         headers: formData.getHeaders(),
         body: formData,
+        signal,
     });
 
     const payload = await response.json().catch(() => null);
@@ -343,7 +359,7 @@ const requestAudioDeconstruction = async ({ audioBuffer, fileName = 'input.wav',
             continue;
         }
 
-        const artifact = await fetchBinaryPayload(stemUrl);
+        const artifact = await fetchBinaryPayload(stemUrl, { signal });
         stems[stem] = {
             ...artifact,
             fileName: `${stem}.wav`,
@@ -372,6 +388,59 @@ const requestAudioDeconstruction = async ({ audioBuffer, fileName = 'input.wav',
         preferredStem,
         stems,
     };
+};
+
+const envNumber = (name, fallback) => {
+    const value = Number(process.env[name]);
+    return Number.isFinite(value) && value >= 0 ? value : fallback;
+};
+
+const requestAudioDeconstruction = async ({
+    audioBuffer,
+    fileName = 'input.wav',
+    mimeType = 'audio/wav',
+    providerContext = {},
+}) => {
+    const executionProvider = (process.env.DEMUCS_BACKEND || 'local').toLowerCase() === 'replicate'
+        ? 'replicate'
+        : 'local-python';
+    const estimatedCostMicrousd = executionProvider === 'replicate'
+        ? envNumber('REPLICATE_DEMUCS_ESTIMATED_COST_MICROUSD_PER_CALL', 0)
+        : envNumber('LOCAL_DEMUCS_ESTIMATED_COST_MICROUSD_PER_CALL', 0);
+    const { result, attemptIds } = await executeProviderCall({
+        provider: executionProvider === 'replicate' ? 'replicate' : 'demucs-service',
+        operation: 'demucs_stem_separation',
+        modelRevision: executionProvider === 'replicate'
+            ? REPLICATE_DEMUCS_MODEL
+            : (process.env.DEMUCS_MODEL_REVISION || 'service-reported'),
+        stage: 'advanced_audio_analysis',
+        stageVersion: Number(providerContext.stageVersion || 2),
+        runId: providerContext.runId || null,
+        submissionId: providerContext.submissionId || null,
+        reportId: providerContext.reportId || null,
+        inputAssetId: providerContext.inputAssetId || null,
+        inputSha256: providerContext.inputSha256
+            || crypto.createHash('sha256').update(audioBuffer).digest('hex'),
+        inputBytes: audioBuffer.length,
+        passLabel: providerContext.passLabel || 'original',
+        estimatedCostMicrousd,
+        timeoutMs: envNumber('DEMUCS_TIMEOUT_MS', 300_000),
+        retryLimit: envNumber('DEMUCS_RETRY_LIMIT', 0),
+        budget: {
+            maxCallsPerSubmission: envNumber('DEMUCS_MAX_CALLS_PER_SUBMISSION_PER_DAY', 1),
+            maxCallsPerDay: envNumber('DEMUCS_MAX_CALLS_PER_DAY', 50),
+            maxCostMicrousdPerSubmission: envNumber('DEMUCS_MAX_COST_MICROUSD_PER_SUBMISSION', 1_000_000),
+            maxCostMicrousdPerDay: envNumber('DEMUCS_MAX_COST_MICROUSD_PER_DAY', 10_000_000),
+        },
+        ...providerTelemetryHooks,
+        call: ({ signal }) => requestAudioDeconstructionRaw({
+            audioBuffer,
+            fileName,
+            mimeType,
+            signal,
+        }),
+    });
+    return { ...result, providerAttemptIds: attemptIds };
 };
 
 const buildAudioDeconstructionRecord = ({
@@ -558,27 +627,13 @@ const runEvidencePipeline = async ({
     venue,
     stageVersion = 1,
     rawAsset = null,
+    providerContext = {},
+    retainDerivedArtifacts = false,
+    derivedRetentionReason = null,
 }) => {
     const ffmpegVersion = await resolveFfmpegVersion();
     const audioBuffer = await extractAudioFromFile(rawAssetPath);
-    const audioAsset = await saveProductionAsset({
-        buffer: audioBuffer,
-        fileName: `${reference}.wav`,
-        mimeType: 'audio/wav',
-        kind: 'derived-audio',
-        metadata: {
-            submissionId,
-            stageVersion,
-            assetSlot: 'derived-audio',
-            lineage: {
-                parentAssets: rawAsset ? [{ id: rawAsset.id, sha256: rawAsset.sha256 }] : [],
-                stageName: 'ffmpeg_audio_extract',
-                toolName: 'ffmpeg',
-                toolVersion: ffmpegVersion,
-                parameters: { codec: 'pcm_s16le', sample_rate_hz: 44100, channels: 1 },
-            },
-        },
-    });
+    let audioAsset = null;
     let analysisAudioBuffer = audioBuffer;
     let analysisStem = null;
     let fingerprintStem = null;
@@ -586,6 +641,7 @@ const runEvidencePipeline = async ({
     let deconstructionResult = null;
     let savedStemAssets = {};
     let audioDeconstructionError = null;
+    let audioIdentityProviderError = null;
     let selectedIsolationPass = 'raw_only';
     let currentFingerprintRun = null;
     let historicalFingerprintRun = null;
@@ -603,6 +659,13 @@ const runEvidencePipeline = async ({
                     audioBuffer: pass.audioBuffer,
                     fileName: pass.fileName,
                     mimeType: 'audio/wav',
+                    providerContext: {
+                        ...providerContext,
+                        stageVersion,
+                        submissionId,
+                        inputAssetId: rawAsset?.id || null,
+                        passLabel: pass.label,
+                    },
                 });
                 let passRun = {
                     result: { ok: false },
@@ -616,14 +679,28 @@ const runEvidencePipeline = async ({
                 };
 
                 if (config.host && config.access_key && config.access_secret) {
-                    passRun = await evaluateFingerprintRun({
-                        audioBuffer,
-                        reference,
-                        deconstructionResult: passDeconstruction,
-                        includeRawSource: true,
-                        sourceType: 'current',
-                        passLabel: pass.label,
-                    });
+                    try {
+                        passRun = await evaluateFingerprintRun({
+                            audioBuffer,
+                            reference,
+                            deconstructionResult: passDeconstruction,
+                            includeRawSource: true,
+                            sourceType: 'current',
+                            passLabel: pass.label,
+                            maxProviderCalls: Number(process.env.AUDIO_ADVANCED_ACR_MAX_CALLS || 4),
+                            providerContext: {
+                                ...providerContext,
+                                stage: 'advanced_audio_analysis',
+                                stageVersion,
+                                submissionId,
+                                inputAssetId: rawAsset?.id || null,
+                                passLabel: pass.label,
+                            },
+                        });
+                    } catch (error) {
+                        audioIdentityProviderError = error.errorClass || error.message;
+                        passRun.identityProviderError = audioIdentityProviderError;
+                    }
                 }
 
                 passRun.deconstructionResult = passDeconstruction;
@@ -640,15 +717,6 @@ const runEvidencePipeline = async ({
         if (currentFingerprintRun?.deconstructionResult) {
             deconstructionResult = currentFingerprintRun.deconstructionResult;
             selectedIsolationPass = currentFingerprintRun.passLabel || 'original';
-            savedStemAssets = await saveStemAssetsFromDeconstruction({
-                submissionId,
-                reference,
-                deconstructionResult,
-                stageVersion,
-                parentAsset: audioAsset,
-                isolationPass: selectedIsolationPass,
-            });
-
             if (deconstructionResult.preferredStem && deconstructionResult.stems[deconstructionResult.preferredStem]) {
                 analysisStem = deconstructionResult.preferredStem;
                 analysisAudioBuffer = deconstructionResult.stems[analysisStem].buffer;
@@ -664,7 +732,13 @@ const runEvidencePipeline = async ({
     const peakWindows = selectPeakWindows(analysisAudioBuffer);
     let sourceAnalysis = null;
     try {
-        sourceAnalysis = analyzeAudioSource(audioBuffer, { mode: sourceClassifierMode || DEFAULT_SOURCE_CLASSIFIER_MODE });
+        const rawSourceAnalysis = analyzeAudioSource(audioBuffer, { mode: sourceClassifierMode || DEFAULT_SOURCE_CLASSIFIER_MODE });
+        sourceAnalysis = {
+            ...rawSourceAnalysis,
+            confidenceSemantics: 'uncalibrated_analyst_assistance',
+            calibratedProbability: null,
+            taxonomy: buildAudioOnlySourceTaxonomy(rawSourceAnalysis.sourceClass),
+        };
     } catch (error) {
         console.warn('Audio source analysis failed:', error.message);
     }
@@ -709,22 +783,38 @@ const runEvidencePipeline = async ({
 
     if (config.host && config.access_key && config.access_secret) {
         if (!chosenFingerprintRun) {
-            const rawFallbackRun = await evaluateFingerprintRun({
-                audioBuffer,
-                reference,
-                deconstructionResult: null,
-                includeRawSource: true,
-                sourceType: 'raw_fallback',
-                passLabel: 'raw_fallback',
-            });
-            chosenFingerprintRun = rawFallbackRun;
-            allFingerprintAttempts.push(...rawFallbackRun.attempts);
-            allFingerprintCandidates.push(...rawFallbackRun.candidates);
-            songIdentityCandidates = rawFallbackRun.candidates;
-            songIdentityAttempts = rawFallbackRun.attempts;
+            try {
+                const rawFallbackRun = await evaluateFingerprintRun({
+                    audioBuffer,
+                    reference,
+                    deconstructionResult: null,
+                    includeRawSource: true,
+                    sourceType: 'raw_fallback',
+                    passLabel: 'raw_fallback',
+                    maxProviderCalls: Number(process.env.AUDIO_ADVANCED_ACR_MAX_CALLS || 4),
+                    providerContext: {
+                        ...providerContext,
+                        stage: 'advanced_audio_analysis',
+                        stageVersion,
+                        submissionId,
+                        inputAssetId: rawAsset?.id || null,
+                        passLabel: 'raw_fallback',
+                    },
+                });
+                chosenFingerprintRun = rawFallbackRun;
+                allFingerprintAttempts.push(...rawFallbackRun.attempts);
+                allFingerprintCandidates.push(...rawFallbackRun.candidates);
+                songIdentityCandidates = rawFallbackRun.candidates;
+                songIdentityAttempts = rawFallbackRun.attempts;
+            } catch (error) {
+                audioIdentityProviderError = error.errorClass || error.message;
+            }
         }
 
-        if (!chosenFingerprintRun?.result?.ok) {
+        if (
+            !chosenFingerprintRun?.result?.ok
+            && String(process.env.AUDIO_EXPERIMENTAL_HISTORICAL_STEM_REUSE || 'false').toLowerCase() === 'true'
+        ) {
             const historicalStemJobs = await loadHistoricalStemJobs({ data, submissionId });
             historicalJobCount = historicalStemJobs.length;
             for (const historicalJob of historicalStemJobs) {
@@ -735,6 +825,15 @@ const runEvidencePipeline = async ({
                     includeRawSource: false,
                     sourceType: 'historical',
                     passLabel: historicalJob.jobId || 'historical',
+                    maxProviderCalls: Number(process.env.AUDIO_ADVANCED_ACR_MAX_CALLS || 4),
+                    providerContext: {
+                        ...providerContext,
+                        stage: 'advanced_audio_analysis',
+                        stageVersion,
+                        submissionId,
+                        inputAssetId: rawAsset?.id || null,
+                        passLabel: historicalJob.jobId || 'historical',
+                    },
                 });
                 allFingerprintAttempts.push(...historicalRun.attempts);
                 historicalFingerprintRun = pickBetterFingerprintRun(historicalFingerprintRun, historicalRun);
@@ -773,6 +872,57 @@ const runEvidencePipeline = async ({
     }
 
     const song = songIdentity.ok ? songIdentity.data : null;
+    const advancedSong = chosenFingerprintRun?.result?.ok
+        ? chosenFingerprintRun.result.data
+        : null;
+    const advancedIdentityRescue = Boolean(advancedSong?.title && !initialBestSongIdentity?.song?.title);
+    const shouldRetainDerivedAudio = Boolean(
+        retainDerivedArtifacts
+        || advancedIdentityRescue
+        || String(process.env.AUDIO_RETAIN_ADVANCED_DERIVATIVES || 'false').toLowerCase() === 'true'
+    );
+    const retentionReason = advancedIdentityRescue
+        ? 'demonstrated_identity_rescue'
+        : derivedRetentionReason
+            || (String(process.env.AUDIO_RETAIN_ADVANCED_DERIVATIVES || 'false').toLowerCase() === 'true'
+                ? 'explicit_policy'
+                : 'authorized_active_review');
+    if (shouldRetainDerivedAudio) {
+        audioAsset = await saveProductionAsset({
+            buffer: audioBuffer,
+            fileName: `${reference}.wav`,
+            mimeType: 'audio/wav',
+            kind: 'derived-audio',
+            metadata: {
+                submissionId,
+                stageVersion,
+                assetSlot: 'derived-audio',
+                retentionReason,
+                legalHoldStatus: retentionReason === 'legal_hold' ? 'held' : 'none',
+                lineage: {
+                    parentAssets: rawAsset ? [{ id: rawAsset.id, sha256: rawAsset.sha256 }] : [],
+                    stageName: 'ffmpeg_audio_extract',
+                    toolName: 'ffmpeg',
+                    toolVersion: ffmpegVersion,
+                    parameters: { codec: 'pcm_s16le', sample_rate_hz: 44100, channels: 1 },
+                },
+            },
+        });
+        if (deconstructionResult) {
+            savedStemAssets = await saveStemAssetsFromDeconstruction({
+                submissionId,
+                reference,
+                deconstructionResult,
+                stageVersion,
+                parentAsset: audioAsset,
+                isolationPass: selectedIsolationPass,
+                metadata: {
+                    retentionReason,
+                    legalHoldStatus: retentionReason === 'legal_hold' ? 'held' : 'none',
+                },
+            });
+        }
+    }
     audioDeconstruction = buildAudioDeconstructionRecord({
         attempted: Boolean(deconstructionResult || audioDeconstructionError),
         deconstruction: deconstructionResult,
@@ -783,7 +933,7 @@ const runEvidencePipeline = async ({
         fingerprintAttempts: songIdentityAttempts,
         error: audioDeconstructionError,
         summaryOverride: deconstructionResult
-            ? `Demucs ${selectedIsolationPass} pass separated ${Object.keys(savedStemAssets).join(', ')}. ${analysisStem ? `${analysisStem} was used for peak selection. ` : ''}${fingerprintStem ? `${fingerprintStem} produced the strongest fingerprint result. ` : 'No current-pass fingerprint resolved cleanly. '}${historicalJobCount ? `${historicalJobCount} historical stem job(s) were also checked.` : ''}`.trim()
+            ? `Demucs ${selectedIsolationPass} pass completed. ${shouldRetainDerivedAudio ? `Retained ${Object.keys(savedStemAssets).join(', ') || 'no'} stems under policy. ` : 'Stem bytes were not retained. '}${analysisStem ? `${analysisStem} was used for peak selection. ` : ''}${fingerprintStem ? `${fingerprintStem} produced the strongest fingerprint result. ` : 'No current-pass fingerprint resolved cleanly. '}${historicalJobCount ? `${historicalJobCount} historical stem job(s) were also checked.` : ''}`.trim()
             : null,
     });
 
@@ -825,6 +975,13 @@ const runEvidencePipeline = async ({
         signageOcr,
         bestSongIdentityRecord,
         songIdentityAttempts,
+        advancedSong,
+        matchedFingerprintCandidate: chosenFingerprintRun?.matchedCandidate || null,
+        identityProviderAttemptIds: chosenFingerprintRun?.result?.providerAttemptIds || [],
+        demucsProviderAttemptIds: deconstructionResult?.providerAttemptIds || [],
+        advancedIdentityRescue,
+        derivedAudioRetained: shouldRetainDerivedAudio,
+        audioIdentityProviderError,
     };
 };
 
@@ -833,7 +990,51 @@ const runEvidencePipeline = async ({
 // artist to resolve an ISRC and MusicBrainz recording ID. Respects the MB rate
 // limit via a 1-second gap (handled by callers). Returns null on any error so
 // the pipeline degrades gracefully to "ISRC unresolved".
-const lookupMusicBrainzIsrc = async (title, artist) => {
+const musicBrainzRequest = async (url, { operation, providerContext = {} }) => {
+    const { result, attemptIds } = await executeProviderCall({
+        provider: 'musicbrainz',
+        operation,
+        modelRevision: 'ws-2',
+        stage: providerContext.stage || 'quick_identity',
+        stageVersion: Number(providerContext.stageVersion || 1),
+        runId: providerContext.runId || null,
+        submissionId: providerContext.submissionId || null,
+        reportId: providerContext.reportId || null,
+        inputAssetId: providerContext.inputAssetId || null,
+        inputSha256: providerContext.inputSha256 || null,
+        estimatedCostMicrousd: 0,
+        timeoutMs: envNumber('MUSICBRAINZ_TIMEOUT_MS', 8_000),
+        retryLimit: envNumber('MUSICBRAINZ_RETRY_LIMIT', 0),
+        budget: {
+            maxCallsPerSubmission: envNumber('MUSICBRAINZ_MAX_CALLS_PER_SUBMISSION_PER_DAY', 4),
+            maxCallsPerDay: envNumber('MUSICBRAINZ_MAX_CALLS_PER_DAY', 500),
+            maxCostMicrousdPerSubmission: 0,
+            maxCostMicrousdPerDay: 0,
+        },
+        ...providerTelemetryHooks,
+        call: async ({ signal }) => {
+            const response = await fetch(url, {
+                headers: { 'User-Agent': process.env.MUSICBRAINZ_USER_AGENT || 'SnitchPlatform/1.0' },
+                signal,
+            });
+            if (!response.ok) {
+                throw new ProviderCallError(`MusicBrainz HTTP ${response.status}`, {
+                    errorClass: response.status === 429
+                        ? PROVIDER_ERROR_CLASS.RATE_LIMIT
+                        : response.status >= 500
+                            ? PROVIDER_ERROR_CLASS.UNAVAILABLE
+                            : PROVIDER_ERROR_CLASS.INVALID_REQUEST,
+                    transient: response.status === 429 || response.status >= 500,
+                    statusCode: response.status,
+                });
+            }
+            return { ok: true, data: await response.json() };
+        },
+    });
+    return { data: result.data, attemptIds };
+};
+
+const lookupMusicBrainzIsrc = async (title, artist, providerContext = {}) => {
     if (!title || title === 'Unknown Track' || !artist || artist === 'Unknown Artist') {
         return null;
     }
@@ -846,32 +1047,28 @@ const lookupMusicBrainzIsrc = async (title, artist) => {
             fmt: 'json',
             limit: '25',
         });
-        const searchRes = await fetch(`https://musicbrainz.org/ws/2/recording/?${params}`, {
-            headers: { 'User-Agent': 'SnitchPlatform/1.0 (maadhav1208@gmail.com)' },
-            signal: AbortSignal.timeout(8000),
-        });
-        if (!searchRes.ok) return null;
-        const searchData = await searchRes.json();
+        const search = await musicBrainzRequest(
+            `https://musicbrainz.org/ws/2/recording/?${params}`,
+            { operation: 'recording_search', providerContext },
+        );
+        const searchData = search.data;
         const candidates = (searchData.recordings || []).map((r) => ({ id: r.id, score: r.score || 0 }));
         if (!candidates.length) return null;
 
-        for (const candidate of candidates) {
+        for (const candidate of candidates.slice(0, envNumber('MUSICBRAINZ_MAX_CANDIDATES', 3))) {
             await new Promise((resolve) => setTimeout(resolve, 1100)); // MB rate limit
-            const detailRes = await fetch(
+            const detailResult = await musicBrainzRequest(
                 `https://musicbrainz.org/ws/2/recording/${candidate.id}?inc=isrcs&fmt=json`,
-                {
-                    headers: { 'User-Agent': 'SnitchPlatform/1.0 (maadhav1208@gmail.com)' },
-                    signal: AbortSignal.timeout(8000),
-                },
+                { operation: 'recording_isrc_lookup', providerContext },
             );
-            if (!detailRes.ok) continue;
-            const detail = await detailRes.json();
+            const detail = detailResult.data;
             if (Array.isArray(detail.isrcs) && detail.isrcs.length) {
                 return {
                     mbid: candidate.id,
                     isrc: detail.isrcs[0],
                     allIsrcs: detail.isrcs,
                     mbScore: candidate.score,
+                    providerAttemptIds: [...search.attemptIds, ...detailResult.attemptIds],
                 };
             }
         }
