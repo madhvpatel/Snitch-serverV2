@@ -1,0 +1,92 @@
+{
+  "schema_version": "fixture-v1",
+  "fixture_id": "twister-khar-002",
+  "video_sha256": "e5a99e214a4b22d8dfdb18a08ebb2e3e2cefee7fb55314690cbc4ec873d47c86",
+  "source": {
+    "original_filename": "IMG_1555.MOV",
+    "dataset": "madhav-field-clips-2025-2026",
+    "source_dir": "/Users/madhavpatel/Downloads/madhav"
+  },
+  "media": {
+    "container": "mp4",
+    "duration_s": 6.3,
+    "size_bytes": 6554696,
+    "video": "h264 608x1080",
+    "audio": "aac ch=2 sr=48000",
+    "target_profile": "pilot-1080p-8000000bps-20s-v1",
+    "profile_duration_compliant": false,
+    "notes": "Encoded toward pilot capture profile (~1080p H.264 ~8 Mbps, AAC). Duration 6.30s outside 15\u201320 s pilot band \u2014 full source kept without padding/looping."
+  },
+  "capture": {
+    "start": {
+      "lat": 19.0707,
+      "lng": 72.8397,
+      "accuracy_m": 17.118831
+    },
+    "end": {
+      "lat": 19.0707,
+      "lng": 72.8397,
+      "accuracy_m": 17.118831
+    }
+  },
+  "reported_location": {
+    "venue_name": "Twister Lounge (The UniContinental) \u2014 building-level",
+    "address": "3rd Road, Khar West, Mumbai, Maharashtra 400052",
+    "place_provider_id": null,
+    "event_type": "dj_night",
+    "location_confidence": "high",
+    "venue_label_quality": "provisional",
+    "venue_evidence": [
+      "gps_exif_same_cluster",
+      "origami_ceiling_decor",
+      "hotel_UniContinental_area"
+    ],
+    "location_notes": null
+  },
+  "ground_truth": {
+    "music_status": "identified",
+    "track": {
+      "title": "Sahiba",
+      "artist": "Aditya Rikhari",
+      "isrc": "INS182303606"
+    },
+    "music_label_quality": "exact",
+    "notes": "ACR on source audio score=64"
+  },
+  "human_source_label": {
+    "acoustic_emitter": "pa_system",
+    "content_origin": "recorded_music",
+    "confidence": "medium",
+    "source_label_quality": "provisional",
+    "basis": [
+      "audio",
+      "venue_context"
+    ]
+  },
+  "consent": {
+    "approved_for_automated_testing": true,
+    "contains_personal_data": true,
+    "notes": "Faces of patrons may be present; internal automated testing only."
+  },
+  "unsupported_for_emulator_pilot": {
+    "wifi": "unsupported",
+    "bluetooth": "unsupported",
+    "reason": "Emulator pilot does not require Wi-Fi/Bluetooth; not fabricated."
+  },
+  "identity_assist": {
+    "provider": "acrcloud",
+    "title": "Sahiba",
+    "artist": "Aditya Rikhari",
+    "isrc": "INS182303606",
+    "score": 64,
+    "role": "supports_ground_truth"
+  },
+  "label_summary": {
+    "venue": "provisional",
+    "music": "exact",
+    "source": "provisional",
+    "source_file": "IMG_1555.MOV",
+    "creation": "2025-12-14T23:54:20+0530",
+    "source_duration_s": 6.27
+  }
+}

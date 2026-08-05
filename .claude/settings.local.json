@@ -85,7 +85,23 @@
       "Bash(awk 'NR>8196 && NR<8420 && /^}\\\\\\);$/{print NR\": \"$0}' index.js)",
       "Bash(lsof -nP -iTCP:3001 -sTCP:LISTEN)",
       "Bash(ps -p 65250 -o pid,lstart,command)",
-      "Bash(lsof -nP -iTCP:3042 -sTCP:LISTEN)"
+      "Bash(lsof -nP -iTCP:3042 -sTCP:LISTEN)",
+      "Bash(cat > *)",
+      "Bash(kill %1)",
+      "Bash(pkill -f \"uat-full-spine\")",
+      "Bash(pkill -f \"PIPELINE_MODE=inline node index.js\")",
+      "Bash(pkill -f \"node index.js\")",
+      "Bash(grep -vE \"punycode|Deprecation|trace-deprecation|SSL modes|next major|prepare for|current behavior|libpq|postgresql.org|^$\")",
+      "Bash(PIPELINE_MODE=inline node index.js)",
+      "Bash(POLL_TIMEOUT_MS=420000 BASE=http://localhost:3001 MEDIA_FILE=/tmp/tone.wav node scripts/uat-full-spine.mjs)",
+      "Bash(echo \"exit=$? \")",
+      "Bash(pkill -f \"node worker.js\")",
+      "Bash(PIPELINE_MODE=queue PIPELINE_WORKER=off node index.js)",
+      "Bash(PIPELINE_MODE=queue node worker.js)",
+      "Bash(echo \"exit=$?\")",
+      "Bash(lsof -i :3000 -sTCP:LISTEN)",
+      "Bash(xargs -I{} ps -p {})",
+      "Bash(awk '{print $1}')"
     ]
   }
 }

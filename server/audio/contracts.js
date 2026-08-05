@@ -256,11 +256,17 @@ export const shouldEscalateToAdvanced = ({
     policyOrCaseValuePermits = false,
     providerBudgetAvailable = false,
 }) => {
+    if (authorizedAnalystRequest) {
+        if (!providerBudgetAvailable) {
+            return { escalate: false, reason: 'provider_budget_unavailable' };
+        }
+        if (technicallyUsable === false) {
+            return { escalate: false, reason: 'audio_not_technically_usable' };
+        }
+        return { escalate: true, reason: 'authorized_analyst_request' };
+    }
     if (!technicallyUsable || !providerBudgetAvailable) {
         return { escalate: false, reason: technicallyUsable ? 'provider_budget_unavailable' : 'audio_not_technically_usable' };
-    }
-    if (authorizedAnalystRequest) {
-        return { escalate: true, reason: 'authorized_analyst_request' };
     }
     if (identityResolved) {
         return { escalate: false, reason: 'quick_identity_resolved' };

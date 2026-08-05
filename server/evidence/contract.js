@@ -117,7 +117,7 @@ const requireMatch = (condition, code, message) => {
     if (!condition) throw new EvidenceContractError(code, message);
 };
 
-export const reconcileSignedPayload = ({ signedPayload, submission, session, install, asset }) => {
+export const reconcileSignedPayload = ({ signedPayload, submission, session, install, asset, venuePhotos = [] }) => {
     if (!signedPayload || typeof signedPayload !== 'object' || Array.isArray(signedPayload)) {
         throw new EvidenceContractError('invalid_signed_payload', 'Signed payload must be an object');
     }
@@ -173,6 +173,25 @@ export const reconcileSignedPayload = ({ signedPayload, submission, session, ins
     if ('venuePhotoSha256' in signedPayload) {
         requireMatch((normalizeSha256(signedPayload.venuePhotoSha256) || null) === (submission.venue_photo_sha256 || null),
             'signed_venue_photo_mismatch', 'Signed venue-photo hash does not match uploaded photo');
+    }
+    // Guided multi-slot venue photos: every {role, sha256} the device signed
+    // must match a server-verified venue_photos row for that role — same
+    // "trust the server-recorded hash, not the client's claim" rule as the
+    // single-photo check above, just per role. A signed role with no matching
+    // row (upload never landed) fails closed rather than being silently
+    // dropped from the manifest.
+    if ('venuePhotoManifest' in signedPayload && signedPayload.venuePhotoManifest) {
+        requireMatch(Array.isArray(signedPayload.venuePhotoManifest),
+            'invalid_venue_photo_manifest', 'Signed venue-photo manifest must be an array');
+        const byRole = new Map(venuePhotos.map((row) => [row.role, row]));
+        for (const entry of signedPayload.venuePhotoManifest) {
+            const row = entry?.role ? byRole.get(entry.role) : null;
+            requireMatch(Boolean(row), 'signed_venue_photo_manifest_missing_role',
+                `Signed venue-photo manifest references role "${entry?.role}" with no uploaded photo`);
+            requireMatch(normalizeSha256(entry.sha256) === (row.sha256 || null),
+                'signed_venue_photo_manifest_hash_mismatch',
+                `Signed venue-photo hash for role "${entry.role}" does not match the uploaded photo`);
+        }
     }
     if (signedPayload.selectedVenuePlaceProviderId) {
         requireMatch(signedPayload.selectedVenuePlaceProviderId === submission.selected_venue_context?.place_provider_id,

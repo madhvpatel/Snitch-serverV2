@@ -45,6 +45,13 @@ certs/
 # These belong in private object storage/local backups, never source control.
 server/data/assets/
 server/data/platform-db*.json
+server/data/private-objects/
+
+# Metro bundler cache
+.metro-cache/
+
+# Untracked external repo, not integrated as project source.
+/Demucs-Gui/
 
 # Retired prototype retained locally only for historical reference.
 # Snitch-CRM-1 is the sole canonical CRM.

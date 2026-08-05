@@ -1,0 +1,80 @@
+{
+  "schema_version": "fixture-v1",
+  "fixture_id": "juhu-tara-001",
+  "video_sha256": "55bdc0a4c50979311b752187325519c2c2637e94918dcadea189a3fbed0aaaf6",
+  "source": {
+    "original_filename": "IMG_4769.MOV",
+    "dataset": "madhav-field-clips-2025-2026",
+    "source_dir": "/Users/madhavpatel/Downloads/madhav"
+  },
+  "media": {
+    "container": "mp4",
+    "duration_s": 18.0,
+    "size_bytes": 19072535,
+    "video": "h264 608x1080",
+    "audio": "aac ch=2 sr=48000",
+    "target_profile": "pilot-1080p-8000000bps-20s-v1",
+    "profile_duration_compliant": true,
+    "notes": "Encoded toward pilot capture profile (~1080p H.264 ~8 Mbps, AAC). Duration within 15\u201320 s pilot band."
+  },
+  "capture": {
+    "start": {
+      "lat": 19.0983,
+      "lng": 72.8274,
+      "accuracy_m": 32.800438
+    },
+    "end": {
+      "lat": 19.0983,
+      "lng": 72.8274,
+      "accuracy_m": 32.800438
+    }
+  },
+  "reported_location": {
+    "venue_name": "Unconfirmed \u2014 red neon \"TWISTER\" (Juhu Tara Road area)",
+    "address": "Juhu Tara Road / Ashok Nagar, Juhu, Mumbai, Maharashtra 400049",
+    "place_provider_id": null,
+    "event_type": "bar_restaurant_cafe",
+    "location_confidence": "low",
+    "venue_label_quality": "provisional",
+    "venue_evidence": [
+      "gps_exif_juhu_tara",
+      "visible_neon_text=TWISTER",
+      "NOT_same_gps_as_khar_twister"
+    ],
+    "location_notes": "Do not equate with Twister Lounge Khar. Neon readable; legal trade name not GPS-verified"
+  },
+  "ground_truth": {
+    "music_status": "human_unknown",
+    "track": null,
+    "music_label_quality": "unknown",
+    "notes": "No ACR match \u226555 on source audio; human cannot name track from clip alone"
+  },
+  "human_source_label": {
+    "acoustic_emitter": "pa_system",
+    "content_origin": "recorded_music",
+    "confidence": "low",
+    "source_label_quality": "provisional",
+    "basis": [
+      "audio",
+      "venue_context"
+    ]
+  },
+  "consent": {
+    "approved_for_automated_testing": true,
+    "contains_personal_data": true,
+    "notes": "Faces of patrons may be present; internal automated testing only."
+  },
+  "unsupported_for_emulator_pilot": {
+    "wifi": "unsupported",
+    "bluetooth": "unsupported",
+    "reason": "Emulator pilot does not require Wi-Fi/Bluetooth; not fabricated."
+  },
+  "label_summary": {
+    "venue": "provisional",
+    "music": "unknown",
+    "source": "provisional",
+    "source_file": "IMG_4769.MOV",
+    "creation": "2026-01-24T00:51:54+0530",
+    "source_duration_s": 68.093
+  }
+}

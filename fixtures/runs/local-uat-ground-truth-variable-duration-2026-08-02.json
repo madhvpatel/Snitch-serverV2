@@ -1,0 +1,46 @@
+{
+  "schema_version": "fixture-pilot-run-v1",
+  "run_id": "local-uat-ground-truth-variable-duration-2026-08-02",
+  "started_at": "2026-08-01T20:10:50.281Z",
+  "target": "local-uat",
+  "base_url": "http://127.0.0.1:3001",
+  "preflight": {
+    "checked_at": "2026-08-01T20:10:50.005Z",
+    "pipeline_mode": "queue",
+    "metrics_scope": "submission_ids"
+  },
+  "cohort_contract": "complete-ground-truth-v1",
+  "media_source": "original",
+  "allow_variable_duration": true,
+  "fixture_index_sha256": "7dac603f596a165de40c0f0cc86f11733e846a0331dddfc603c177f2518b09cf",
+  "cases": [
+    {
+      "fixture_id": "twister-khar-002",
+      "submission_id": "65952292-7b7d-4989-9e9c-e39a1e40956c",
+      "submission_reference": "SC-69C105",
+      "finalized_at": "2026-08-01T20:10:52.459Z",
+      "video_sha256": "e2a35366504940828bcef2e0d63d3228211063f58b84c3950d154f9f7fb410a2",
+      "media_source": "original",
+      "media_file_name": "IMG_1555.MOV",
+      "duration_seconds": 6.27,
+      "size_bytes": 39439389,
+      "final_status": "needs_advanced",
+      "final_processing_stage": null
+    },
+    {
+      "fixture_id": "twister-khar-004",
+      "submission_id": "bc93c751-d7d7-4482-af72-8cf00bdd48aa",
+      "submission_reference": "SC-62C958",
+      "finalized_at": "2026-08-01T20:10:54.730Z",
+      "video_sha256": "7137e1840b3fa4eeead300c84ee0dbe52500fe226eee0ec7b33eb0ddaeb2f2cd",
+      "media_source": "original",
+      "media_file_name": "IMG_2074.MOV",
+      "duration_seconds": 12.753333,
+      "size_bytes": 27504709,
+      "final_status": "identified",
+      "final_processing_stage": "quick_id"
+    }
+  ],
+  "submitted_at": "2026-08-01T20:10:54.732Z",
+  "completed_at": "2026-08-01T20:11:04.650Z"
+}

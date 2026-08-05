@@ -1,0 +1,81 @@
+{
+  "schema_version": "fixture-v1",
+  "fixture_id": "khar-social-001",
+  "video_sha256": "615c6702ebe097d6d5ab1399c99e40c962ca7ba631381752fdc9ac43728033df",
+  "source": {
+    "original_filename": "IMG_1107.MOV",
+    "dataset": "madhav-field-clips-2025-2026",
+    "source_dir": "/Users/madhavpatel/Downloads/madhav"
+  },
+  "media": {
+    "container": "mp4",
+    "duration_s": 16.5,
+    "size_bytes": 16000353,
+    "video": "h264 608x1080",
+    "audio": "aac ch=2 sr=48000",
+    "target_profile": "pilot-1080p-8000000bps-20s-v1",
+    "profile_duration_compliant": true,
+    "notes": "Encoded toward pilot capture profile (~1080p H.264 ~8 Mbps, AAC). Duration within 15\u201320 s pilot band."
+  },
+  "capture": {
+    "start": {
+      "lat": 19.0682,
+      "lng": 72.838,
+      "accuracy_m": 15.230839
+    },
+    "end": {
+      "lat": 19.0682,
+      "lng": 72.838,
+      "accuracy_m": 15.230839
+    }
+  },
+  "reported_location": {
+    "venue_name": "Khar Social",
+    "address": "5th Road, Linking Road Shopping area, Khar, Bandra West, Mumbai, Maharashtra 400052",
+    "place_provider_id": null,
+    "event_type": "bar_restaurant_cafe",
+    "location_confidence": "high",
+    "venue_label_quality": "exact",
+    "venue_evidence": [
+      "gps_exif",
+      "nominatim_amenity=Khar Social",
+      "visual_bar_interior"
+    ],
+    "location_notes": null
+  },
+  "ground_truth": {
+    "music_status": "human_unknown",
+    "track": null,
+    "music_label_quality": "unknown",
+    "notes": "No ACR match \u226555 on source audio; human cannot name track from clip alone | TV visible; cannot isolate TV audio vs room playlist as exclusive origin"
+  },
+  "human_source_label": {
+    "acoustic_emitter": "pa_system",
+    "content_origin": "inconclusive",
+    "confidence": "medium",
+    "source_label_quality": "provisional",
+    "basis": [
+      "audio_room",
+      "visible_television",
+      "venue_context"
+    ]
+  },
+  "consent": {
+    "approved_for_automated_testing": true,
+    "contains_personal_data": true,
+    "notes": "Faces of patrons may be present; internal automated testing only."
+  },
+  "unsupported_for_emulator_pilot": {
+    "wifi": "unsupported",
+    "bluetooth": "unsupported",
+    "reason": "Emulator pilot does not require Wi-Fi/Bluetooth; not fabricated."
+  },
+  "label_summary": {
+    "venue": "exact",
+    "music": "unknown",
+    "source": "provisional",
+    "source_file": "IMG_1107.MOV",
+    "creation": "2025-12-07T23:21:26+0530",
+    "source_duration_s": 16.852
+  }
+}

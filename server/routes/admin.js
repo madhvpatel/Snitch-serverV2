@@ -424,8 +424,13 @@ router.get('/api/admin/v2/audio/metrics', requireAuth, requirePlatformAdmin, asy
             error: 'Audio operational metrics require the direct PostgreSQL pilot store',
         });
     }
+    const submissionIds = String(req.query.submission_id || '')
+        .split(',')
+        .map((value) => value.trim())
+        .filter(Boolean)
+        .slice(0, 100);
     res.set('Cache-Control', 'no-store');
-    res.json(await getAudioOperationalMetrics());
+    res.json(await getAudioOperationalMetrics({ submissionIds }));
 }));
 
 // Manual reconciler sweep — same logic the worker runs on its interval.

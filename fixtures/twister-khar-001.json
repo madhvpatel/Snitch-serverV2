@@ -1,0 +1,80 @@
+{
+  "schema_version": "fixture-v1",
+  "fixture_id": "twister-khar-001",
+  "video_sha256": "0dc698f31915ba124225361b306398dbf4428e6bd6f177287c1a29162d41b8d3",
+  "source": {
+    "original_filename": "IMG_5671.MOV",
+    "dataset": "madhav-field-clips-2025-2026",
+    "source_dir": "/Users/madhavpatel/Downloads/madhav"
+  },
+  "media": {
+    "container": "mp4",
+    "duration_s": 18.0,
+    "size_bytes": 18678144,
+    "video": "h264 608x1080",
+    "audio": "aac ch=2 sr=48000",
+    "target_profile": "pilot-1080p-8000000bps-20s-v1",
+    "profile_duration_compliant": true,
+    "notes": "Encoded toward pilot capture profile (~1080p H.264 ~8 Mbps, AAC). Duration within 15\u201320 s pilot band."
+  },
+  "capture": {
+    "start": {
+      "lat": 19.0704,
+      "lng": 72.8397,
+      "accuracy_m": 19.859086
+    },
+    "end": {
+      "lat": 19.0704,
+      "lng": 72.8397,
+      "accuracy_m": 19.859086
+    }
+  },
+  "reported_location": {
+    "venue_name": "Twister Lounge (The UniContinental) \u2014 building-level",
+    "address": "3rd Road, Khar West, Mumbai, Maharashtra 400052",
+    "place_provider_id": null,
+    "event_type": "dj_night",
+    "location_confidence": "high",
+    "venue_label_quality": "provisional",
+    "venue_evidence": [
+      "gps_exif_3rd_road_khar",
+      "hotel_UniContinental_at_pin",
+      "public_listing_Twister_at_hotel"
+    ],
+    "location_notes": "GPS exact for UniContinental block; lounge trade name from public listing not visual wordmark in clip"
+  },
+  "ground_truth": {
+    "music_status": "human_unknown",
+    "track": null,
+    "music_label_quality": "unknown",
+    "notes": "No ACR match \u226555 on source audio; human cannot name track from clip alone"
+  },
+  "human_source_label": {
+    "acoustic_emitter": "pa_system",
+    "content_origin": "recorded_music",
+    "confidence": "medium",
+    "source_label_quality": "provisional",
+    "basis": [
+      "audio_party",
+      "venue_context"
+    ]
+  },
+  "consent": {
+    "approved_for_automated_testing": true,
+    "contains_personal_data": true,
+    "notes": "Faces of patrons may be present; internal automated testing only."
+  },
+  "unsupported_for_emulator_pilot": {
+    "wifi": "unsupported",
+    "bluetooth": "unsupported",
+    "reason": "Emulator pilot does not require Wi-Fi/Bluetooth; not fabricated."
+  },
+  "label_summary": {
+    "venue": "provisional",
+    "music": "unknown",
+    "source": "provisional",
+    "source_file": "IMG_5671.MOV",
+    "creation": "2026-02-06T22:56:52+0530",
+    "source_duration_s": 32.918
+  }
+}

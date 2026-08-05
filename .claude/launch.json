@@ -2,6 +2,12 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "server",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "server", "run", "dev"],
+      "port": 3001
+    },
+    {
       "name": "crm",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "Snitch-CRM-1", "run", "dev"],

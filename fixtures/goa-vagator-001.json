@@ -1,0 +1,92 @@
+{
+  "schema_version": "fixture-v1",
+  "fixture_id": "goa-vagator-001",
+  "video_sha256": "5a04f9e57531ffef294129ad514d67cb0342ffac3cf4982faea44ead9360a7b0",
+  "source": {
+    "original_filename": "IMG_1596.MOV",
+    "dataset": "madhav-field-clips-2025-2026",
+    "source_dir": "/Users/madhavpatel/Downloads/madhav"
+  },
+  "media": {
+    "container": "mp4",
+    "duration_s": 18.018,
+    "size_bytes": 19089000,
+    "video": "h264 608x1080",
+    "audio": "aac ch=2 sr=48000",
+    "target_profile": "pilot-1080p-8000000bps-20s-v1",
+    "profile_duration_compliant": true,
+    "notes": "Encoded toward pilot capture profile (~1080p H.264 ~8 Mbps, AAC). Duration within 15\u201320 s pilot band."
+  },
+  "capture": {
+    "start": {
+      "lat": 15.5969,
+      "lng": 73.7496,
+      "accuracy_m": 14.822877
+    },
+    "end": {
+      "lat": 15.5969,
+      "lng": 73.7496,
+      "accuracy_m": 14.822877
+    }
+  },
+  "reported_location": {
+    "venue_name": "Unconfirmed club \u2014 Anjuna\u2013Chapora Road, Vagator",
+    "address": "Anjuna - Chapora Road, Chinvar, Vagator, North Goa, Goa 403519",
+    "place_provider_id": null,
+    "event_type": "dj_night",
+    "location_confidence": "medium",
+    "venue_label_quality": "unknown",
+    "venue_evidence": [
+      "gps_exif_vagator_road",
+      "visual_club_dancefloor"
+    ],
+    "location_notes": null
+  },
+  "ground_truth": {
+    "music_status": "identified",
+    "track": {
+      "title": "Paisa Mashup",
+      "artist": "Sonu Nigam",
+      "isrc": "INV111305931"
+    },
+    "music_label_quality": "exact",
+    "notes": "ACR on source audio score=61"
+  },
+  "human_source_label": {
+    "acoustic_emitter": "pa_system",
+    "content_origin": "recorded_music",
+    "confidence": "high",
+    "source_label_quality": "exact",
+    "basis": [
+      "audio_club",
+      "venue_context",
+      "acr_track_identified"
+    ]
+  },
+  "consent": {
+    "approved_for_automated_testing": true,
+    "contains_personal_data": true,
+    "notes": "Faces of patrons may be present; internal automated testing only."
+  },
+  "unsupported_for_emulator_pilot": {
+    "wifi": "unsupported",
+    "bluetooth": "unsupported",
+    "reason": "Emulator pilot does not require Wi-Fi/Bluetooth; not fabricated."
+  },
+  "identity_assist": {
+    "provider": "acrcloud",
+    "title": "Paisa Mashup",
+    "artist": "Sonu Nigam",
+    "isrc": "INV111305931",
+    "score": 61,
+    "role": "supports_ground_truth"
+  },
+  "label_summary": {
+    "venue": "unknown",
+    "music": "exact",
+    "source": "exact",
+    "source_file": "IMG_1596.MOV",
+    "creation": "2025-05-03T01:50:08+0530",
+    "source_duration_s": 36.298
+  }
+}

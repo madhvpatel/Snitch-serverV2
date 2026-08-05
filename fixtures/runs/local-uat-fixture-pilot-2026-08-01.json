@@ -1,0 +1,101 @@
+{
+  "schema_version": "fixture-pilot-run-v1",
+  "run_id": "local-uat-fixture-pilot-2026-08-01",
+  "started_at": "2026-08-01T18:29:21.988Z",
+  "target": "local-uat",
+  "base_url": "http://127.0.0.1:3001",
+  "recovered_after_finalize_contract_fix": true,
+  "cases": [
+    {
+      "fixture_id": "khar-social-001",
+      "submission_id": "8dad0f05-88dd-47f8-aaff-44ca81f052e0",
+      "submission_reference": "SC-BBAA8F",
+      "finalized_at": "2026-08-01T18:29:23.103Z",
+      "final_status": "ready",
+      "final_processing_stage": "full"
+    },
+    {
+      "fixture_id": "bastian-001",
+      "submission_id": "40faf9dd-e8d0-418a-8d10-0e84f969ad58",
+      "submission_reference": "SC-8FED7E",
+      "finalized_at": "2026-08-01T18:29:25.332Z",
+      "final_status": "ready",
+      "final_processing_stage": "full"
+    },
+    {
+      "fixture_id": "twister-khar-001",
+      "submission_id": "c84937d8-da4e-4073-b00b-b0406902ded2",
+      "submission_reference": "SC-7559AC",
+      "finalized_at": "2026-08-01T18:29:28.099Z",
+      "final_status": "identified",
+      "final_processing_stage": "quick_id"
+    },
+    {
+      "fixture_id": "juhu-tara-001",
+      "submission_id": "423bb03d-8979-4b7e-b87a-42d3bc29ab96",
+      "submission_reference": "SC-4B35BB",
+      "finalized_at": "2026-08-01T18:29:30.369Z",
+      "final_status": "ready",
+      "final_processing_stage": "full"
+    },
+    {
+      "fixture_id": "hammerzz-001",
+      "submission_id": "c3e6b7f7-b6b4-4956-bbb4-e24b468450b7",
+      "submission_reference": "SC-392064",
+      "finalized_at": "2026-08-01T18:29:32.537Z",
+      "final_status": "ready",
+      "final_processing_stage": "full"
+    },
+    {
+      "fixture_id": "goa-vagator-001",
+      "submission_id": "4d3577fb-090b-43fe-9b1b-e732471de18f",
+      "submission_reference": "SC-819B03",
+      "finalized_at": "2026-08-01T18:29:35.692Z",
+      "final_status": "identified",
+      "final_processing_stage": "quick_id"
+    },
+    {
+      "fixture_id": "sol-bar-002",
+      "submission_id": "477a1b02-8977-4047-9c87-0ef26f643525",
+      "submission_reference": "SC-C2BAF2",
+      "finalized_at": "2026-08-01T18:33:26.057Z",
+      "video_sha256": "59ceb9fd39a31d3ca59dc91a341d9dcc76834f51508b552c15fae7f39f361d61",
+      "final_status": "identified",
+      "final_processing_stage": "quick_id"
+    },
+    {
+      "fixture_id": "concert-svp-001",
+      "submission_id": "86f86187-1ca2-492d-9bee-cd2153ec478a",
+      "submission_reference": "SC-0F324A",
+      "finalized_at": "2026-08-01T18:33:29.045Z",
+      "video_sha256": "da3e32629e7744e7b28aef334660eff8facba85e2f1a708c7fff0d5b87f8ccd6",
+      "final_status": "ready",
+      "final_processing_stage": "full"
+    },
+    {
+      "fixture_id": "linking-khar-001",
+      "submission_id": "c8d3eb16-5324-42ea-be0a-62eab62f3634",
+      "submission_reference": "SC-DECEAD",
+      "finalized_at": "2026-08-01T18:33:31.233Z",
+      "video_sha256": "a5de2d9ef781f4c1b9f11e0a43fa636ebf7c3deb929a53856b79d77a5fcb989f",
+      "final_status": "identified",
+      "final_processing_stage": "quick_id"
+    },
+    {
+      "fixture_id": "party-indoor-001",
+      "submission_id": "110153ab-c951-4252-9a91-cb8cd82097d1",
+      "submission_reference": "SC-3C9A98",
+      "finalized_at": "2026-08-01T18:33:34.528Z",
+      "video_sha256": "17887e0d4566e2e69d1436857f478a557779e116889ace9d77dee9ad0705aec1",
+      "final_status": "ready",
+      "final_processing_stage": "full"
+    }
+  ],
+  "preflight": {
+    "checked_at": "2026-08-01T18:38:08.245Z",
+    "pipeline_mode": "queue",
+    "metrics_scope": "submission_ids"
+  },
+  "submitted_at": "2026-08-01T18:38:08.556Z",
+  "completed_at": "2026-08-01T18:38:08.677Z"
+}

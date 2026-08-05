@@ -1,0 +1,4772 @@
+{
+  "schemaVersion": "source-only-field-evaluation-v1",
+  "generatedAt": "2026-08-02T17:11:42.109Z",
+  "input": {
+    "fixturesDir": "/Users/madhavpatel/Snitch_1/fixtures",
+    "sourceDir": "/Users/madhavpatel/Downloads/madhav",
+    "selectedFixtureIds": [
+      "asilo-001",
+      "bastian-001",
+      "bastian-002",
+      "concert-svp-001",
+      "goa-vagator-001",
+      "hammerzz-001",
+      "hammerzz-002",
+      "juhu-tara-001",
+      "khar-social-001",
+      "linking-khar-001",
+      "linking-khar-002",
+      "party-indoor-001",
+      "private-party-001",
+      "sol-bar-001",
+      "sol-bar-002",
+      "twister-khar-001",
+      "twister-khar-002",
+      "twister-khar-003",
+      "twister-khar-004"
+    ],
+    "selectedCount": 19,
+    "modes": [
+      "source-v1",
+      "source-v2-fft"
+    ],
+    "mediaPolicy": "full_original_video_primary_audio_stream",
+    "trackGroundTruthRequired": false,
+    "venueGroundTruthRequired": false
+  },
+  "evaluationPolicy": {
+    "canonicalValidatedCaseCount": 0,
+    "canonicalValidationStatus": "not_measured_empty_independent_ground_truth_manifest",
+    "legacyExactDenominator": "legacy human_source_label confidence=high AND source_label_quality=exact; descriptive only",
+    "exploratoryDenominator": "all legacy human_source_label values; provisional/unknown labels are diagnostic only",
+    "strictEmitter": "exact acoustic-emitter enum; inconclusive is abstention",
+    "coarseSource": "pa_system + small_speaker => venue_playback; personal, television, and live remain distinct",
+    "contentOrigin": "audio-only analysis abstains; a separately established recorded-master match may support recorded_music but never emitter type",
+    "durationBandsSeconds": [
+      "under_10",
+      "10_to_19",
+      "20_to_39",
+      "40_and_over"
+    ]
+  },
+  "limitations": [
+    "Single-microphone audio cannot reliably separate PA systems from small venue speakers across distance, room acoustics, obstruction, and phone AGC.",
+    "The legacy exact/high cohort is small and class-imbalanced; it cannot establish generalization or false-positive rates for personal devices and televisions.",
+    "Canonical validated count is zero: legacy exact/high labels are not entries in the independent ground-truth-v1 manifest. Promote them only after provenance adjudication.",
+    "ACR or another fingerprint identity can support recorded-master presence, but it provides no evidence about the physical emitter.",
+    "Exploratory confidence slices include provisional and unknown labels and must not be quoted as model accuracy."
+  ],
+  "diagnostics": {
+    "currentPredictionDistribution": {
+      "pa_system": 19
+    },
+    "singleClassPredictionWarning": "Current classifier predicted pa_system for every selected clip; apparent recall on the PA-heavy cohort does not demonstrate discrimination."
+  },
+  "arms": {
+    "source-v1": {
+      "legacyExact": {
+        "schemaVersion": "source-evaluation-v1",
+        "caseCount": 5,
+        "classBalance": {
+          "truthAcousticEmitter": {
+            "live_performer": 1,
+            "pa_system": 4
+          },
+          "predictedAcousticEmitter": {
+            "pa_system": 3,
+            "small_speaker": 2
+          },
+          "truthContentOrigin": {
+            "live_performance": 1,
+            "recorded_music": 4
+          },
+          "predictedContentOrigin": {
+            "abstain": 5
+          }
+        },
+        "metrics": {
+          "strictAcousticEmitter": {
+            "caseCount": 5,
+            "knownTruthCount": 5,
+            "truthAbstentionCount": 0,
+            "predictionCount": 5,
+            "predictionAbstentionCount": 0,
+            "correctCount": 3,
+            "coveragePercent": 100,
+            "accuracyPercent": 60,
+            "conditionalAccuracyPercent": 60,
+            "recallByClass": {
+              "live_performer": {
+                "correct": 0,
+                "denominator": 1,
+                "recallPercent": 0
+              },
+              "pa_system": {
+                "correct": 3,
+                "denominator": 4,
+                "recallPercent": 75
+              }
+            },
+            "confusion": {
+              "live_performer": {
+                "small_speaker": 1
+              },
+              "pa_system": {
+                "pa_system": 3,
+                "small_speaker": 1
+              }
+            }
+          },
+          "coarseSource": {
+            "caseCount": 5,
+            "knownTruthCount": 5,
+            "truthAbstentionCount": 0,
+            "predictionCount": 5,
+            "predictionAbstentionCount": 0,
+            "correctCount": 4,
+            "coveragePercent": 100,
+            "accuracyPercent": 80,
+            "conditionalAccuracyPercent": 80,
+            "recallByClass": {
+              "live_performance": {
+                "correct": 0,
+                "denominator": 1,
+                "recallPercent": 0
+              },
+              "venue_playback": {
+                "correct": 4,
+                "denominator": 4,
+                "recallPercent": 100
+              }
+            },
+            "confusion": {
+              "live_performance": {
+                "venue_playback": 1
+              },
+              "venue_playback": {
+                "venue_playback": 4
+              }
+            }
+          },
+          "contentOrigin": {
+            "caseCount": 5,
+            "knownTruthCount": 5,
+            "truthAbstentionCount": 0,
+            "predictionCount": 0,
+            "predictionAbstentionCount": 5,
+            "correctCount": 0,
+            "coveragePercent": 0,
+            "accuracyPercent": 0,
+            "conditionalAccuracyPercent": null,
+            "recallByClass": {
+              "live_performance": {
+                "correct": 0,
+                "denominator": 1,
+                "recallPercent": 0
+              },
+              "recorded_music": {
+                "correct": 0,
+                "denominator": 4,
+                "recallPercent": 0
+              }
+            },
+            "confusion": {
+              "live_performance": {
+                "abstain": 1
+              },
+              "recorded_music": {
+                "abstain": 4
+              }
+            }
+          }
+        },
+        "slices": {
+          "byLabelConfidence": {
+            "high": {
+              "strictAcousticEmitter": {
+                "caseCount": 5,
+                "knownTruthCount": 5,
+                "truthAbstentionCount": 0,
+                "predictionCount": 5,
+                "predictionAbstentionCount": 0,
+                "correctCount": 3,
+                "coveragePercent": 100,
+                "accuracyPercent": 60,
+                "conditionalAccuracyPercent": 60,
+                "recallByClass": {
+                  "live_performer": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  },
+                  "pa_system": {
+                    "correct": 3,
+                    "denominator": 4,
+                    "recallPercent": 75
+                  }
+                },
+                "confusion": {
+                  "live_performer": {
+                    "small_speaker": 1
+                  },
+                  "pa_system": {
+                    "pa_system": 3,
+                    "small_speaker": 1
+                  }
+                }
+              },
+              "coarseSource": {
+                "caseCount": 5,
+                "knownTruthCount": 5,
+                "truthAbstentionCount": 0,
+                "predictionCount": 5,
+                "predictionAbstentionCount": 0,
+                "correctCount": 4,
+                "coveragePercent": 100,
+                "accuracyPercent": 80,
+                "conditionalAccuracyPercent": 80,
+                "recallByClass": {
+                  "live_performance": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  },
+                  "venue_playback": {
+                    "correct": 4,
+                    "denominator": 4,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "live_performance": {
+                    "venue_playback": 1
+                  },
+                  "venue_playback": {
+                    "venue_playback": 4
+                  }
+                }
+              },
+              "contentOrigin": {
+                "caseCount": 5,
+                "knownTruthCount": 5,
+                "truthAbstentionCount": 0,
+                "predictionCount": 0,
+                "predictionAbstentionCount": 5,
+                "correctCount": 0,
+                "coveragePercent": 0,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": null,
+                "recallByClass": {
+                  "live_performance": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  },
+                  "recorded_music": {
+                    "correct": 0,
+                    "denominator": 4,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "live_performance": {
+                    "abstain": 1
+                  },
+                  "recorded_music": {
+                    "abstain": 4
+                  }
+                }
+              }
+            }
+          },
+          "byDuration": {
+            "10_to_19s": {
+              "strictAcousticEmitter": {
+                "caseCount": 1,
+                "knownTruthCount": 1,
+                "truthAbstentionCount": 0,
+                "predictionCount": 1,
+                "predictionAbstentionCount": 0,
+                "correctCount": 1,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "pa_system": {
+                    "correct": 1,
+                    "denominator": 1,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "pa_system": {
+                    "pa_system": 1
+                  }
+                }
+              },
+              "coarseSource": {
+                "caseCount": 1,
+                "knownTruthCount": 1,
+                "truthAbstentionCount": 0,
+                "predictionCount": 1,
+                "predictionAbstentionCount": 0,
+                "correctCount": 1,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "venue_playback": {
+                    "correct": 1,
+                    "denominator": 1,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "venue_playback": {
+                    "venue_playback": 1
+                  }
+                }
+              },
+              "contentOrigin": {
+                "caseCount": 1,
+                "knownTruthCount": 1,
+                "truthAbstentionCount": 0,
+                "predictionCount": 0,
+                "predictionAbstentionCount": 1,
+                "correctCount": 0,
+                "coveragePercent": 0,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": null,
+                "recallByClass": {
+                  "recorded_music": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "recorded_music": {
+                    "abstain": 1
+                  }
+                }
+              }
+            },
+            "20_to_39s": {
+              "strictAcousticEmitter": {
+                "caseCount": 2,
+                "knownTruthCount": 2,
+                "truthAbstentionCount": 0,
+                "predictionCount": 2,
+                "predictionAbstentionCount": 0,
+                "correctCount": 1,
+                "coveragePercent": 100,
+                "accuracyPercent": 50,
+                "conditionalAccuracyPercent": 50,
+                "recallByClass": {
+                  "live_performer": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  },
+                  "pa_system": {
+                    "correct": 1,
+                    "denominator": 1,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "live_performer": {
+                    "small_speaker": 1
+                  },
+                  "pa_system": {
+                    "pa_system": 1
+                  }
+                }
+              },
+              "coarseSource": {
+                "caseCount": 2,
+                "knownTruthCount": 2,
+                "truthAbstentionCount": 0,
+                "predictionCount": 2,
+                "predictionAbstentionCount": 0,
+                "correctCount": 1,
+                "coveragePercent": 100,
+                "accuracyPercent": 50,
+                "conditionalAccuracyPercent": 50,
+                "recallByClass": {
+                  "live_performance": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  },
+                  "venue_playback": {
+                    "correct": 1,
+                    "denominator": 1,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "live_performance": {
+                    "venue_playback": 1
+                  },
+                  "venue_playback": {
+                    "venue_playback": 1
+                  }
+                }
+              },
+              "contentOrigin": {
+                "caseCount": 2,
+                "knownTruthCount": 2,
+                "truthAbstentionCount": 0,
+                "predictionCount": 0,
+                "predictionAbstentionCount": 2,
+                "correctCount": 0,
+                "coveragePercent": 0,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": null,
+                "recallByClass": {
+                  "live_performance": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  },
+                  "recorded_music": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "live_performance": {
+                    "abstain": 1
+                  },
+                  "recorded_music": {
+                    "abstain": 1
+                  }
+                }
+              }
+            },
+            "40s_and_over": {
+              "strictAcousticEmitter": {
+                "caseCount": 1,
+                "knownTruthCount": 1,
+                "truthAbstentionCount": 0,
+                "predictionCount": 1,
+                "predictionAbstentionCount": 0,
+                "correctCount": 0,
+                "coveragePercent": 100,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": 0,
+                "recallByClass": {
+                  "pa_system": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "pa_system": {
+                    "small_speaker": 1
+                  }
+                }
+              },
+              "coarseSource": {
+                "caseCount": 1,
+                "knownTruthCount": 1,
+                "truthAbstentionCount": 0,
+                "predictionCount": 1,
+                "predictionAbstentionCount": 0,
+                "correctCount": 1,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "venue_playback": {
+                    "correct": 1,
+                    "denominator": 1,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "venue_playback": {
+                    "venue_playback": 1
+                  }
+                }
+              },
+              "contentOrigin": {
+                "caseCount": 1,
+                "knownTruthCount": 1,
+                "truthAbstentionCount": 0,
+                "predictionCount": 0,
+                "predictionAbstentionCount": 1,
+                "correctCount": 0,
+                "coveragePercent": 0,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": null,
+                "recallByClass": {
+                  "recorded_music": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "recorded_music": {
+                    "abstain": 1
+                  }
+                }
+              }
+            },
+            "under_10s": {
+              "strictAcousticEmitter": {
+                "caseCount": 1,
+                "knownTruthCount": 1,
+                "truthAbstentionCount": 0,
+                "predictionCount": 1,
+                "predictionAbstentionCount": 0,
+                "correctCount": 1,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "pa_system": {
+                    "correct": 1,
+                    "denominator": 1,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "pa_system": {
+                    "pa_system": 1
+                  }
+                }
+              },
+              "coarseSource": {
+                "caseCount": 1,
+                "knownTruthCount": 1,
+                "truthAbstentionCount": 0,
+                "predictionCount": 1,
+                "predictionAbstentionCount": 0,
+                "correctCount": 1,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "venue_playback": {
+                    "correct": 1,
+                    "denominator": 1,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "venue_playback": {
+                    "venue_playback": 1
+                  }
+                }
+              },
+              "contentOrigin": {
+                "caseCount": 1,
+                "knownTruthCount": 1,
+                "truthAbstentionCount": 0,
+                "predictionCount": 0,
+                "predictionAbstentionCount": 1,
+                "correctCount": 0,
+                "coveragePercent": 0,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": null,
+                "recallByClass": {
+                  "recorded_music": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "recorded_music": {
+                    "abstain": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "exploratory": {
+        "schemaVersion": "source-evaluation-v1",
+        "caseCount": 19,
+        "classBalance": {
+          "truthAcousticEmitter": {
+            "abstain": 2,
+            "live_performer": 1,
+            "pa_system": 16
+          },
+          "predictedAcousticEmitter": {
+            "pa_system": 15,
+            "small_speaker": 4
+          },
+          "truthContentOrigin": {
+            "abstain": 1,
+            "live_performance": 1,
+            "recorded_music": 17
+          },
+          "predictedContentOrigin": {
+            "abstain": 19
+          }
+        },
+        "metrics": {
+          "strictAcousticEmitter": {
+            "caseCount": 19,
+            "knownTruthCount": 17,
+            "truthAbstentionCount": 2,
+            "predictionCount": 17,
+            "predictionAbstentionCount": 0,
+            "correctCount": 13,
+            "coveragePercent": 100,
+            "accuracyPercent": 76.5,
+            "conditionalAccuracyPercent": 76.5,
+            "recallByClass": {
+              "live_performer": {
+                "correct": 0,
+                "denominator": 1,
+                "recallPercent": 0
+              },
+              "pa_system": {
+                "correct": 13,
+                "denominator": 16,
+                "recallPercent": 81.3
+              }
+            },
+            "confusion": {
+              "pa_system": {
+                "pa_system": 13,
+                "small_speaker": 3
+              },
+              "live_performer": {
+                "small_speaker": 1
+              },
+              "abstain": {
+                "pa_system": 2
+              }
+            }
+          },
+          "coarseSource": {
+            "caseCount": 19,
+            "knownTruthCount": 17,
+            "truthAbstentionCount": 2,
+            "predictionCount": 17,
+            "predictionAbstentionCount": 0,
+            "correctCount": 16,
+            "coveragePercent": 100,
+            "accuracyPercent": 94.1,
+            "conditionalAccuracyPercent": 94.1,
+            "recallByClass": {
+              "live_performance": {
+                "correct": 0,
+                "denominator": 1,
+                "recallPercent": 0
+              },
+              "venue_playback": {
+                "correct": 16,
+                "denominator": 16,
+                "recallPercent": 100
+              }
+            },
+            "confusion": {
+              "venue_playback": {
+                "venue_playback": 16
+              },
+              "live_performance": {
+                "venue_playback": 1
+              },
+              "abstain": {
+                "venue_playback": 2
+              }
+            }
+          },
+          "contentOrigin": {
+            "caseCount": 19,
+            "knownTruthCount": 18,
+            "truthAbstentionCount": 1,
+            "predictionCount": 0,
+            "predictionAbstentionCount": 18,
+            "correctCount": 0,
+            "coveragePercent": 0,
+            "accuracyPercent": 0,
+            "conditionalAccuracyPercent": null,
+            "recallByClass": {
+              "live_performance": {
+                "correct": 0,
+                "denominator": 1,
+                "recallPercent": 0
+              },
+              "recorded_music": {
+                "correct": 0,
+                "denominator": 17,
+                "recallPercent": 0
+              }
+            },
+            "confusion": {
+              "recorded_music": {
+                "abstain": 17
+              },
+              "live_performance": {
+                "abstain": 1
+              },
+              "abstain": {
+                "abstain": 1
+              }
+            }
+          }
+        },
+        "slices": {
+          "byLabelConfidence": {
+            "high": {
+              "strictAcousticEmitter": {
+                "caseCount": 6,
+                "knownTruthCount": 6,
+                "truthAbstentionCount": 0,
+                "predictionCount": 6,
+                "predictionAbstentionCount": 0,
+                "correctCount": 3,
+                "coveragePercent": 100,
+                "accuracyPercent": 50,
+                "conditionalAccuracyPercent": 50,
+                "recallByClass": {
+                  "live_performer": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  },
+                  "pa_system": {
+                    "correct": 3,
+                    "denominator": 5,
+                    "recallPercent": 60
+                  }
+                },
+                "confusion": {
+                  "live_performer": {
+                    "small_speaker": 1
+                  },
+                  "pa_system": {
+                    "pa_system": 3,
+                    "small_speaker": 2
+                  }
+                }
+              },
+              "coarseSource": {
+                "caseCount": 6,
+                "knownTruthCount": 6,
+                "truthAbstentionCount": 0,
+                "predictionCount": 6,
+                "predictionAbstentionCount": 0,
+                "correctCount": 5,
+                "coveragePercent": 100,
+                "accuracyPercent": 83.3,
+                "conditionalAccuracyPercent": 83.3,
+                "recallByClass": {
+                  "live_performance": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  },
+                  "venue_playback": {
+                    "correct": 5,
+                    "denominator": 5,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "live_performance": {
+                    "venue_playback": 1
+                  },
+                  "venue_playback": {
+                    "venue_playback": 5
+                  }
+                }
+              },
+              "contentOrigin": {
+                "caseCount": 6,
+                "knownTruthCount": 6,
+                "truthAbstentionCount": 0,
+                "predictionCount": 0,
+                "predictionAbstentionCount": 6,
+                "correctCount": 0,
+                "coveragePercent": 0,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": null,
+                "recallByClass": {
+                  "live_performance": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  },
+                  "recorded_music": {
+                    "correct": 0,
+                    "denominator": 5,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "live_performance": {
+                    "abstain": 1
+                  },
+                  "recorded_music": {
+                    "abstain": 5
+                  }
+                }
+              }
+            },
+            "low": {
+              "strictAcousticEmitter": {
+                "caseCount": 3,
+                "knownTruthCount": 1,
+                "truthAbstentionCount": 2,
+                "predictionCount": 1,
+                "predictionAbstentionCount": 0,
+                "correctCount": 1,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "pa_system": {
+                    "correct": 1,
+                    "denominator": 1,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "pa_system": {
+                    "pa_system": 1
+                  },
+                  "abstain": {
+                    "pa_system": 2
+                  }
+                }
+              },
+              "coarseSource": {
+                "caseCount": 3,
+                "knownTruthCount": 1,
+                "truthAbstentionCount": 2,
+                "predictionCount": 1,
+                "predictionAbstentionCount": 0,
+                "correctCount": 1,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "venue_playback": {
+                    "correct": 1,
+                    "denominator": 1,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "venue_playback": {
+                    "venue_playback": 1
+                  },
+                  "abstain": {
+                    "venue_playback": 2
+                  }
+                }
+              },
+              "contentOrigin": {
+                "caseCount": 3,
+                "knownTruthCount": 3,
+                "truthAbstentionCount": 0,
+                "predictionCount": 0,
+                "predictionAbstentionCount": 3,
+                "correctCount": 0,
+                "coveragePercent": 0,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": null,
+                "recallByClass": {
+                  "recorded_music": {
+                    "correct": 0,
+                    "denominator": 3,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "recorded_music": {
+                    "abstain": 3
+                  }
+                }
+              }
+            },
+            "medium": {
+              "strictAcousticEmitter": {
+                "caseCount": 10,
+                "knownTruthCount": 10,
+                "truthAbstentionCount": 0,
+                "predictionCount": 10,
+                "predictionAbstentionCount": 0,
+                "correctCount": 9,
+                "coveragePercent": 100,
+                "accuracyPercent": 90,
+                "conditionalAccuracyPercent": 90,
+                "recallByClass": {
+                  "pa_system": {
+                    "correct": 9,
+                    "denominator": 10,
+                    "recallPercent": 90
+                  }
+                },
+                "confusion": {
+                  "pa_system": {
+                    "pa_system": 9,
+                    "small_speaker": 1
+                  }
+                }
+              },
+              "coarseSource": {
+                "caseCount": 10,
+                "knownTruthCount": 10,
+                "truthAbstentionCount": 0,
+                "predictionCount": 10,
+                "predictionAbstentionCount": 0,
+                "correctCount": 10,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "venue_playback": {
+                    "correct": 10,
+                    "denominator": 10,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "venue_playback": {
+                    "venue_playback": 10
+                  }
+                }
+              },
+              "contentOrigin": {
+                "caseCount": 10,
+                "knownTruthCount": 9,
+                "truthAbstentionCount": 1,
+                "predictionCount": 0,
+                "predictionAbstentionCount": 9,
+                "correctCount": 0,
+                "coveragePercent": 0,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": null,
+                "recallByClass": {
+                  "recorded_music": {
+                    "correct": 0,
+                    "denominator": 9,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "recorded_music": {
+                    "abstain": 9
+                  },
+                  "abstain": {
+                    "abstain": 1
+                  }
+                }
+              }
+            }
+          },
+          "byDuration": {
+            "10_to_19s": {
+              "strictAcousticEmitter": {
+                "caseCount": 9,
+                "knownTruthCount": 7,
+                "truthAbstentionCount": 2,
+                "predictionCount": 7,
+                "predictionAbstentionCount": 0,
+                "correctCount": 6,
+                "coveragePercent": 100,
+                "accuracyPercent": 85.7,
+                "conditionalAccuracyPercent": 85.7,
+                "recallByClass": {
+                  "pa_system": {
+                    "correct": 6,
+                    "denominator": 7,
+                    "recallPercent": 85.7
+                  }
+                },
+                "confusion": {
+                  "pa_system": {
+                    "pa_system": 6,
+                    "small_speaker": 1
+                  },
+                  "abstain": {
+                    "pa_system": 2
+                  }
+                }
+              },
+              "coarseSource": {
+                "caseCount": 9,
+                "knownTruthCount": 7,
+                "truthAbstentionCount": 2,
+                "predictionCount": 7,
+                "predictionAbstentionCount": 0,
+                "correctCount": 7,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "venue_playback": {
+                    "correct": 7,
+                    "denominator": 7,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "venue_playback": {
+                    "venue_playback": 7
+                  },
+                  "abstain": {
+                    "venue_playback": 2
+                  }
+                }
+              },
+              "contentOrigin": {
+                "caseCount": 9,
+                "knownTruthCount": 8,
+                "truthAbstentionCount": 1,
+                "predictionCount": 0,
+                "predictionAbstentionCount": 8,
+                "correctCount": 0,
+                "coveragePercent": 0,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": null,
+                "recallByClass": {
+                  "recorded_music": {
+                    "correct": 0,
+                    "denominator": 8,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "recorded_music": {
+                    "abstain": 8
+                  },
+                  "abstain": {
+                    "abstain": 1
+                  }
+                }
+              }
+            },
+            "20_to_39s": {
+              "strictAcousticEmitter": {
+                "caseCount": 3,
+                "knownTruthCount": 3,
+                "truthAbstentionCount": 0,
+                "predictionCount": 3,
+                "predictionAbstentionCount": 0,
+                "correctCount": 2,
+                "coveragePercent": 100,
+                "accuracyPercent": 66.7,
+                "conditionalAccuracyPercent": 66.7,
+                "recallByClass": {
+                  "live_performer": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  },
+                  "pa_system": {
+                    "correct": 2,
+                    "denominator": 2,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "live_performer": {
+                    "small_speaker": 1
+                  },
+                  "pa_system": {
+                    "pa_system": 2
+                  }
+                }
+              },
+              "coarseSource": {
+                "caseCount": 3,
+                "knownTruthCount": 3,
+                "truthAbstentionCount": 0,
+                "predictionCount": 3,
+                "predictionAbstentionCount": 0,
+                "correctCount": 2,
+                "coveragePercent": 100,
+                "accuracyPercent": 66.7,
+                "conditionalAccuracyPercent": 66.7,
+                "recallByClass": {
+                  "live_performance": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  },
+                  "venue_playback": {
+                    "correct": 2,
+                    "denominator": 2,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "live_performance": {
+                    "venue_playback": 1
+                  },
+                  "venue_playback": {
+                    "venue_playback": 2
+                  }
+                }
+              },
+              "contentOrigin": {
+                "caseCount": 3,
+                "knownTruthCount": 3,
+                "truthAbstentionCount": 0,
+                "predictionCount": 0,
+                "predictionAbstentionCount": 3,
+                "correctCount": 0,
+                "coveragePercent": 0,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": null,
+                "recallByClass": {
+                  "live_performance": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  },
+                  "recorded_music": {
+                    "correct": 0,
+                    "denominator": 2,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "live_performance": {
+                    "abstain": 1
+                  },
+                  "recorded_music": {
+                    "abstain": 2
+                  }
+                }
+              }
+            },
+            "40s_and_over": {
+              "strictAcousticEmitter": {
+                "caseCount": 3,
+                "knownTruthCount": 3,
+                "truthAbstentionCount": 0,
+                "predictionCount": 3,
+                "predictionAbstentionCount": 0,
+                "correctCount": 1,
+                "coveragePercent": 100,
+                "accuracyPercent": 33.3,
+                "conditionalAccuracyPercent": 33.3,
+                "recallByClass": {
+                  "pa_system": {
+                    "correct": 1,
+                    "denominator": 3,
+                    "recallPercent": 33.3
+                  }
+                },
+                "confusion": {
+                  "pa_system": {
+                    "pa_system": 1,
+                    "small_speaker": 2
+                  }
+                }
+              },
+              "coarseSource": {
+                "caseCount": 3,
+                "knownTruthCount": 3,
+                "truthAbstentionCount": 0,
+                "predictionCount": 3,
+                "predictionAbstentionCount": 0,
+                "correctCount": 3,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "venue_playback": {
+                    "correct": 3,
+                    "denominator": 3,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "venue_playback": {
+                    "venue_playback": 3
+                  }
+                }
+              },
+              "contentOrigin": {
+                "caseCount": 3,
+                "knownTruthCount": 3,
+                "truthAbstentionCount": 0,
+                "predictionCount": 0,
+                "predictionAbstentionCount": 3,
+                "correctCount": 0,
+                "coveragePercent": 0,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": null,
+                "recallByClass": {
+                  "recorded_music": {
+                    "correct": 0,
+                    "denominator": 3,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "recorded_music": {
+                    "abstain": 3
+                  }
+                }
+              }
+            },
+            "under_10s": {
+              "strictAcousticEmitter": {
+                "caseCount": 4,
+                "knownTruthCount": 4,
+                "truthAbstentionCount": 0,
+                "predictionCount": 4,
+                "predictionAbstentionCount": 0,
+                "correctCount": 4,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "pa_system": {
+                    "correct": 4,
+                    "denominator": 4,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "pa_system": {
+                    "pa_system": 4
+                  }
+                }
+              },
+              "coarseSource": {
+                "caseCount": 4,
+                "knownTruthCount": 4,
+                "truthAbstentionCount": 0,
+                "predictionCount": 4,
+                "predictionAbstentionCount": 0,
+                "correctCount": 4,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "venue_playback": {
+                    "correct": 4,
+                    "denominator": 4,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "venue_playback": {
+                    "venue_playback": 4
+                  }
+                }
+              },
+              "contentOrigin": {
+                "caseCount": 4,
+                "knownTruthCount": 4,
+                "truthAbstentionCount": 0,
+                "predictionCount": 0,
+                "predictionAbstentionCount": 4,
+                "correctCount": 0,
+                "coveragePercent": 0,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": null,
+                "recallByClass": {
+                  "recorded_music": {
+                    "correct": 0,
+                    "denominator": 4,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "recorded_music": {
+                    "abstain": 4
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "cases": [
+        {
+          "fixtureId": "asilo-001",
+          "originalFilename": "IMG_7851.MOV",
+          "durationSeconds": 11.172,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "medium",
+          "sourceLabelQuality": "provisional",
+          "labelBasis": [
+            "audio_club_energy",
+            "venue_context",
+            "confetti_club_visual"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 96,
+            "confidence": 0.81,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 5.26,
+              "bassToMidRatio": 15.954,
+              "highToMidRatio": 0.137,
+              "ambientContinuity": 0.454,
+              "silenceRatio": 0.361,
+              "dynamicRange": 2.55,
+              "crestFactor": 4.959,
+              "overallRms": 0.1896,
+              "clippingRatio": 0,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 0,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 600,
+              "directToReverbRatio": 2.65,
+              "reverbConsistency": 0.464,
+              "reverbSampleCount": 33
+            },
+            "modelVersion": "source-v1",
+            "classifierMode": "source-v1"
+          }
+        },
+        {
+          "fixtureId": "bastian-001",
+          "originalFilename": "IMG_4343.MOV",
+          "durationSeconds": 17.637,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "medium",
+          "sourceLabelQuality": "provisional",
+          "labelBasis": [
+            "audio_music_bed",
+            "visible_ceiling_speakers",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.89,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 14.716,
+              "bassToMidRatio": 7.528,
+              "highToMidRatio": 0.127,
+              "ambientContinuity": 0.516,
+              "silenceRatio": 0.168,
+              "dynamicRange": 2.594,
+              "crestFactor": 4.16,
+              "overallRms": 0.1977,
+              "clippingRatio": 0,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 0,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 980,
+              "directToReverbRatio": 2.04,
+              "reverbConsistency": 0.043,
+              "reverbSampleCount": 59
+            },
+            "modelVersion": "source-v1",
+            "classifierMode": "source-v1"
+          }
+        },
+        {
+          "fixtureId": "bastian-002",
+          "originalFilename": "IMG_4341.MOV",
+          "durationSeconds": 8.7,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "medium",
+          "sourceLabelQuality": "provisional",
+          "labelBasis": [
+            "audio",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.86,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 5.304,
+              "bassToMidRatio": 2.464,
+              "highToMidRatio": 0.064,
+              "ambientContinuity": 0.391,
+              "silenceRatio": 0.227,
+              "dynamicRange": 3.29,
+              "crestFactor": 4.65,
+              "overallRms": 0.2012,
+              "clippingRatio": 0,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 0,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 470,
+              "directToReverbRatio": 1.65,
+              "reverbConsistency": 0.786,
+              "reverbSampleCount": 24
+            },
+            "modelVersion": "source-v1",
+            "classifierMode": "source-v1"
+          }
+        },
+        {
+          "fixtureId": "concert-svp-001",
+          "originalFilename": "IMG_8874.MOV",
+          "durationSeconds": 27.978,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "high",
+          "sourceLabelQuality": "exact",
+          "labelBasis": [
+            "visible_live_performer_on_stage",
+            "audience_phones",
+            "audio_concert"
+          ],
+          "truth": {
+            "acousticEmitter": "live_performer",
+            "contentOrigin": "live_performance"
+          },
+          "prediction": {
+            "acousticEmitter": "small_speaker",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_small_speaker",
+            "operationalLabel": "Small venue speaker",
+            "score": 74,
+            "confidence": 0.55,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 3.63,
+              "bassToMidRatio": 3.802,
+              "highToMidRatio": 0.022,
+              "ambientContinuity": 0.825,
+              "silenceRatio": 0.361,
+              "dynamicRange": 1.397,
+              "crestFactor": 2.546,
+              "overallRms": 0.3892,
+              "clippingRatio": 0,
+              "nearFieldBloomSuspicion": 1,
+              "analysisWindowStartSeconds": 7.25,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 2910,
+              "directToReverbRatio": 1.37,
+              "reverbConsistency": 0.184,
+              "reverbSampleCount": 98
+            },
+            "modelVersion": "source-v1",
+            "classifierMode": "source-v1"
+          }
+        },
+        {
+          "fixtureId": "goa-vagator-001",
+          "originalFilename": "IMG_1596.MOV",
+          "durationSeconds": 36.298,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "high",
+          "sourceLabelQuality": "exact",
+          "labelBasis": [
+            "audio_club",
+            "venue_context",
+            "acr_track_identified"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.89,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 3,
+              "bassToMidRatio": 4.973,
+              "highToMidRatio": 0.093,
+              "ambientContinuity": 0.421,
+              "silenceRatio": 0.244,
+              "dynamicRange": 2.978,
+              "crestFactor": 3.879,
+              "overallRms": 0.2208,
+              "clippingRatio": 0,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 4.25,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 520,
+              "directToReverbRatio": 2.07,
+              "reverbConsistency": 0.54,
+              "reverbSampleCount": 131
+            },
+            "modelVersion": "source-v1",
+            "classifierMode": "source-v1"
+          }
+        },
+        {
+          "fixtureId": "hammerzz-001",
+          "originalFilename": "IMG_8108.MOV",
+          "durationSeconds": 18.197,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "high",
+          "sourceLabelQuality": "exact",
+          "labelBasis": [
+            "visible_large_PA_cabinets",
+            "audio_club",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.89,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 21.138,
+              "bassToMidRatio": 32.7,
+              "highToMidRatio": 0.065,
+              "ambientContinuity": 0.755,
+              "silenceRatio": 0.126,
+              "dynamicRange": 2.21,
+              "crestFactor": 2.743,
+              "overallRms": 0.33,
+              "clippingRatio": 0,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 15,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 830,
+              "directToReverbRatio": 1.98,
+              "reverbConsistency": 0,
+              "reverbSampleCount": 62
+            },
+            "modelVersion": "source-v1",
+            "classifierMode": "source-v1"
+          }
+        },
+        {
+          "fixtureId": "hammerzz-002",
+          "originalFilename": "IMG_8112.MOV",
+          "durationSeconds": 7.53,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "medium",
+          "sourceLabelQuality": "provisional",
+          "labelBasis": [
+            "audio",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.89,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 2.338,
+              "bassToMidRatio": 22.18,
+              "highToMidRatio": 0.089,
+              "ambientContinuity": 0.318,
+              "silenceRatio": 0.218,
+              "dynamicRange": 4.017,
+              "crestFactor": 2.604,
+              "overallRms": 0.3526,
+              "clippingRatio": 0,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 2.75,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 0.926,
+              "reverbDecayMs": 280,
+              "directToReverbRatio": 1.81,
+              "reverbConsistency": 0.513,
+              "reverbSampleCount": 20
+            },
+            "modelVersion": "source-v1",
+            "classifierMode": "source-v1"
+          }
+        },
+        {
+          "fixtureId": "juhu-tara-001",
+          "originalFilename": "IMG_4769.MOV",
+          "durationSeconds": 68.093,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "low",
+          "sourceLabelQuality": "provisional",
+          "labelBasis": [
+            "audio",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 90,
+            "confidence": 0.77,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 2.137,
+              "bassToMidRatio": 2.131,
+              "highToMidRatio": 0.012,
+              "ambientContinuity": 0.408,
+              "silenceRatio": 0.286,
+              "dynamicRange": 2.912,
+              "crestFactor": 5.051,
+              "overallRms": 0.1644,
+              "clippingRatio": 0,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 0.5,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 0.333,
+              "reverbDecayMs": 120,
+              "directToReverbRatio": 2.13,
+              "reverbConsistency": 0,
+              "reverbSampleCount": 252
+            },
+            "modelVersion": "source-v1",
+            "classifierMode": "source-v1"
+          }
+        },
+        {
+          "fixtureId": "khar-social-001",
+          "originalFilename": "IMG_1107.MOV",
+          "durationSeconds": 16.852,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "medium",
+          "sourceLabelQuality": "provisional",
+          "labelBasis": [
+            "audio_room",
+            "visible_television",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.84,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 0.974,
+              "bassToMidRatio": 6.342,
+              "highToMidRatio": 0.04,
+              "ambientContinuity": 0.534,
+              "silenceRatio": 0.277,
+              "dynamicRange": 2.178,
+              "crestFactor": 4.053,
+              "overallRms": 0.1363,
+              "clippingRatio": 0,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 1.5,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 1160,
+              "directToReverbRatio": 2.16,
+              "reverbConsistency": 0.148,
+              "reverbSampleCount": 55
+            },
+            "modelVersion": "source-v1",
+            "classifierMode": "source-v1"
+          }
+        },
+        {
+          "fixtureId": "linking-khar-001",
+          "originalFilename": "IMG_4828.MOV",
+          "durationSeconds": 45.502,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "high",
+          "sourceLabelQuality": "exact",
+          "labelBasis": [
+            "audio",
+            "visible_PA_ceiling",
+            "venue_context",
+            "acr_track_identified"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "small_speaker",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_small_speaker",
+            "operationalLabel": "Small venue speaker",
+            "score": 80,
+            "confidence": 0.6,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 8.428,
+              "bassToMidRatio": 10.308,
+              "highToMidRatio": 0.072,
+              "ambientContinuity": 0.613,
+              "silenceRatio": 0.412,
+              "dynamicRange": 1.849,
+              "crestFactor": 3.42,
+              "overallRms": 0.1478,
+              "clippingRatio": 0,
+              "nearFieldBloomSuspicion": 1,
+              "analysisWindowStartSeconds": 41,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 940,
+              "directToReverbRatio": 2.12,
+              "reverbConsistency": 0.031,
+              "reverbSampleCount": 168
+            },
+            "modelVersion": "source-v1",
+            "classifierMode": "source-v1"
+          }
+        },
+        {
+          "fixtureId": "linking-khar-002",
+          "originalFilename": "IMG_4824.MOV",
+          "durationSeconds": 5.5,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "high",
+          "sourceLabelQuality": "exact",
+          "labelBasis": [
+            "visible_large_PA_hanging",
+            "visible_LED_ceiling_panels",
+            "audio"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 96,
+            "confidence": 0.81,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 1.201,
+              "bassToMidRatio": 0.895,
+              "highToMidRatio": 0.052,
+              "ambientContinuity": 0.562,
+              "silenceRatio": 0.235,
+              "dynamicRange": 2.256,
+              "crestFactor": 5.649,
+              "overallRms": 0.1329,
+              "clippingRatio": 0,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 0,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 2820,
+              "directToReverbRatio": 2.07,
+              "reverbConsistency": 0.248,
+              "reverbSampleCount": 12
+            },
+            "modelVersion": "source-v1",
+            "classifierMode": "source-v1"
+          }
+        },
+        {
+          "fixtureId": "party-indoor-001",
+          "originalFilename": "F6BA1DA9-85F5-4E97-8973-FD1FF2DB0537.mov",
+          "durationSeconds": 16.768,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "low",
+          "sourceLabelQuality": "unknown",
+          "labelBasis": [
+            "audio",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "inconclusive",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 72,
+            "confidence": 0.62,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 0.086,
+              "bassToMidRatio": 1.344,
+              "highToMidRatio": 0.013,
+              "ambientContinuity": 0.615,
+              "silenceRatio": 0.294,
+              "dynamicRange": 1.954,
+              "crestFactor": 5.568,
+              "overallRms": 0.1641,
+              "clippingRatio": 0,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 7,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 350,
+              "directToReverbRatio": 2.45,
+              "reverbConsistency": 0.347,
+              "reverbSampleCount": 54
+            },
+            "modelVersion": "source-v1",
+            "classifierMode": "source-v1"
+          }
+        },
+        {
+          "fixtureId": "private-party-001",
+          "originalFilename": "5A7785C0-F0BC-4F94-933C-7582F6C1DEF9.MP4",
+          "durationSeconds": 13.714,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "low",
+          "sourceLabelQuality": "unknown",
+          "labelBasis": [
+            "audio",
+            "visual_acoustic_panels"
+          ],
+          "truth": {
+            "acousticEmitter": "inconclusive",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 86,
+            "confidence": 0.83,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 0.448,
+              "bassToMidRatio": 3.217,
+              "highToMidRatio": 0.056,
+              "ambientContinuity": 0.551,
+              "silenceRatio": 0.235,
+              "dynamicRange": 2.38,
+              "crestFactor": 3.996,
+              "overallRms": 0.236,
+              "clippingRatio": 0,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 10,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 0,
+              "reverbDecayMs": null,
+              "directToReverbRatio": null,
+              "reverbConsistency": 0.222,
+              "reverbSampleCount": 42
+            },
+            "modelVersion": "source-v1",
+            "classifierMode": "source-v1"
+          }
+        },
+        {
+          "fixtureId": "sol-bar-001",
+          "originalFilename": "IMG_4110.MP4",
+          "durationSeconds": 48.32,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "medium",
+          "sourceLabelQuality": "provisional",
+          "labelBasis": [
+            "audio",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "small_speaker",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_small_speaker",
+            "operationalLabel": "Small venue speaker",
+            "score": 76,
+            "confidence": 0.57,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 1.013,
+              "bassToMidRatio": 1.567,
+              "highToMidRatio": 0.008,
+              "ambientContinuity": 0.576,
+              "silenceRatio": 0.303,
+              "dynamicRange": 2.047,
+              "crestFactor": 4.924,
+              "overallRms": 0.101,
+              "clippingRatio": 0,
+              "nearFieldBloomSuspicion": 1,
+              "analysisWindowStartSeconds": 13,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 1470,
+              "directToReverbRatio": 2.44,
+              "reverbConsistency": 0.262,
+              "reverbSampleCount": 178
+            },
+            "modelVersion": "source-v1",
+            "classifierMode": "source-v1"
+          }
+        },
+        {
+          "fixtureId": "sol-bar-002",
+          "originalFilename": "2B97BFBA-B0FB-4DFA-94FD-684908F0855F.MP4",
+          "durationSeconds": 15.918,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "medium",
+          "sourceLabelQuality": "provisional",
+          "labelBasis": [
+            "audio",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.89,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 2.21,
+              "bassToMidRatio": 4.678,
+              "highToMidRatio": 0.075,
+              "ambientContinuity": 0.477,
+              "silenceRatio": 0.218,
+              "dynamicRange": 2.964,
+              "crestFactor": 3.238,
+              "overallRms": 0.2838,
+              "clippingRatio": 0,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 6.25,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 1000,
+              "directToReverbRatio": 1.91,
+              "reverbConsistency": 0.032,
+              "reverbSampleCount": 53
+            },
+            "modelVersion": "source-v1",
+            "classifierMode": "source-v1"
+          }
+        },
+        {
+          "fixtureId": "twister-khar-001",
+          "originalFilename": "IMG_5671.MOV",
+          "durationSeconds": 32.918,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "medium",
+          "sourceLabelQuality": "provisional",
+          "labelBasis": [
+            "audio_party",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 96,
+            "confidence": 0.81,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 5.896,
+              "bassToMidRatio": 12.493,
+              "highToMidRatio": 0.029,
+              "ambientContinuity": 0.542,
+              "silenceRatio": 0.21,
+              "dynamicRange": 2.396,
+              "crestFactor": 4.808,
+              "overallRms": 0.1844,
+              "clippingRatio": 0,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 4.75,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 630,
+              "directToReverbRatio": 2.49,
+              "reverbConsistency": 0.038,
+              "reverbSampleCount": 120
+            },
+            "modelVersion": "source-v1",
+            "classifierMode": "source-v1"
+          }
+        },
+        {
+          "fixtureId": "twister-khar-002",
+          "originalFilename": "IMG_1555.MOV",
+          "durationSeconds": 6.27,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "medium",
+          "sourceLabelQuality": "provisional",
+          "labelBasis": [
+            "audio",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.85,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 13.22,
+              "bassToMidRatio": 16.287,
+              "highToMidRatio": 0.09,
+              "ambientContinuity": 0.455,
+              "silenceRatio": 0.261,
+              "dynamicRange": 2.664,
+              "crestFactor": 3.005,
+              "overallRms": 0.3314,
+              "clippingRatio": 0.0001,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 0,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 0.37,
+              "reverbDecayMs": 130,
+              "directToReverbRatio": 1.59,
+              "reverbConsistency": 0.849,
+              "reverbSampleCount": 15
+            },
+            "modelVersion": "source-v1",
+            "classifierMode": "source-v1"
+          }
+        },
+        {
+          "fixtureId": "twister-khar-003",
+          "originalFilename": "IMG_2072.MOV",
+          "durationSeconds": 11.677,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "medium",
+          "sourceLabelQuality": "provisional",
+          "labelBasis": [
+            "audio",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.84,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 1.499,
+              "bassToMidRatio": 10.756,
+              "highToMidRatio": 0.049,
+              "ambientContinuity": 0.509,
+              "silenceRatio": 0.193,
+              "dynamicRange": 2.855,
+              "crestFactor": 3.928,
+              "overallRms": 0.222,
+              "clippingRatio": 0,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 8,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 350,
+              "directToReverbRatio": 2.03,
+              "reverbConsistency": 0.305,
+              "reverbSampleCount": 35
+            },
+            "modelVersion": "source-v1",
+            "classifierMode": "source-v1"
+          }
+        },
+        {
+          "fixtureId": "twister-khar-004",
+          "originalFilename": "IMG_2074.MOV",
+          "durationSeconds": 12.753,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "high",
+          "sourceLabelQuality": "provisional",
+          "labelBasis": [
+            "audio",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "small_speaker",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_small_speaker",
+            "operationalLabel": "Small venue speaker",
+            "score": 80,
+            "confidence": 0.61,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 3.943,
+              "bassToMidRatio": 6.635,
+              "highToMidRatio": 0.066,
+              "ambientContinuity": 0.585,
+              "silenceRatio": 0.345,
+              "dynamicRange": 1.974,
+              "crestFactor": 3.503,
+              "overallRms": 0.2455,
+              "clippingRatio": 0,
+              "nearFieldBloomSuspicion": 1,
+              "analysisWindowStartSeconds": 8.75,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 0.185,
+              "reverbDecayMs": 80,
+              "directToReverbRatio": 1.81,
+              "reverbConsistency": 0,
+              "reverbSampleCount": 41
+            },
+            "modelVersion": "source-v1",
+            "classifierMode": "source-v1"
+          }
+        }
+      ]
+    },
+    "source-v2-fft": {
+      "legacyExact": {
+        "schemaVersion": "source-evaluation-v1",
+        "caseCount": 5,
+        "classBalance": {
+          "truthAcousticEmitter": {
+            "live_performer": 1,
+            "pa_system": 4
+          },
+          "predictedAcousticEmitter": {
+            "pa_system": 5
+          },
+          "truthContentOrigin": {
+            "live_performance": 1,
+            "recorded_music": 4
+          },
+          "predictedContentOrigin": {
+            "abstain": 5
+          }
+        },
+        "metrics": {
+          "strictAcousticEmitter": {
+            "caseCount": 5,
+            "knownTruthCount": 5,
+            "truthAbstentionCount": 0,
+            "predictionCount": 5,
+            "predictionAbstentionCount": 0,
+            "correctCount": 4,
+            "coveragePercent": 100,
+            "accuracyPercent": 80,
+            "conditionalAccuracyPercent": 80,
+            "recallByClass": {
+              "live_performer": {
+                "correct": 0,
+                "denominator": 1,
+                "recallPercent": 0
+              },
+              "pa_system": {
+                "correct": 4,
+                "denominator": 4,
+                "recallPercent": 100
+              }
+            },
+            "confusion": {
+              "live_performer": {
+                "pa_system": 1
+              },
+              "pa_system": {
+                "pa_system": 4
+              }
+            }
+          },
+          "coarseSource": {
+            "caseCount": 5,
+            "knownTruthCount": 5,
+            "truthAbstentionCount": 0,
+            "predictionCount": 5,
+            "predictionAbstentionCount": 0,
+            "correctCount": 4,
+            "coveragePercent": 100,
+            "accuracyPercent": 80,
+            "conditionalAccuracyPercent": 80,
+            "recallByClass": {
+              "live_performance": {
+                "correct": 0,
+                "denominator": 1,
+                "recallPercent": 0
+              },
+              "venue_playback": {
+                "correct": 4,
+                "denominator": 4,
+                "recallPercent": 100
+              }
+            },
+            "confusion": {
+              "live_performance": {
+                "venue_playback": 1
+              },
+              "venue_playback": {
+                "venue_playback": 4
+              }
+            }
+          },
+          "contentOrigin": {
+            "caseCount": 5,
+            "knownTruthCount": 5,
+            "truthAbstentionCount": 0,
+            "predictionCount": 0,
+            "predictionAbstentionCount": 5,
+            "correctCount": 0,
+            "coveragePercent": 0,
+            "accuracyPercent": 0,
+            "conditionalAccuracyPercent": null,
+            "recallByClass": {
+              "live_performance": {
+                "correct": 0,
+                "denominator": 1,
+                "recallPercent": 0
+              },
+              "recorded_music": {
+                "correct": 0,
+                "denominator": 4,
+                "recallPercent": 0
+              }
+            },
+            "confusion": {
+              "live_performance": {
+                "abstain": 1
+              },
+              "recorded_music": {
+                "abstain": 4
+              }
+            }
+          }
+        },
+        "slices": {
+          "byLabelConfidence": {
+            "high": {
+              "strictAcousticEmitter": {
+                "caseCount": 5,
+                "knownTruthCount": 5,
+                "truthAbstentionCount": 0,
+                "predictionCount": 5,
+                "predictionAbstentionCount": 0,
+                "correctCount": 4,
+                "coveragePercent": 100,
+                "accuracyPercent": 80,
+                "conditionalAccuracyPercent": 80,
+                "recallByClass": {
+                  "live_performer": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  },
+                  "pa_system": {
+                    "correct": 4,
+                    "denominator": 4,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "live_performer": {
+                    "pa_system": 1
+                  },
+                  "pa_system": {
+                    "pa_system": 4
+                  }
+                }
+              },
+              "coarseSource": {
+                "caseCount": 5,
+                "knownTruthCount": 5,
+                "truthAbstentionCount": 0,
+                "predictionCount": 5,
+                "predictionAbstentionCount": 0,
+                "correctCount": 4,
+                "coveragePercent": 100,
+                "accuracyPercent": 80,
+                "conditionalAccuracyPercent": 80,
+                "recallByClass": {
+                  "live_performance": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  },
+                  "venue_playback": {
+                    "correct": 4,
+                    "denominator": 4,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "live_performance": {
+                    "venue_playback": 1
+                  },
+                  "venue_playback": {
+                    "venue_playback": 4
+                  }
+                }
+              },
+              "contentOrigin": {
+                "caseCount": 5,
+                "knownTruthCount": 5,
+                "truthAbstentionCount": 0,
+                "predictionCount": 0,
+                "predictionAbstentionCount": 5,
+                "correctCount": 0,
+                "coveragePercent": 0,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": null,
+                "recallByClass": {
+                  "live_performance": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  },
+                  "recorded_music": {
+                    "correct": 0,
+                    "denominator": 4,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "live_performance": {
+                    "abstain": 1
+                  },
+                  "recorded_music": {
+                    "abstain": 4
+                  }
+                }
+              }
+            }
+          },
+          "byDuration": {
+            "10_to_19s": {
+              "strictAcousticEmitter": {
+                "caseCount": 1,
+                "knownTruthCount": 1,
+                "truthAbstentionCount": 0,
+                "predictionCount": 1,
+                "predictionAbstentionCount": 0,
+                "correctCount": 1,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "pa_system": {
+                    "correct": 1,
+                    "denominator": 1,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "pa_system": {
+                    "pa_system": 1
+                  }
+                }
+              },
+              "coarseSource": {
+                "caseCount": 1,
+                "knownTruthCount": 1,
+                "truthAbstentionCount": 0,
+                "predictionCount": 1,
+                "predictionAbstentionCount": 0,
+                "correctCount": 1,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "venue_playback": {
+                    "correct": 1,
+                    "denominator": 1,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "venue_playback": {
+                    "venue_playback": 1
+                  }
+                }
+              },
+              "contentOrigin": {
+                "caseCount": 1,
+                "knownTruthCount": 1,
+                "truthAbstentionCount": 0,
+                "predictionCount": 0,
+                "predictionAbstentionCount": 1,
+                "correctCount": 0,
+                "coveragePercent": 0,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": null,
+                "recallByClass": {
+                  "recorded_music": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "recorded_music": {
+                    "abstain": 1
+                  }
+                }
+              }
+            },
+            "20_to_39s": {
+              "strictAcousticEmitter": {
+                "caseCount": 2,
+                "knownTruthCount": 2,
+                "truthAbstentionCount": 0,
+                "predictionCount": 2,
+                "predictionAbstentionCount": 0,
+                "correctCount": 1,
+                "coveragePercent": 100,
+                "accuracyPercent": 50,
+                "conditionalAccuracyPercent": 50,
+                "recallByClass": {
+                  "live_performer": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  },
+                  "pa_system": {
+                    "correct": 1,
+                    "denominator": 1,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "live_performer": {
+                    "pa_system": 1
+                  },
+                  "pa_system": {
+                    "pa_system": 1
+                  }
+                }
+              },
+              "coarseSource": {
+                "caseCount": 2,
+                "knownTruthCount": 2,
+                "truthAbstentionCount": 0,
+                "predictionCount": 2,
+                "predictionAbstentionCount": 0,
+                "correctCount": 1,
+                "coveragePercent": 100,
+                "accuracyPercent": 50,
+                "conditionalAccuracyPercent": 50,
+                "recallByClass": {
+                  "live_performance": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  },
+                  "venue_playback": {
+                    "correct": 1,
+                    "denominator": 1,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "live_performance": {
+                    "venue_playback": 1
+                  },
+                  "venue_playback": {
+                    "venue_playback": 1
+                  }
+                }
+              },
+              "contentOrigin": {
+                "caseCount": 2,
+                "knownTruthCount": 2,
+                "truthAbstentionCount": 0,
+                "predictionCount": 0,
+                "predictionAbstentionCount": 2,
+                "correctCount": 0,
+                "coveragePercent": 0,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": null,
+                "recallByClass": {
+                  "live_performance": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  },
+                  "recorded_music": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "live_performance": {
+                    "abstain": 1
+                  },
+                  "recorded_music": {
+                    "abstain": 1
+                  }
+                }
+              }
+            },
+            "40s_and_over": {
+              "strictAcousticEmitter": {
+                "caseCount": 1,
+                "knownTruthCount": 1,
+                "truthAbstentionCount": 0,
+                "predictionCount": 1,
+                "predictionAbstentionCount": 0,
+                "correctCount": 1,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "pa_system": {
+                    "correct": 1,
+                    "denominator": 1,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "pa_system": {
+                    "pa_system": 1
+                  }
+                }
+              },
+              "coarseSource": {
+                "caseCount": 1,
+                "knownTruthCount": 1,
+                "truthAbstentionCount": 0,
+                "predictionCount": 1,
+                "predictionAbstentionCount": 0,
+                "correctCount": 1,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "venue_playback": {
+                    "correct": 1,
+                    "denominator": 1,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "venue_playback": {
+                    "venue_playback": 1
+                  }
+                }
+              },
+              "contentOrigin": {
+                "caseCount": 1,
+                "knownTruthCount": 1,
+                "truthAbstentionCount": 0,
+                "predictionCount": 0,
+                "predictionAbstentionCount": 1,
+                "correctCount": 0,
+                "coveragePercent": 0,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": null,
+                "recallByClass": {
+                  "recorded_music": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "recorded_music": {
+                    "abstain": 1
+                  }
+                }
+              }
+            },
+            "under_10s": {
+              "strictAcousticEmitter": {
+                "caseCount": 1,
+                "knownTruthCount": 1,
+                "truthAbstentionCount": 0,
+                "predictionCount": 1,
+                "predictionAbstentionCount": 0,
+                "correctCount": 1,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "pa_system": {
+                    "correct": 1,
+                    "denominator": 1,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "pa_system": {
+                    "pa_system": 1
+                  }
+                }
+              },
+              "coarseSource": {
+                "caseCount": 1,
+                "knownTruthCount": 1,
+                "truthAbstentionCount": 0,
+                "predictionCount": 1,
+                "predictionAbstentionCount": 0,
+                "correctCount": 1,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "venue_playback": {
+                    "correct": 1,
+                    "denominator": 1,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "venue_playback": {
+                    "venue_playback": 1
+                  }
+                }
+              },
+              "contentOrigin": {
+                "caseCount": 1,
+                "knownTruthCount": 1,
+                "truthAbstentionCount": 0,
+                "predictionCount": 0,
+                "predictionAbstentionCount": 1,
+                "correctCount": 0,
+                "coveragePercent": 0,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": null,
+                "recallByClass": {
+                  "recorded_music": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "recorded_music": {
+                    "abstain": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "exploratory": {
+        "schemaVersion": "source-evaluation-v1",
+        "caseCount": 19,
+        "classBalance": {
+          "truthAcousticEmitter": {
+            "abstain": 2,
+            "live_performer": 1,
+            "pa_system": 16
+          },
+          "predictedAcousticEmitter": {
+            "pa_system": 19
+          },
+          "truthContentOrigin": {
+            "abstain": 1,
+            "live_performance": 1,
+            "recorded_music": 17
+          },
+          "predictedContentOrigin": {
+            "abstain": 19
+          }
+        },
+        "metrics": {
+          "strictAcousticEmitter": {
+            "caseCount": 19,
+            "knownTruthCount": 17,
+            "truthAbstentionCount": 2,
+            "predictionCount": 17,
+            "predictionAbstentionCount": 0,
+            "correctCount": 16,
+            "coveragePercent": 100,
+            "accuracyPercent": 94.1,
+            "conditionalAccuracyPercent": 94.1,
+            "recallByClass": {
+              "live_performer": {
+                "correct": 0,
+                "denominator": 1,
+                "recallPercent": 0
+              },
+              "pa_system": {
+                "correct": 16,
+                "denominator": 16,
+                "recallPercent": 100
+              }
+            },
+            "confusion": {
+              "pa_system": {
+                "pa_system": 16
+              },
+              "live_performer": {
+                "pa_system": 1
+              },
+              "abstain": {
+                "pa_system": 2
+              }
+            }
+          },
+          "coarseSource": {
+            "caseCount": 19,
+            "knownTruthCount": 17,
+            "truthAbstentionCount": 2,
+            "predictionCount": 17,
+            "predictionAbstentionCount": 0,
+            "correctCount": 16,
+            "coveragePercent": 100,
+            "accuracyPercent": 94.1,
+            "conditionalAccuracyPercent": 94.1,
+            "recallByClass": {
+              "live_performance": {
+                "correct": 0,
+                "denominator": 1,
+                "recallPercent": 0
+              },
+              "venue_playback": {
+                "correct": 16,
+                "denominator": 16,
+                "recallPercent": 100
+              }
+            },
+            "confusion": {
+              "venue_playback": {
+                "venue_playback": 16
+              },
+              "live_performance": {
+                "venue_playback": 1
+              },
+              "abstain": {
+                "venue_playback": 2
+              }
+            }
+          },
+          "contentOrigin": {
+            "caseCount": 19,
+            "knownTruthCount": 18,
+            "truthAbstentionCount": 1,
+            "predictionCount": 0,
+            "predictionAbstentionCount": 18,
+            "correctCount": 0,
+            "coveragePercent": 0,
+            "accuracyPercent": 0,
+            "conditionalAccuracyPercent": null,
+            "recallByClass": {
+              "live_performance": {
+                "correct": 0,
+                "denominator": 1,
+                "recallPercent": 0
+              },
+              "recorded_music": {
+                "correct": 0,
+                "denominator": 17,
+                "recallPercent": 0
+              }
+            },
+            "confusion": {
+              "recorded_music": {
+                "abstain": 17
+              },
+              "live_performance": {
+                "abstain": 1
+              },
+              "abstain": {
+                "abstain": 1
+              }
+            }
+          }
+        },
+        "slices": {
+          "byLabelConfidence": {
+            "high": {
+              "strictAcousticEmitter": {
+                "caseCount": 6,
+                "knownTruthCount": 6,
+                "truthAbstentionCount": 0,
+                "predictionCount": 6,
+                "predictionAbstentionCount": 0,
+                "correctCount": 5,
+                "coveragePercent": 100,
+                "accuracyPercent": 83.3,
+                "conditionalAccuracyPercent": 83.3,
+                "recallByClass": {
+                  "live_performer": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  },
+                  "pa_system": {
+                    "correct": 5,
+                    "denominator": 5,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "live_performer": {
+                    "pa_system": 1
+                  },
+                  "pa_system": {
+                    "pa_system": 5
+                  }
+                }
+              },
+              "coarseSource": {
+                "caseCount": 6,
+                "knownTruthCount": 6,
+                "truthAbstentionCount": 0,
+                "predictionCount": 6,
+                "predictionAbstentionCount": 0,
+                "correctCount": 5,
+                "coveragePercent": 100,
+                "accuracyPercent": 83.3,
+                "conditionalAccuracyPercent": 83.3,
+                "recallByClass": {
+                  "live_performance": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  },
+                  "venue_playback": {
+                    "correct": 5,
+                    "denominator": 5,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "live_performance": {
+                    "venue_playback": 1
+                  },
+                  "venue_playback": {
+                    "venue_playback": 5
+                  }
+                }
+              },
+              "contentOrigin": {
+                "caseCount": 6,
+                "knownTruthCount": 6,
+                "truthAbstentionCount": 0,
+                "predictionCount": 0,
+                "predictionAbstentionCount": 6,
+                "correctCount": 0,
+                "coveragePercent": 0,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": null,
+                "recallByClass": {
+                  "live_performance": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  },
+                  "recorded_music": {
+                    "correct": 0,
+                    "denominator": 5,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "live_performance": {
+                    "abstain": 1
+                  },
+                  "recorded_music": {
+                    "abstain": 5
+                  }
+                }
+              }
+            },
+            "low": {
+              "strictAcousticEmitter": {
+                "caseCount": 3,
+                "knownTruthCount": 1,
+                "truthAbstentionCount": 2,
+                "predictionCount": 1,
+                "predictionAbstentionCount": 0,
+                "correctCount": 1,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "pa_system": {
+                    "correct": 1,
+                    "denominator": 1,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "pa_system": {
+                    "pa_system": 1
+                  },
+                  "abstain": {
+                    "pa_system": 2
+                  }
+                }
+              },
+              "coarseSource": {
+                "caseCount": 3,
+                "knownTruthCount": 1,
+                "truthAbstentionCount": 2,
+                "predictionCount": 1,
+                "predictionAbstentionCount": 0,
+                "correctCount": 1,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "venue_playback": {
+                    "correct": 1,
+                    "denominator": 1,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "venue_playback": {
+                    "venue_playback": 1
+                  },
+                  "abstain": {
+                    "venue_playback": 2
+                  }
+                }
+              },
+              "contentOrigin": {
+                "caseCount": 3,
+                "knownTruthCount": 3,
+                "truthAbstentionCount": 0,
+                "predictionCount": 0,
+                "predictionAbstentionCount": 3,
+                "correctCount": 0,
+                "coveragePercent": 0,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": null,
+                "recallByClass": {
+                  "recorded_music": {
+                    "correct": 0,
+                    "denominator": 3,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "recorded_music": {
+                    "abstain": 3
+                  }
+                }
+              }
+            },
+            "medium": {
+              "strictAcousticEmitter": {
+                "caseCount": 10,
+                "knownTruthCount": 10,
+                "truthAbstentionCount": 0,
+                "predictionCount": 10,
+                "predictionAbstentionCount": 0,
+                "correctCount": 10,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "pa_system": {
+                    "correct": 10,
+                    "denominator": 10,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "pa_system": {
+                    "pa_system": 10
+                  }
+                }
+              },
+              "coarseSource": {
+                "caseCount": 10,
+                "knownTruthCount": 10,
+                "truthAbstentionCount": 0,
+                "predictionCount": 10,
+                "predictionAbstentionCount": 0,
+                "correctCount": 10,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "venue_playback": {
+                    "correct": 10,
+                    "denominator": 10,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "venue_playback": {
+                    "venue_playback": 10
+                  }
+                }
+              },
+              "contentOrigin": {
+                "caseCount": 10,
+                "knownTruthCount": 9,
+                "truthAbstentionCount": 1,
+                "predictionCount": 0,
+                "predictionAbstentionCount": 9,
+                "correctCount": 0,
+                "coveragePercent": 0,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": null,
+                "recallByClass": {
+                  "recorded_music": {
+                    "correct": 0,
+                    "denominator": 9,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "recorded_music": {
+                    "abstain": 9
+                  },
+                  "abstain": {
+                    "abstain": 1
+                  }
+                }
+              }
+            }
+          },
+          "byDuration": {
+            "10_to_19s": {
+              "strictAcousticEmitter": {
+                "caseCount": 9,
+                "knownTruthCount": 7,
+                "truthAbstentionCount": 2,
+                "predictionCount": 7,
+                "predictionAbstentionCount": 0,
+                "correctCount": 7,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "pa_system": {
+                    "correct": 7,
+                    "denominator": 7,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "pa_system": {
+                    "pa_system": 7
+                  },
+                  "abstain": {
+                    "pa_system": 2
+                  }
+                }
+              },
+              "coarseSource": {
+                "caseCount": 9,
+                "knownTruthCount": 7,
+                "truthAbstentionCount": 2,
+                "predictionCount": 7,
+                "predictionAbstentionCount": 0,
+                "correctCount": 7,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "venue_playback": {
+                    "correct": 7,
+                    "denominator": 7,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "venue_playback": {
+                    "venue_playback": 7
+                  },
+                  "abstain": {
+                    "venue_playback": 2
+                  }
+                }
+              },
+              "contentOrigin": {
+                "caseCount": 9,
+                "knownTruthCount": 8,
+                "truthAbstentionCount": 1,
+                "predictionCount": 0,
+                "predictionAbstentionCount": 8,
+                "correctCount": 0,
+                "coveragePercent": 0,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": null,
+                "recallByClass": {
+                  "recorded_music": {
+                    "correct": 0,
+                    "denominator": 8,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "recorded_music": {
+                    "abstain": 8
+                  },
+                  "abstain": {
+                    "abstain": 1
+                  }
+                }
+              }
+            },
+            "20_to_39s": {
+              "strictAcousticEmitter": {
+                "caseCount": 3,
+                "knownTruthCount": 3,
+                "truthAbstentionCount": 0,
+                "predictionCount": 3,
+                "predictionAbstentionCount": 0,
+                "correctCount": 2,
+                "coveragePercent": 100,
+                "accuracyPercent": 66.7,
+                "conditionalAccuracyPercent": 66.7,
+                "recallByClass": {
+                  "live_performer": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  },
+                  "pa_system": {
+                    "correct": 2,
+                    "denominator": 2,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "live_performer": {
+                    "pa_system": 1
+                  },
+                  "pa_system": {
+                    "pa_system": 2
+                  }
+                }
+              },
+              "coarseSource": {
+                "caseCount": 3,
+                "knownTruthCount": 3,
+                "truthAbstentionCount": 0,
+                "predictionCount": 3,
+                "predictionAbstentionCount": 0,
+                "correctCount": 2,
+                "coveragePercent": 100,
+                "accuracyPercent": 66.7,
+                "conditionalAccuracyPercent": 66.7,
+                "recallByClass": {
+                  "live_performance": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  },
+                  "venue_playback": {
+                    "correct": 2,
+                    "denominator": 2,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "live_performance": {
+                    "venue_playback": 1
+                  },
+                  "venue_playback": {
+                    "venue_playback": 2
+                  }
+                }
+              },
+              "contentOrigin": {
+                "caseCount": 3,
+                "knownTruthCount": 3,
+                "truthAbstentionCount": 0,
+                "predictionCount": 0,
+                "predictionAbstentionCount": 3,
+                "correctCount": 0,
+                "coveragePercent": 0,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": null,
+                "recallByClass": {
+                  "live_performance": {
+                    "correct": 0,
+                    "denominator": 1,
+                    "recallPercent": 0
+                  },
+                  "recorded_music": {
+                    "correct": 0,
+                    "denominator": 2,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "live_performance": {
+                    "abstain": 1
+                  },
+                  "recorded_music": {
+                    "abstain": 2
+                  }
+                }
+              }
+            },
+            "40s_and_over": {
+              "strictAcousticEmitter": {
+                "caseCount": 3,
+                "knownTruthCount": 3,
+                "truthAbstentionCount": 0,
+                "predictionCount": 3,
+                "predictionAbstentionCount": 0,
+                "correctCount": 3,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "pa_system": {
+                    "correct": 3,
+                    "denominator": 3,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "pa_system": {
+                    "pa_system": 3
+                  }
+                }
+              },
+              "coarseSource": {
+                "caseCount": 3,
+                "knownTruthCount": 3,
+                "truthAbstentionCount": 0,
+                "predictionCount": 3,
+                "predictionAbstentionCount": 0,
+                "correctCount": 3,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "venue_playback": {
+                    "correct": 3,
+                    "denominator": 3,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "venue_playback": {
+                    "venue_playback": 3
+                  }
+                }
+              },
+              "contentOrigin": {
+                "caseCount": 3,
+                "knownTruthCount": 3,
+                "truthAbstentionCount": 0,
+                "predictionCount": 0,
+                "predictionAbstentionCount": 3,
+                "correctCount": 0,
+                "coveragePercent": 0,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": null,
+                "recallByClass": {
+                  "recorded_music": {
+                    "correct": 0,
+                    "denominator": 3,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "recorded_music": {
+                    "abstain": 3
+                  }
+                }
+              }
+            },
+            "under_10s": {
+              "strictAcousticEmitter": {
+                "caseCount": 4,
+                "knownTruthCount": 4,
+                "truthAbstentionCount": 0,
+                "predictionCount": 4,
+                "predictionAbstentionCount": 0,
+                "correctCount": 4,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "pa_system": {
+                    "correct": 4,
+                    "denominator": 4,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "pa_system": {
+                    "pa_system": 4
+                  }
+                }
+              },
+              "coarseSource": {
+                "caseCount": 4,
+                "knownTruthCount": 4,
+                "truthAbstentionCount": 0,
+                "predictionCount": 4,
+                "predictionAbstentionCount": 0,
+                "correctCount": 4,
+                "coveragePercent": 100,
+                "accuracyPercent": 100,
+                "conditionalAccuracyPercent": 100,
+                "recallByClass": {
+                  "venue_playback": {
+                    "correct": 4,
+                    "denominator": 4,
+                    "recallPercent": 100
+                  }
+                },
+                "confusion": {
+                  "venue_playback": {
+                    "venue_playback": 4
+                  }
+                }
+              },
+              "contentOrigin": {
+                "caseCount": 4,
+                "knownTruthCount": 4,
+                "truthAbstentionCount": 0,
+                "predictionCount": 0,
+                "predictionAbstentionCount": 4,
+                "correctCount": 0,
+                "coveragePercent": 0,
+                "accuracyPercent": 0,
+                "conditionalAccuracyPercent": null,
+                "recallByClass": {
+                  "recorded_music": {
+                    "correct": 0,
+                    "denominator": 4,
+                    "recallPercent": 0
+                  }
+                },
+                "confusion": {
+                  "recorded_music": {
+                    "abstain": 4
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "cases": [
+        {
+          "fixtureId": "asilo-001",
+          "originalFilename": "IMG_7851.MOV",
+          "durationSeconds": 11.172,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "medium",
+          "sourceLabelQuality": "provisional",
+          "labelBasis": [
+            "audio_club_energy",
+            "venue_context",
+            "confetti_club_visual"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.89,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 7.111,
+              "bassToMidRatio": 4.571,
+              "lowMidToMidRatio": 1.568,
+              "presenceToMidRatio": 0.118,
+              "highToMidRatio": 0.087,
+              "bandCoverageRatio": 0.321,
+              "ambientContinuity": 0.833,
+              "silenceRatio": 0.37,
+              "dynamicRange": 2.203,
+              "crestFactor": 4.317,
+              "overallRms": 0.1629,
+              "peakOverallRms": 0.1896,
+              "windowCount": 34,
+              "windowEnergyContinuity": 0.833,
+              "windowEnergyCv": 0.088,
+              "windowEnergySlope": 0.073,
+              "lowMidWindowContinuity": 0.774,
+              "lowMidWindowCv": 0.136,
+              "lowMidEnergySlope": -0.389,
+              "bandCoverageMedian": 0.321,
+              "bandCoverageP90": 0.393,
+              "medianWindowAmbientContinuity": 0.508,
+              "peakAmbientContinuity": 0.454,
+              "peakBandCoverageRatio": 0.357,
+              "clippingRatio": 0,
+              "spectralFlatness": 0.255,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 0,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 600,
+              "directToReverbRatio": 2.65,
+              "reverbConsistency": 0.464,
+              "reverbSampleCount": 33
+            },
+            "modelVersion": "source-v2-fft",
+            "classifierMode": "source-v2-fft"
+          }
+        },
+        {
+          "fixtureId": "bastian-001",
+          "originalFilename": "IMG_4343.MOV",
+          "durationSeconds": 17.637,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "medium",
+          "sourceLabelQuality": "provisional",
+          "labelBasis": [
+            "audio_music_bed",
+            "visible_ceiling_speakers",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.89,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 7.228,
+              "bassToMidRatio": 7.227,
+              "lowMidToMidRatio": 2.744,
+              "presenceToMidRatio": 0.267,
+              "highToMidRatio": 0.088,
+              "bandCoverageRatio": 0.321,
+              "ambientContinuity": 0.846,
+              "silenceRatio": 0.294,
+              "dynamicRange": 2.185,
+              "crestFactor": 4.618,
+              "overallRms": 0.1685,
+              "peakOverallRms": 0.1977,
+              "windowCount": 60,
+              "windowEnergyContinuity": 0.846,
+              "windowEnergyCv": 0.072,
+              "windowEnergySlope": -0.188,
+              "lowMidWindowContinuity": 0.841,
+              "lowMidWindowCv": 0.136,
+              "lowMidEnergySlope": -0.042,
+              "bandCoverageMedian": 0.321,
+              "bandCoverageP90": 0.393,
+              "medianWindowAmbientContinuity": 0.542,
+              "peakAmbientContinuity": 0.516,
+              "peakBandCoverageRatio": 0.286,
+              "clippingRatio": 0,
+              "spectralFlatness": 0.258,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 0,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 980,
+              "directToReverbRatio": 2.04,
+              "reverbConsistency": 0.043,
+              "reverbSampleCount": 59
+            },
+            "modelVersion": "source-v2-fft",
+            "classifierMode": "source-v2-fft"
+          }
+        },
+        {
+          "fixtureId": "bastian-002",
+          "originalFilename": "IMG_4341.MOV",
+          "durationSeconds": 8.7,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "medium",
+          "sourceLabelQuality": "provisional",
+          "labelBasis": [
+            "audio",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.89,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 5.14,
+              "bassToMidRatio": 4.927,
+              "lowMidToMidRatio": 1.949,
+              "presenceToMidRatio": 0.131,
+              "highToMidRatio": 0.067,
+              "bandCoverageRatio": 0.429,
+              "ambientContinuity": 0.84,
+              "silenceRatio": 0.261,
+              "dynamicRange": 3.051,
+              "crestFactor": 5.311,
+              "overallRms": 0.147,
+              "peakOverallRms": 0.2012,
+              "windowCount": 24,
+              "windowEnergyContinuity": 0.84,
+              "windowEnergyCv": 0.118,
+              "windowEnergySlope": -0.331,
+              "lowMidWindowContinuity": 0.672,
+              "lowMidWindowCv": 0.2,
+              "lowMidEnergySlope": -0.515,
+              "bandCoverageMedian": 0.393,
+              "bandCoverageP90": 0.429,
+              "medianWindowAmbientContinuity": 0.424,
+              "peakAmbientContinuity": 0.391,
+              "peakBandCoverageRatio": 0.357,
+              "clippingRatio": 0,
+              "spectralFlatness": 0.219,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 0,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 470,
+              "directToReverbRatio": 1.65,
+              "reverbConsistency": 0.786,
+              "reverbSampleCount": 24
+            },
+            "modelVersion": "source-v2-fft",
+            "classifierMode": "source-v2-fft"
+          }
+        },
+        {
+          "fixtureId": "concert-svp-001",
+          "originalFilename": "IMG_8874.MOV",
+          "durationSeconds": 27.978,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "high",
+          "sourceLabelQuality": "exact",
+          "labelBasis": [
+            "visible_live_performer_on_stage",
+            "audience_phones",
+            "audio_concert"
+          ],
+          "truth": {
+            "acousticEmitter": "live_performer",
+            "contentOrigin": "live_performance"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.89,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 10.245,
+              "bassToMidRatio": 4.341,
+              "lowMidToMidRatio": 0.701,
+              "presenceToMidRatio": 0.205,
+              "highToMidRatio": 0.058,
+              "bandCoverageRatio": 0.214,
+              "ambientContinuity": 0.686,
+              "silenceRatio": 0.319,
+              "dynamicRange": 1.85,
+              "crestFactor": 3.071,
+              "overallRms": 0.2807,
+              "peakOverallRms": 0.3892,
+              "windowCount": 101,
+              "windowEnergyContinuity": 0.686,
+              "windowEnergyCv": 0.202,
+              "windowEnergySlope": 0.194,
+              "lowMidWindowContinuity": 0.631,
+              "lowMidWindowCv": 0.252,
+              "lowMidEnergySlope": -0.317,
+              "bandCoverageMedian": 0.143,
+              "bandCoverageP90": 0.25,
+              "medianWindowAmbientContinuity": 0.64,
+              "peakAmbientContinuity": 0.825,
+              "peakBandCoverageRatio": 0.071,
+              "clippingRatio": 0,
+              "spectralFlatness": 0.213,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 7.25,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 2910,
+              "directToReverbRatio": 1.37,
+              "reverbConsistency": 0.184,
+              "reverbSampleCount": 98
+            },
+            "modelVersion": "source-v2-fft",
+            "classifierMode": "source-v2-fft"
+          }
+        },
+        {
+          "fixtureId": "goa-vagator-001",
+          "originalFilename": "IMG_1596.MOV",
+          "durationSeconds": 36.298,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "high",
+          "sourceLabelQuality": "exact",
+          "labelBasis": [
+            "audio_club",
+            "venue_context",
+            "acr_track_identified"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.89,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 5.493,
+              "bassToMidRatio": 6.846,
+              "lowMidToMidRatio": 2.369,
+              "presenceToMidRatio": 0.236,
+              "highToMidRatio": 0.099,
+              "bandCoverageRatio": 0.464,
+              "ambientContinuity": 0.755,
+              "silenceRatio": 0.193,
+              "dynamicRange": 3.889,
+              "crestFactor": 4.677,
+              "overallRms": 0.1736,
+              "peakOverallRms": 0.2208,
+              "windowCount": 135,
+              "windowEnergyContinuity": 0.755,
+              "windowEnergyCv": 0.206,
+              "windowEnergySlope": 0.074,
+              "lowMidWindowContinuity": 0.674,
+              "lowMidWindowCv": 0.305,
+              "lowMidEnergySlope": 0,
+              "bandCoverageMedian": 0.393,
+              "bandCoverageP90": 0.464,
+              "medianWindowAmbientContinuity": 0.372,
+              "peakAmbientContinuity": 0.421,
+              "peakBandCoverageRatio": 0.393,
+              "clippingRatio": 0,
+              "spectralFlatness": 0.29,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 4.25,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 520,
+              "directToReverbRatio": 2.07,
+              "reverbConsistency": 0.54,
+              "reverbSampleCount": 131
+            },
+            "modelVersion": "source-v2-fft",
+            "classifierMode": "source-v2-fft"
+          }
+        },
+        {
+          "fixtureId": "hammerzz-001",
+          "originalFilename": "IMG_8108.MOV",
+          "durationSeconds": 18.197,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "high",
+          "sourceLabelQuality": "exact",
+          "labelBasis": [
+            "visible_large_PA_cabinets",
+            "audio_club",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.89,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 0.863,
+              "bassToMidRatio": 5.841,
+              "lowMidToMidRatio": 3.281,
+              "presenceToMidRatio": 0.34,
+              "highToMidRatio": 0.101,
+              "bandCoverageRatio": 0.5,
+              "ambientContinuity": 0.698,
+              "silenceRatio": 0.261,
+              "dynamicRange": 2.201,
+              "crestFactor": 4.136,
+              "overallRms": 0.2155,
+              "peakOverallRms": 0.33,
+              "windowCount": 62,
+              "windowEnergyContinuity": 0.698,
+              "windowEnergyCv": 0.186,
+              "windowEnergySlope": 0.429,
+              "lowMidWindowContinuity": 0.631,
+              "lowMidWindowCv": 0.262,
+              "lowMidEnergySlope": 0.727,
+              "bandCoverageMedian": 0.357,
+              "bandCoverageP90": 0.429,
+              "medianWindowAmbientContinuity": 0.562,
+              "peakAmbientContinuity": 0.755,
+              "peakBandCoverageRatio": 0.214,
+              "clippingRatio": 0,
+              "spectralFlatness": 0.215,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 15,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 830,
+              "directToReverbRatio": 1.98,
+              "reverbConsistency": 0,
+              "reverbSampleCount": 62
+            },
+            "modelVersion": "source-v2-fft",
+            "classifierMode": "source-v2-fft"
+          }
+        },
+        {
+          "fixtureId": "hammerzz-002",
+          "originalFilename": "IMG_8112.MOV",
+          "durationSeconds": 7.53,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "medium",
+          "sourceLabelQuality": "provisional",
+          "labelBasis": [
+            "audio",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.89,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 4.672,
+              "bassToMidRatio": 13.909,
+              "lowMidToMidRatio": 2.001,
+              "presenceToMidRatio": 0.282,
+              "highToMidRatio": 0.069,
+              "bandCoverageRatio": 0.214,
+              "ambientContinuity": 0.886,
+              "silenceRatio": 0.176,
+              "dynamicRange": 4.784,
+              "crestFactor": 2.877,
+              "overallRms": 0.3176,
+              "peakOverallRms": 0.3526,
+              "windowCount": 20,
+              "windowEnergyContinuity": 0.886,
+              "windowEnergyCv": 0.06,
+              "windowEnergySlope": -0.096,
+              "lowMidWindowContinuity": 0.879,
+              "lowMidWindowCv": 0.073,
+              "lowMidEnergySlope": -0.128,
+              "bandCoverageMedian": 0.214,
+              "bandCoverageP90": 0.214,
+              "medianWindowAmbientContinuity": 0.302,
+              "peakAmbientContinuity": 0.318,
+              "peakBandCoverageRatio": 0.214,
+              "clippingRatio": 0,
+              "spectralFlatness": 0.312,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 2.75,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 0.926,
+              "reverbDecayMs": 280,
+              "directToReverbRatio": 1.81,
+              "reverbConsistency": 0.513,
+              "reverbSampleCount": 20
+            },
+            "modelVersion": "source-v2-fft",
+            "classifierMode": "source-v2-fft"
+          }
+        },
+        {
+          "fixtureId": "juhu-tara-001",
+          "originalFilename": "IMG_4769.MOV",
+          "durationSeconds": 68.093,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "low",
+          "sourceLabelQuality": "provisional",
+          "labelBasis": [
+            "audio",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.78,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 0.145,
+              "bassToMidRatio": 0.862,
+              "lowMidToMidRatio": 1.586,
+              "presenceToMidRatio": 0.207,
+              "highToMidRatio": 0.05,
+              "bandCoverageRatio": 0.571,
+              "ambientContinuity": 0.576,
+              "silenceRatio": 0.193,
+              "dynamicRange": 3.407,
+              "crestFactor": 5.336,
+              "overallRms": 0.09,
+              "peakOverallRms": 0.1644,
+              "windowCount": 262,
+              "windowEnergyContinuity": 0.576,
+              "windowEnergyCv": 0.281,
+              "windowEnergySlope": -0.56,
+              "lowMidWindowContinuity": 0.383,
+              "lowMidWindowCv": 0.463,
+              "lowMidEnergySlope": -0.984,
+              "bandCoverageMedian": 0.464,
+              "bandCoverageP90": 0.536,
+              "medianWindowAmbientContinuity": 0.405,
+              "peakAmbientContinuity": 0.408,
+              "peakBandCoverageRatio": 0.357,
+              "clippingRatio": 0,
+              "spectralFlatness": 0.247,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 0.5,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 0.333,
+              "reverbDecayMs": 120,
+              "directToReverbRatio": 2.13,
+              "reverbConsistency": 0,
+              "reverbSampleCount": 252
+            },
+            "modelVersion": "source-v2-fft",
+            "classifierMode": "source-v2-fft"
+          }
+        },
+        {
+          "fixtureId": "khar-social-001",
+          "originalFilename": "IMG_1107.MOV",
+          "durationSeconds": 16.852,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "medium",
+          "sourceLabelQuality": "provisional",
+          "labelBasis": [
+            "audio_room",
+            "visible_television",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.89,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 3.971,
+              "bassToMidRatio": 5.004,
+              "lowMidToMidRatio": 2.663,
+              "presenceToMidRatio": 0.157,
+              "highToMidRatio": 0.095,
+              "bandCoverageRatio": 0.464,
+              "ambientContinuity": 0.842,
+              "silenceRatio": 0.387,
+              "dynamicRange": 1.996,
+              "crestFactor": 4.239,
+              "overallRms": 0.1191,
+              "peakOverallRms": 0.1363,
+              "windowCount": 57,
+              "windowEnergyContinuity": 0.842,
+              "windowEnergyCv": 0.073,
+              "windowEnergySlope": -0.202,
+              "lowMidWindowContinuity": 0.719,
+              "lowMidWindowCv": 0.183,
+              "lowMidEnergySlope": 0.286,
+              "bandCoverageMedian": 0.429,
+              "bandCoverageP90": 0.5,
+              "medianWindowAmbientContinuity": 0.572,
+              "peakAmbientContinuity": 0.534,
+              "peakBandCoverageRatio": 0.429,
+              "clippingRatio": 0,
+              "spectralFlatness": 0.247,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 1.5,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 1160,
+              "directToReverbRatio": 2.16,
+              "reverbConsistency": 0.148,
+              "reverbSampleCount": 55
+            },
+            "modelVersion": "source-v2-fft",
+            "classifierMode": "source-v2-fft"
+          }
+        },
+        {
+          "fixtureId": "linking-khar-001",
+          "originalFilename": "IMG_4828.MOV",
+          "durationSeconds": 45.502,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "high",
+          "sourceLabelQuality": "exact",
+          "labelBasis": [
+            "audio",
+            "visible_PA_ceiling",
+            "venue_context",
+            "acr_track_identified"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.89,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 3.197,
+              "bassToMidRatio": 3.709,
+              "lowMidToMidRatio": 2.065,
+              "presenceToMidRatio": 0.234,
+              "highToMidRatio": 0.071,
+              "bandCoverageRatio": 0.5,
+              "ambientContinuity": 0.68,
+              "silenceRatio": 0.269,
+              "dynamicRange": 2.2,
+              "crestFactor": 5.063,
+              "overallRms": 0.1024,
+              "peakOverallRms": 0.1478,
+              "windowCount": 172,
+              "windowEnergyContinuity": 0.68,
+              "windowEnergyCv": 0.202,
+              "windowEnergySlope": 0.561,
+              "lowMidWindowContinuity": 0.703,
+              "lowMidWindowCv": 0.257,
+              "lowMidEnergySlope": 0.485,
+              "bandCoverageMedian": 0.464,
+              "bandCoverageP90": 0.536,
+              "medianWindowAmbientContinuity": 0.566,
+              "peakAmbientContinuity": 0.613,
+              "peakBandCoverageRatio": 0.286,
+              "clippingRatio": 0,
+              "spectralFlatness": 0.273,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 41,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 940,
+              "directToReverbRatio": 2.12,
+              "reverbConsistency": 0.031,
+              "reverbSampleCount": 168
+            },
+            "modelVersion": "source-v2-fft",
+            "classifierMode": "source-v2-fft"
+          }
+        },
+        {
+          "fixtureId": "linking-khar-002",
+          "originalFilename": "IMG_4824.MOV",
+          "durationSeconds": 5.5,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "high",
+          "sourceLabelQuality": "exact",
+          "labelBasis": [
+            "visible_large_PA_hanging",
+            "visible_LED_ceiling_panels",
+            "audio"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.82,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 0.588,
+              "bassToMidRatio": 0.773,
+              "lowMidToMidRatio": 0.955,
+              "presenceToMidRatio": 0.237,
+              "highToMidRatio": 0.077,
+              "bandCoverageRatio": 0.679,
+              "ambientContinuity": 0.79,
+              "silenceRatio": 0.168,
+              "dynamicRange": 2.292,
+              "crestFactor": 5.014,
+              "overallRms": 0.1063,
+              "peakOverallRms": 0.1329,
+              "windowCount": 12,
+              "windowEnergyContinuity": 0.79,
+              "windowEnergyCv": 0.13,
+              "windowEnergySlope": -0.397,
+              "lowMidWindowContinuity": 0.627,
+              "lowMidWindowCv": 0.216,
+              "lowMidEnergySlope": -0.647,
+              "bandCoverageMedian": 0.643,
+              "bandCoverageP90": 0.679,
+              "medianWindowAmbientContinuity": 0.539,
+              "peakAmbientContinuity": 0.562,
+              "peakBandCoverageRatio": 0.607,
+              "clippingRatio": 0,
+              "spectralFlatness": 0.451,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 0,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 2820,
+              "directToReverbRatio": 2.07,
+              "reverbConsistency": 0.248,
+              "reverbSampleCount": 12
+            },
+            "modelVersion": "source-v2-fft",
+            "classifierMode": "source-v2-fft"
+          }
+        },
+        {
+          "fixtureId": "party-indoor-001",
+          "originalFilename": "F6BA1DA9-85F5-4E97-8973-FD1FF2DB0537.mov",
+          "durationSeconds": 16.768,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "low",
+          "sourceLabelQuality": "unknown",
+          "labelBasis": [
+            "audio",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "inconclusive",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.89,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 0.186,
+              "bassToMidRatio": 2.587,
+              "lowMidToMidRatio": 1.072,
+              "presenceToMidRatio": 0.565,
+              "highToMidRatio": 0.077,
+              "bandCoverageRatio": 0.643,
+              "ambientContinuity": 0.667,
+              "silenceRatio": 0.311,
+              "dynamicRange": 2.049,
+              "crestFactor": 5.561,
+              "overallRms": 0.1227,
+              "peakOverallRms": 0.1641,
+              "windowCount": 55,
+              "windowEnergyContinuity": 0.667,
+              "windowEnergyCv": 0.178,
+              "windowEnergySlope": -0.172,
+              "lowMidWindowContinuity": 0.677,
+              "lowMidWindowCv": 0.257,
+              "lowMidEnergySlope": 0.24,
+              "bandCoverageMedian": 0.536,
+              "bandCoverageP90": 0.643,
+              "medianWindowAmbientContinuity": 0.585,
+              "peakAmbientContinuity": 0.615,
+              "peakBandCoverageRatio": 0.643,
+              "clippingRatio": 0,
+              "spectralFlatness": 0.305,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 7,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 350,
+              "directToReverbRatio": 2.45,
+              "reverbConsistency": 0.347,
+              "reverbSampleCount": 54
+            },
+            "modelVersion": "source-v2-fft",
+            "classifierMode": "source-v2-fft"
+          }
+        },
+        {
+          "fixtureId": "private-party-001",
+          "originalFilename": "5A7785C0-F0BC-4F94-933C-7582F6C1DEF9.MP4",
+          "durationSeconds": 13.714,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "low",
+          "sourceLabelQuality": "unknown",
+          "labelBasis": [
+            "audio",
+            "visual_acoustic_panels"
+          ],
+          "truth": {
+            "acousticEmitter": "inconclusive",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 92,
+            "confidence": 0.88,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 1.77,
+              "bassToMidRatio": 6.789,
+              "lowMidToMidRatio": 1.473,
+              "presenceToMidRatio": 0.241,
+              "highToMidRatio": 0.071,
+              "bandCoverageRatio": 0.214,
+              "ambientContinuity": 0.582,
+              "silenceRatio": 0.218,
+              "dynamicRange": 2.92,
+              "crestFactor": 4.511,
+              "overallRms": 0.1591,
+              "peakOverallRms": 0.236,
+              "windowCount": 43,
+              "windowEnergyContinuity": 0.582,
+              "windowEnergyCv": 0.275,
+              "windowEnergySlope": 0.848,
+              "lowMidWindowContinuity": 0.559,
+              "lowMidWindowCv": 0.342,
+              "lowMidEnergySlope": 1.049,
+              "bandCoverageMedian": 0.286,
+              "bandCoverageP90": 0.536,
+              "medianWindowAmbientContinuity": 0.502,
+              "peakAmbientContinuity": 0.551,
+              "peakBandCoverageRatio": 0.321,
+              "clippingRatio": 0,
+              "spectralFlatness": 0.303,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 10,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 0,
+              "reverbDecayMs": null,
+              "directToReverbRatio": null,
+              "reverbConsistency": 0.222,
+              "reverbSampleCount": 42
+            },
+            "modelVersion": "source-v2-fft",
+            "classifierMode": "source-v2-fft"
+          }
+        },
+        {
+          "fixtureId": "sol-bar-001",
+          "originalFilename": "IMG_4110.MP4",
+          "durationSeconds": 48.32,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "medium",
+          "sourceLabelQuality": "provisional",
+          "labelBasis": [
+            "audio",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.89,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 0.616,
+              "bassToMidRatio": 1.801,
+              "lowMidToMidRatio": 0.931,
+              "presenceToMidRatio": 0.162,
+              "highToMidRatio": 0.025,
+              "bandCoverageRatio": 0.571,
+              "ambientContinuity": 0.737,
+              "silenceRatio": 0.244,
+              "dynamicRange": 2.336,
+              "crestFactor": 4.861,
+              "overallRms": 0.0769,
+              "peakOverallRms": 0.101,
+              "windowCount": 183,
+              "windowEnergyContinuity": 0.737,
+              "windowEnergyCv": 0.15,
+              "windowEnergySlope": 0.033,
+              "lowMidWindowContinuity": 0.629,
+              "lowMidWindowCv": 0.243,
+              "lowMidEnergySlope": -0.188,
+              "bandCoverageMedian": 0.5,
+              "bandCoverageP90": 0.607,
+              "medianWindowAmbientContinuity": 0.551,
+              "peakAmbientContinuity": 0.576,
+              "peakBandCoverageRatio": 0.5,
+              "clippingRatio": 0,
+              "spectralFlatness": 0.292,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 13,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 1470,
+              "directToReverbRatio": 2.44,
+              "reverbConsistency": 0.262,
+              "reverbSampleCount": 178
+            },
+            "modelVersion": "source-v2-fft",
+            "classifierMode": "source-v2-fft"
+          }
+        },
+        {
+          "fixtureId": "sol-bar-002",
+          "originalFilename": "2B97BFBA-B0FB-4DFA-94FD-684908F0855F.MP4",
+          "durationSeconds": 15.918,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "medium",
+          "sourceLabelQuality": "provisional",
+          "labelBasis": [
+            "audio",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.89,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 2.643,
+              "bassToMidRatio": 6.068,
+              "lowMidToMidRatio": 0.854,
+              "presenceToMidRatio": 0.415,
+              "highToMidRatio": 0.089,
+              "bandCoverageRatio": 0.179,
+              "ambientContinuity": 0.602,
+              "silenceRatio": 0.252,
+              "dynamicRange": 3.073,
+              "crestFactor": 4.455,
+              "overallRms": 0.2074,
+              "peakOverallRms": 0.2838,
+              "windowCount": 53,
+              "windowEnergyContinuity": 0.602,
+              "windowEnergyCv": 0.225,
+              "windowEnergySlope": 0.403,
+              "lowMidWindowContinuity": 0.38,
+              "lowMidWindowCv": 0.536,
+              "lowMidEnergySlope": 0.224,
+              "bandCoverageMedian": 0.214,
+              "bandCoverageP90": 0.429,
+              "medianWindowAmbientContinuity": 0.395,
+              "peakAmbientContinuity": 0.477,
+              "peakBandCoverageRatio": 0.071,
+              "clippingRatio": 0,
+              "spectralFlatness": 0.331,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 6.25,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 1000,
+              "directToReverbRatio": 1.91,
+              "reverbConsistency": 0.032,
+              "reverbSampleCount": 53
+            },
+            "modelVersion": "source-v2-fft",
+            "classifierMode": "source-v2-fft"
+          }
+        },
+        {
+          "fixtureId": "twister-khar-001",
+          "originalFilename": "IMG_5671.MOV",
+          "durationSeconds": 32.918,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "medium",
+          "sourceLabelQuality": "provisional",
+          "labelBasis": [
+            "audio_party",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.82,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 3.235,
+              "bassToMidRatio": 9.868,
+              "lowMidToMidRatio": 2.588,
+              "presenceToMidRatio": 0.355,
+              "highToMidRatio": 0.067,
+              "bandCoverageRatio": 0.286,
+              "ambientContinuity": 0.7,
+              "silenceRatio": 0.244,
+              "dynamicRange": 2.743,
+              "crestFactor": 5.267,
+              "overallRms": 0.132,
+              "peakOverallRms": 0.1844,
+              "windowCount": 121,
+              "windowEnergyContinuity": 0.7,
+              "windowEnergyCv": 0.21,
+              "windowEnergySlope": -0.65,
+              "lowMidWindowContinuity": 0.548,
+              "lowMidWindowCv": 0.356,
+              "lowMidEnergySlope": -0.962,
+              "bandCoverageMedian": 0.286,
+              "bandCoverageP90": 0.429,
+              "medianWindowAmbientContinuity": 0.455,
+              "peakAmbientContinuity": 0.542,
+              "peakBandCoverageRatio": 0.321,
+              "clippingRatio": 0,
+              "spectralFlatness": 0.21,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 4.75,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 630,
+              "directToReverbRatio": 2.49,
+              "reverbConsistency": 0.038,
+              "reverbSampleCount": 120
+            },
+            "modelVersion": "source-v2-fft",
+            "classifierMode": "source-v2-fft"
+          }
+        },
+        {
+          "fixtureId": "twister-khar-002",
+          "originalFilename": "IMG_1555.MOV",
+          "durationSeconds": 6.27,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "medium",
+          "sourceLabelQuality": "provisional",
+          "labelBasis": [
+            "audio",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.78,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 9.009,
+              "bassToMidRatio": 11.418,
+              "lowMidToMidRatio": 2.209,
+              "presenceToMidRatio": 0.208,
+              "highToMidRatio": 0.087,
+              "bandCoverageRatio": 0.25,
+              "ambientContinuity": 0.699,
+              "silenceRatio": 0.185,
+              "dynamicRange": 3.959,
+              "crestFactor": 3.969,
+              "overallRms": 0.2629,
+              "peakOverallRms": 0.3314,
+              "windowCount": 15,
+              "windowEnergyContinuity": 0.699,
+              "windowEnergyCv": 0.161,
+              "windowEnergySlope": -0.506,
+              "lowMidWindowContinuity": 0.893,
+              "lowMidWindowCv": 0.082,
+              "lowMidEnergySlope": -0.226,
+              "bandCoverageMedian": 0.25,
+              "bandCoverageP90": 0.321,
+              "medianWindowAmbientContinuity": 0.353,
+              "peakAmbientContinuity": 0.455,
+              "peakBandCoverageRatio": 0.179,
+              "clippingRatio": 0.0001,
+              "spectralFlatness": 0.192,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 0,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 0.37,
+              "reverbDecayMs": 130,
+              "directToReverbRatio": 1.59,
+              "reverbConsistency": 0.849,
+              "reverbSampleCount": 15
+            },
+            "modelVersion": "source-v2-fft",
+            "classifierMode": "source-v2-fft"
+          }
+        },
+        {
+          "fixtureId": "twister-khar-003",
+          "originalFilename": "IMG_2072.MOV",
+          "durationSeconds": 11.677,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "medium",
+          "sourceLabelQuality": "provisional",
+          "labelBasis": [
+            "audio",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.89,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 2.123,
+              "bassToMidRatio": 6.884,
+              "lowMidToMidRatio": 1.643,
+              "presenceToMidRatio": 0.245,
+              "highToMidRatio": 0.064,
+              "bandCoverageRatio": 0.321,
+              "ambientContinuity": 0.734,
+              "silenceRatio": 0.252,
+              "dynamicRange": 3.218,
+              "crestFactor": 4.973,
+              "overallRms": 0.1742,
+              "peakOverallRms": 0.222,
+              "windowCount": 36,
+              "windowEnergyContinuity": 0.734,
+              "windowEnergyCv": 0.127,
+              "windowEnergySlope": 0.305,
+              "lowMidWindowContinuity": 0.767,
+              "lowMidWindowCv": 0.133,
+              "lowMidEnergySlope": 0.193,
+              "bandCoverageMedian": 0.286,
+              "bandCoverageP90": 0.429,
+              "medianWindowAmbientContinuity": 0.4,
+              "peakAmbientContinuity": 0.509,
+              "peakBandCoverageRatio": 0.179,
+              "clippingRatio": 0,
+              "spectralFlatness": 0.266,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 8,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 1,
+              "reverbDecayMs": 350,
+              "directToReverbRatio": 2.03,
+              "reverbConsistency": 0.305,
+              "reverbSampleCount": 35
+            },
+            "modelVersion": "source-v2-fft",
+            "classifierMode": "source-v2-fft"
+          }
+        },
+        {
+          "fixtureId": "twister-khar-004",
+          "originalFilename": "IMG_2074.MOV",
+          "durationSeconds": 12.753,
+          "durationMatchesSidecar": true,
+          "labelConfidence": "high",
+          "sourceLabelQuality": "provisional",
+          "labelBasis": [
+            "audio",
+            "venue_context"
+          ],
+          "truth": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "recorded_music"
+          },
+          "prediction": {
+            "acousticEmitter": "pa_system",
+            "contentOrigin": "inconclusive",
+            "abstained": true
+          },
+          "classifier": {
+            "sourceClass": "likely_pa_system",
+            "operationalLabel": "Venue PA",
+            "score": 100,
+            "confidence": 0.85,
+            "confidenceSemantics": "uncalibrated_analyst_assistance",
+            "supportsVenuePlayback": true,
+            "signals": {
+              "subToMidRatio": 2.265,
+              "bassToMidRatio": 7.562,
+              "lowMidToMidRatio": 1.411,
+              "presenceToMidRatio": 0.179,
+              "highToMidRatio": 0.074,
+              "bandCoverageRatio": 0.321,
+              "ambientContinuity": 0.607,
+              "silenceRatio": 0.235,
+              "dynamicRange": 3.685,
+              "crestFactor": 4.904,
+              "overallRms": 0.1702,
+              "peakOverallRms": 0.2455,
+              "windowCount": 41,
+              "windowEnergyContinuity": 0.607,
+              "windowEnergyCv": 0.233,
+              "windowEnergySlope": 0.62,
+              "lowMidWindowContinuity": 0.709,
+              "lowMidWindowCv": 0.15,
+              "lowMidEnergySlope": -0.138,
+              "bandCoverageMedian": 0.286,
+              "bandCoverageP90": 0.429,
+              "medianWindowAmbientContinuity": 0.35,
+              "peakAmbientContinuity": 0.585,
+              "peakBandCoverageRatio": 0.179,
+              "clippingRatio": 0,
+              "spectralFlatness": 0.271,
+              "nearFieldBloomSuspicion": 0,
+              "analysisWindowStartSeconds": 8.75,
+              "analysisWindowDurationSeconds": 3,
+              "reverbScore": 0.185,
+              "reverbDecayMs": 80,
+              "directToReverbRatio": 1.81,
+              "reverbConsistency": 0,
+              "reverbSampleCount": 41
+            },
+            "modelVersion": "source-v2-fft",
+            "classifierMode": "source-v2-fft"
+          }
+        }
+      ]
+    }
+  },
+  "comparison": {
+    "baselineMode": "source-v1",
+    "currentMode": "source-v2-fft",
+    "unit": "percentage_points",
+    "strictEmitterAccuracyDelta": 20,
+    "coarseSourceAccuracyDelta": 0,
+    "contentOriginAccuracyDelta": 0,
+    "warning": "Descriptive legacy-label comparison only. Canonical validated count is zero; neither mode was trained or threshold-tuned on this cohort."
+  }
+}

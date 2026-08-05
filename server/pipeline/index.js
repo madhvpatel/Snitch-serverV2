@@ -68,7 +68,10 @@ import {
 } from '../services/aiAssessments.js';
 import { resolveSongIdentity } from '../services/audioIdentity.js';
 import { evaluateLightweightFingerprintRun } from '../lib/fingerprint.js';
-import { runDeterministicLightweightAnalysis } from '../audio/lightweight.js';
+import {
+    buildFusedSourceTaxonomy,
+    runDeterministicLightweightAnalysis,
+} from '../audio/lightweight.js';
 import {
     AUDIO_SCORE_CONTRACT_VERSION,
     AUDIO_STAGE_CONTRACTS,
@@ -269,6 +272,38 @@ const quickIdentifySubmission = async (submissionId, { jobContext = null, rethro
             }
         }
         const song = songResult.ok ? songResult.data : null;
+        const recordedMasterEvidence = song ? {
+            matchEstablished: true,
+            provider: 'acrcloud',
+            isrc: song.external_ids?.isrc || null,
+            title: song.title || null,
+            artist: song.artist || null,
+        } : null;
+
+        // Source analysis is an independent evidence dimension and must run for
+        // quick matches too. A fingerprint may establish recorded-master
+        // presence, but buildFusedSourceTaxonomy deliberately never uses it to
+        // change the physical emitter selected by the audio DSP.
+        if (!lightweightAnalysis) {
+            try {
+                lightweightAnalysis = runDeterministicLightweightAnalysis(audioBuffer, {
+                    sourceClassifierMode: submission.capture_context?.source_classifier_mode || DEFAULT_SOURCE_CLASSIFIER_MODE,
+                    recordedMasterEvidence,
+                });
+            } catch {
+                lightweightAnalysis = {
+                    contractVersion: 'lightweight-audio-v1',
+                    technicallyUsable: false,
+                    technicalReason: 'analysis_failed',
+                    errorClass: 'deterministic_analysis_error',
+                };
+            }
+        } else if (recordedMasterEvidence && lightweightAnalysis.sourceAssist) {
+            lightweightAnalysis.sourceAssist.taxonomy = buildFusedSourceTaxonomy({
+                sourceClass: lightweightAnalysis.sourceAssist.sourceClass,
+                recordedMasterEvidence,
+            });
+        }
 
         // ISRC resolution: prefer ACRCloud's own external_ids (free, instant), fall
         // back to MusicBrainz if not present. Both are pipeline-owned per D3.
@@ -605,7 +640,10 @@ const runAdvancedProcessing = async (submissionId, { rethrowOnError = false, job
         const authorizedAnalystRequest = jobContext?.authorizedAnalystRequest === true;
         const automaticDecision = shouldEscalateToAdvanced({
             identityResolved: Boolean(preflightReport?.selected_audio_candidate_id || (preflightReport?.title && preflightReport.title !== 'Unknown Track')),
-            technicallyUsable: preflightReport?.audio_escalation_policy?.technicallyUsable === true,
+            // Preserve "not measured" as null. An authorized analyst run may
+            // establish technical usability itself; only an explicit false
+            // should prevent it from running.
+            technicallyUsable: preflightReport?.audio_escalation_policy?.technicallyUsable ?? null,
             autoAdvanced: AUTO_ADVANCED,
             authorizedAnalystRequest,
             policyOrCaseValuePermits: AUTO_ADVANCED_POLICY_APPROVED,
@@ -998,6 +1036,19 @@ const runAdvancedProcessing = async (submissionId, { rethrowOnError = false, job
                 newCandidate: advancedCandidate,
             });
             const selectedIdentity = identityCandidates.selectedCandidate;
+            const fusedSourceAnalysis = sourceAnalysis ? {
+                ...sourceAnalysis,
+                taxonomy: buildFusedSourceTaxonomy({
+                    sourceClass: sourceAnalysis.sourceClass,
+                    recordedMasterEvidence: selectedIdentity ? {
+                        matchEstablished: true,
+                        provider: selectedIdentity.provider || 'acrcloud',
+                        isrc: selectedIdentity.externalIds?.isrc || null,
+                        title: selectedIdentity.title || null,
+                        artist: selectedIdentity.artist || null,
+                    } : null,
+                }),
+            } : null;
             const selectedIsAdvanced = selectedIdentity?.id && selectedIdentity.id === advancedCandidate?.id;
             advancedSelection = {
                 selectedIsAdvanced: Boolean(selectedIsAdvanced),
@@ -1092,8 +1143,8 @@ const runAdvancedProcessing = async (submissionId, { rethrowOnError = false, job
                 place_provider_id: prodVenueRow?.place_provider_id || null,
                 processing_stage: 'full',
                 forensic_summary: forensicSummary,
-                source_analysis: sourceAnalysis ? {
-                    ...sourceAnalysis,
+                source_analysis: fusedSourceAnalysis ? {
+                    ...fusedSourceAnalysis,
                     confidenceSemantics: 'uncalibrated_analyst_assistance',
                     calibratedProbability: null,
                 } : null,

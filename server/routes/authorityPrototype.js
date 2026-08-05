@@ -531,6 +531,55 @@ const triggerAuthorityPrototypeAdvanced = async (req, res) => {
 router.post('/api/authority-prototype/cases/:id/process-advanced', requireAuth, requirePermission(PORTAL_PERMISSION.AUTHORITY_PROCESS), asyncRoute(triggerAuthorityPrototypeAdvanced));
 router.post('/api/authority-prototype/cases/:id/re-evaluate', requireAuth, requirePermission(PORTAL_PERMISSION.AUTHORITY_PROCESS), asyncRoute(triggerAuthorityPrototypeAdvanced));
 
+router.get(
+    '/api/authority-prototype/cases/:id/analysis-status',
+    requireAuth,
+    requirePermission(PORTAL_PERMISSION.AUTHORITY_READ),
+    asyncRoute(async (req, res) => {
+        const data = await readPilotData({ reportId: req.params.id });
+        const report = (data.production?.reports || []).find((entry) => entry.id === req.params.id) || null;
+        if (!report?.submission_id || !canAccessOrg(req.portalUser, recordOrgId(report))) {
+            return res.status(404).json({ error: 'Case not found or has no submission to process' });
+        }
+
+        const jobs = (data.production?.processing_jobs || [])
+            .filter((entry) => entry.submission_id === report.submission_id && entry.job_type === 'full_pipeline')
+            .sort((left, right) => (
+                Number(right.stage_version || 0) - Number(left.stage_version || 0)
+                || Date.parse(right.created_at || 0) - Date.parse(left.created_at || 0)
+            ));
+        const latest = jobs[0] || null;
+        const responsePayload = latest?.response_payload || null;
+        const status = !latest
+            ? 'not_started'
+            : latest.status === 'done' && responsePayload?.skipped
+                ? 'skipped'
+                : latest.status;
+
+        res.set('Cache-Control', 'no-store');
+        res.json({
+            case_id: report.id,
+            submission_id: report.submission_id,
+            processing_stage: report.processing_stage || null,
+            status,
+            job: latest ? {
+                id: latest.id,
+                stage_version: Number(latest.stage_version || 0),
+                status: latest.status,
+                attempt_count: Number(latest.attempt_count || 0),
+                queued_at: latest.created_at || null,
+                started_at: latest.started_at || null,
+                heartbeat_at: latest.heartbeat_at || null,
+                finished_at: latest.finished_at || null,
+                skipped: responsePayload?.skipped === true,
+                skip_reason: responsePayload?.skip_reason || null,
+                error_code: latest.error_code || null,
+                error_message: latest.error_message || null,
+            } : null,
+        });
+    }),
+);
+
 router.post(
     '/api/authority-prototype/cases/:id/source-review-v2',
     requireAuth,

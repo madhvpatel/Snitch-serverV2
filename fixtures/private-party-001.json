@@ -1,0 +1,79 @@
+{
+  "schema_version": "fixture-v1",
+  "fixture_id": "private-party-001",
+  "video_sha256": "8864e0ac105a165271210bd3f0cf0e00506178cef656d085235311426f343aba",
+  "source": {
+    "original_filename": "5A7785C0-F0BC-4F94-933C-7582F6C1DEF9.MP4",
+    "dataset": "madhav-field-clips-2025-2026",
+    "source_dir": "/Users/madhavpatel/Downloads/madhav"
+  },
+  "media": {
+    "container": "mp4",
+    "duration_s": 13.596,
+    "size_bytes": 13957551,
+    "video": "h264 608x1080",
+    "audio": "aac ch=2 sr=48000",
+    "target_profile": "pilot-1080p-8000000bps-20s-v1",
+    "profile_duration_compliant": false,
+    "notes": "Encoded toward pilot capture profile (~1080p H.264 ~8 Mbps, AAC). Duration 13.60s outside 15\u201320 s pilot band \u2014 full source kept without padding/looping."
+  },
+  "capture": {
+    "start": {
+      "lat": null,
+      "lng": null,
+      "accuracy_m": null
+    },
+    "end": {
+      "lat": null,
+      "lng": null,
+      "accuracy_m": null
+    }
+  },
+  "reported_location": {
+    "venue_name": "Unconfirmed private / indoor party space",
+    "address": null,
+    "place_provider_id": null,
+    "event_type": "private_home",
+    "location_confidence": "low",
+    "venue_label_quality": "unknown",
+    "venue_evidence": [
+      "visual_residential_or_private_interior",
+      "no_gps"
+    ],
+    "location_notes": null
+  },
+  "ground_truth": {
+    "music_status": "human_unknown",
+    "track": null,
+    "music_label_quality": "unknown",
+    "notes": "No ACR match \u226555 on source audio; human cannot name track from clip alone | Could be small_speaker or personal_device; not framer-confirmed"
+  },
+  "human_source_label": {
+    "acoustic_emitter": "inconclusive",
+    "content_origin": "recorded_music",
+    "confidence": "low",
+    "source_label_quality": "unknown",
+    "basis": [
+      "audio",
+      "visual_acoustic_panels"
+    ]
+  },
+  "consent": {
+    "approved_for_automated_testing": true,
+    "contains_personal_data": true,
+    "notes": "Faces of patrons may be present; internal automated testing only."
+  },
+  "unsupported_for_emulator_pilot": {
+    "wifi": "unsupported",
+    "bluetooth": "unsupported",
+    "reason": "Emulator pilot does not require Wi-Fi/Bluetooth; not fabricated."
+  },
+  "label_summary": {
+    "venue": "unknown",
+    "music": "unknown",
+    "source": "unknown",
+    "source_file": "5A7785C0-F0BC-4F94-933C-7582F6C1DEF9.MP4",
+    "creation": "2025-10-17T19:45:16.000000Z",
+    "source_duration_s": 13.714
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "schema_version": "fixture-v1",
+  "fixture_id": "bastian-001",
+  "video_sha256": "4131f2d0962e95042e713848251745ccb59a292f2466f5c5636de65ffbf5eff3",
+  "source": {
+    "original_filename": "IMG_4343.MOV",
+    "dataset": "madhav-field-clips-2025-2026",
+    "source_dir": "/Users/madhavpatel/Downloads/madhav"
+  },
+  "media": {
+    "container": "mp4",
+    "duration_s": 17.0,
+    "size_bytes": 17819575,
+    "video": "h264 608x1080",
+    "audio": "aac ch=2 sr=48000",
+    "target_profile": "pilot-1080p-8000000bps-20s-v1",
+    "profile_duration_compliant": true,
+    "notes": "Encoded toward pilot capture profile (~1080p H.264 ~8 Mbps, AAC). Duration within 15\u201320 s pilot band."
+  },
+  "capture": {
+    "start": {
+      "lat": 19.0249,
+      "lng": 72.8415,
+      "accuracy_m": 26.604133
+    },
+    "end": {
+      "lat": 19.0249,
+      "lng": 72.8415,
+      "accuracy_m": 26.604133
+    }
+  },
+  "reported_location": {
+    "venue_name": "Bastian At The Top",
+    "address": "Padmabai Thakkar Marg, Shivaji Park, Dadar West, Mumbai, Maharashtra 400028",
+    "place_provider_id": null,
+    "event_type": "bar_restaurant_cafe",
+    "location_confidence": "high",
+    "venue_label_quality": "exact",
+    "venue_evidence": [
+      "gps_exif",
+      "nominatim_amenity=Bastian At The Top",
+      "visible_sign=Bastian"
+    ],
+    "location_notes": null
+  },
+  "ground_truth": {
+    "music_status": "human_unknown",
+    "track": null,
+    "music_label_quality": "unknown",
+    "notes": "No ACR match \u226555 on source audio; human cannot name track from clip alone | Cave lounge PA install; track not identified"
+  },
+  "human_source_label": {
+    "acoustic_emitter": "pa_system",
+    "content_origin": "recorded_music",
+    "confidence": "medium",
+    "source_label_quality": "provisional",
+    "basis": [
+      "audio_music_bed",
+      "visible_ceiling_speakers",
+      "venue_context"
+    ]
+  },
+  "consent": {
+    "approved_for_automated_testing": true,
+    "contains_personal_data": true,
+    "notes": "Faces of patrons may be present; internal automated testing only."
+  },
+  "unsupported_for_emulator_pilot": {
+    "wifi": "unsupported",
+    "bluetooth": "unsupported",
+    "reason": "Emulator pilot does not require Wi-Fi/Bluetooth; not fabricated."
+  },
+  "label_summary": {
+    "venue": "exact",
+    "music": "unknown",
+    "source": "provisional",
+    "source_file": "IMG_4343.MOV",
+    "creation": "2026-01-17T00:49:01+0530",
+    "source_duration_s": 17.637
+  }
+}

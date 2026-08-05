@@ -85,7 +85,14 @@ jobs:
         run: |
           npm --prefix server run test:audio-migration
           npm --prefix server run test:audio-gate
+          npm --prefix server run test:provider-orchestration
+          npm --prefix server run test:fixture-ground-truth
+          npm --prefix server run test:identity-coverage
+          npm --prefix server run test:source-evaluation
+          npm --prefix server run test:blind-venue
           npm --prefix server run audio:ablation -- audio/fixtures/ablation.synthetic.json
+      - name: Route-surface characterization
+        run: npm --prefix server run test:route-stack
 
   contract-and-e2e:
     runs-on: ubuntu-latest

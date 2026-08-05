@@ -14,6 +14,7 @@ import {
     FINGERPRINT_WINDOW_RETRY_ATTEMPTS,
 } from '../config.js';
 import { resolveSongIdentity } from '../services/audioIdentity.js';
+import { PROVIDER_ERROR_CLASS } from '../audio/providerRuntime.js';
 
 const getDecodedWindowRms = (decoded, startSeconds, endSeconds) => {
     if (!decoded?.samples?.length || !decoded.sampleRate) {
@@ -163,7 +164,14 @@ export const summarizeSongIdentityAttempts = (attempts = []) => attempts.map((at
     error: attempt.error || null,
     details: attempt.details || null,
     code: attempt.code ?? null,
+    errorClass: attempt.errorClass || null,
+    policyRejected: attempt.policyRejected === true,
 }));
+
+const isProviderPolicyRejection = (error) => [
+    PROVIDER_ERROR_CLASS.BUDGET_EXHAUSTED,
+    PROVIDER_ERROR_CLASS.CIRCUIT_OPEN,
+].includes(error?.errorClass);
 
 const resolveSongIdentityAcrossCandidates = async ({
     audioBuffer,
@@ -173,6 +181,7 @@ const resolveSongIdentityAcrossCandidates = async ({
     maxProviderCalls = FINGERPRINT_MAX_ATTEMPTS,
     providerContext = {},
     candidateTypes = null,
+    resolveIdentity = resolveSongIdentity,
 }) => {
     const candidates = buildFingerprintCandidates({
         audioBuffer,
@@ -190,17 +199,52 @@ const resolveSongIdentityAcrossCandidates = async ({
         for (let attemptIndex = 0; attemptIndex < maxCandidateAttempts; attemptIndex += 1) {
             if (providerCalls >= maxProviderCalls) break;
             providerCalls += 1;
-            const result = await resolveSongIdentity(candidate.buffer, {
-                filename: candidate.filename,
-                contentType: 'audio/wav',
-                providerContext: {
-                    ...providerContext,
-                    windowStartMs: Math.round(candidate.startSeconds * 1000),
-                    windowEndMs: Math.round(candidate.endSeconds * 1000),
-                    passLabel: providerContext.passLabel || candidate.passLabel || null,
-                    dspRankingScore: candidate.score,
-                },
-            });
+            let result;
+            try {
+                result = await resolveIdentity(candidate.buffer, {
+                    filename: candidate.filename,
+                    contentType: 'audio/wav',
+                    providerContext: {
+                        ...providerContext,
+                        windowStartMs: Math.round(candidate.startSeconds * 1000),
+                        windowEndMs: Math.round(candidate.endSeconds * 1000),
+                        passLabel: providerContext.passLabel || candidate.passLabel || null,
+                        dspRankingScore: candidate.score,
+                    },
+                });
+            } catch (error) {
+                if (!isProviderPolicyRejection(error)) throw error;
+
+                // A policy stop is a normal end to this candidate sequence, not
+                // a reason to erase the useful attempts already completed.
+                // Keep the rejected candidate visible as the stopping boundary.
+                attempts.push({
+                    ...candidate,
+                    attemptIndex: attemptIndex + 1,
+                    ok: false,
+                    error: error.message,
+                    errorClass: error.errorClass,
+                    policyRejected: true,
+                    details: null,
+                    code: null,
+                    providerAttemptIds: error.providerAttemptIds || [],
+                });
+                return {
+                    result: {
+                        ok: false,
+                        error: error.message,
+                        errorClass: error.errorClass,
+                        providerAttemptIds: error.providerAttemptIds || [],
+                    },
+                    matchedCandidate: null,
+                    attempts,
+                    candidates,
+                    stoppedByPolicy: {
+                        errorClass: error.errorClass,
+                        message: error.message,
+                    },
+                };
+            }
             attempts.push({
                 ...candidate,
                 attemptIndex: attemptIndex + 1,
@@ -401,6 +445,7 @@ export const evaluateFingerprintRun = async ({
     maxProviderCalls = FINGERPRINT_MAX_ATTEMPTS,
     providerContext = {},
     candidateTypes = null,
+    resolveIdentity = resolveSongIdentity,
 }) => {
     const fingerprinting = await resolveSongIdentityAcrossCandidates({
         audioBuffer,
@@ -413,6 +458,7 @@ export const evaluateFingerprintRun = async ({
             passLabel: providerContext.passLabel || passLabel,
         },
         candidateTypes,
+        resolveIdentity,
     });
 
     return {

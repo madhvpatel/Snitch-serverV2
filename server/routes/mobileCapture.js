@@ -1317,15 +1317,9 @@ router.post('/api/mobile/v2/capture/submissions/:id/finalize', requireMobileAuth
             }
         }
 
-        // Bonus venue-photo integrity: if a newer client signed a photo hash,
-        // it must match the hash recorded when the photo was actually
-        // uploaded (server-verified at /venue-photo, never client-claimed) —
-        // never trust a hash for a photo that never arrived. Optional and
-        // non-blocking: both sides null (no photo taken) is a pass, not a gap.
-        if ('venuePhotoSha256' in signedPayload
-            && signedPayload.venuePhotoSha256 !== (submission.venue_photo_sha256 || null)) {
-            throw new Error('Signed venue-photo hash does not match uploaded photo');
-        }
+        // Bonus venue-photo integrity (single-photo legacy alias) and the
+        // guided multi-slot manifest are both checked inside
+        // reconcileSignedPayload above — see server/evidence/contract.js.
 
         // Venue commitment: if a venue was locked before capture (non-null in signed payload),
         // the submitted venue must match exactly — post-capture venue switching is rejected.

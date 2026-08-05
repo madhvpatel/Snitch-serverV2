@@ -1,0 +1,80 @@
+{
+  "schema_version": "fixture-v1",
+  "fixture_id": "linking-khar-002",
+  "video_sha256": "a376cf28282848838f09a7e08d9b76526603c1b5ecf276d9ff730115d8f74e6c",
+  "source": {
+    "original_filename": "IMG_4824.MOV",
+    "dataset": "madhav-field-clips-2025-2026",
+    "source_dir": "/Users/madhavpatel/Downloads/madhav"
+  },
+  "media": {
+    "container": "mp4",
+    "duration_s": 5.502,
+    "size_bytes": 5937529,
+    "video": "h264 608x1080",
+    "audio": "aac ch=2 sr=48000",
+    "target_profile": "pilot-1080p-8000000bps-20s-v1",
+    "profile_duration_compliant": false,
+    "notes": "Encoded toward pilot capture profile (~1080p H.264 ~8 Mbps, AAC). Duration 5.50s outside 15\u201320 s pilot band \u2014 full source kept without padding/looping."
+  },
+  "capture": {
+    "start": {
+      "lat": 19.0812,
+      "lng": 72.8346,
+      "accuracy_m": 19.999902
+    },
+    "end": {
+      "lat": 19.0812,
+      "lng": 72.8346,
+      "accuracy_m": 19.999902
+    }
+  },
+  "reported_location": {
+    "venue_name": "Unconfirmed multi-level club \u2014 Linking Road, Khar",
+    "address": "Linking Road, Vithaldas Nagar, Khar, Mumbai, Maharashtra 400052",
+    "place_provider_id": null,
+    "event_type": "dj_night",
+    "location_confidence": "medium",
+    "venue_label_quality": "unknown",
+    "venue_evidence": [
+      "gps_exif_same_as_linking-khar-001",
+      "visual_ceiling_LED_PA"
+    ],
+    "location_notes": null
+  },
+  "ground_truth": {
+    "music_status": "human_unknown",
+    "track": null,
+    "music_label_quality": "unknown",
+    "notes": "No ACR match \u226555 on source audio; human cannot name track from clip alone | Best visual of PA+LED install; very short clip"
+  },
+  "human_source_label": {
+    "acoustic_emitter": "pa_system",
+    "content_origin": "recorded_music",
+    "confidence": "high",
+    "source_label_quality": "exact",
+    "basis": [
+      "visible_large_PA_hanging",
+      "visible_LED_ceiling_panels",
+      "audio"
+    ]
+  },
+  "consent": {
+    "approved_for_automated_testing": true,
+    "contains_personal_data": true,
+    "notes": "Faces of patrons may be present; internal automated testing only."
+  },
+  "unsupported_for_emulator_pilot": {
+    "wifi": "unsupported",
+    "bluetooth": "unsupported",
+    "reason": "Emulator pilot does not require Wi-Fi/Bluetooth; not fabricated."
+  },
+  "label_summary": {
+    "venue": "unknown",
+    "music": "unknown",
+    "source": "exact",
+    "source_file": "IMG_4824.MOV",
+    "creation": "2026-01-25T00:16:07+0530",
+    "source_duration_s": 5.5
+  }
+}

@@ -61,6 +61,7 @@ export const canonicalize = (value) => {
  *   selectedVenuePlaceProviderId?: string | null,
  *   captureMode?: 'standard' | 'discreet' | null,
  *   venuePhotoSha256?: string | null,
+ *   venuePhotoManifest?: Array<{role: string, sha256: string}> | null,
  *   evidenceContractVersion?: string | null,
  *   signedPayloadContractVersion?: number | null,
  *   canonicalizationVersion?: string | null,
@@ -89,7 +90,11 @@ export const buildSignedFinalizePayload = (inputs) => {
     // upload always signs as "no photo" instead of a hash that never arrived.
     venuePhotoSha256: inputs.venuePhotoSha256 || null,
   };
-  for (const key of ['evidenceContractVersion', 'signedPayloadContractVersion', 'canonicalizationVersion', 'submissionId']) {
+  // venuePhotoManifest is genuinely optional (unlike the block above) — it is
+  // NOT in evidence/contract.js's V2 required-keys list, so omitting it never
+  // breaks an already-deployed V2 client that predates the guided multi-slot
+  // mode. Only include it when the caller actually built one.
+  for (const key of ['evidenceContractVersion', 'signedPayloadContractVersion', 'canonicalizationVersion', 'submissionId', 'venuePhotoManifest']) {
     if (key in inputs) payload[key] = inputs[key] ?? null;
   }
   return payload;

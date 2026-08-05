@@ -28,7 +28,18 @@ export const ffmpegPath = ffmpegCandidates.find((candidate) => (
     candidate.includes('/') ? fsSync.existsSync(candidate) : true
 )) || 'ffmpeg';
 
-export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+const envNumber = (name, fallback, { min = 0 } = {}) => {
+    const value = Number(process.env[name]);
+    return Number.isFinite(value) && value >= min ? value : fallback;
+};
+
+// Defaults preserve the mobile pilot contract. Local/staging evaluation can
+// explicitly widen these limits without silently weakening production.
+export const MAX_UPLOAD_BYTES = Math.floor(envNumber(
+    'SNITCH_MAX_UPLOAD_BYTES',
+    50 * 1024 * 1024,
+    { min: 1 },
+));
 
 // ACRCloud + external service credentials.
 export const config = {
@@ -47,9 +58,12 @@ export const GROQ_MODEL = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
 
 export const pythonAiBaseUrl = (process.env.PYTHON_AI_BASE_URL || 'http://127.0.0.1:5001').replace(/\/+$/, '');
 
+const captureMinSeconds = envNumber('SNITCH_CAPTURE_MIN_SECONDS', 15, { min: 0.1 });
+const captureMaxSeconds = envNumber('SNITCH_CAPTURE_MAX_SECONDS', 20, { min: captureMinSeconds });
+
 export const CAPTURE_POLICY = {
-    minSeconds: 15,
-    maxSeconds: 20,
+    minSeconds: captureMinSeconds,
+    maxSeconds: captureMaxSeconds,
     maxUploadBytes: MAX_UPLOAD_BYTES,
     acceptedMimeTypes: ['video/webm', 'video/mp4', 'video/quicktime'],
     acceptedCaptureModes: ['standard', 'discreet'],

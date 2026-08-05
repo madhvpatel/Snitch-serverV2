@@ -1,0 +1,91 @@
+{
+  "schema_version": "fixture-v1",
+  "fixture_id": "concert-svp-001",
+  "video_sha256": "da3e32629e7744e7b28aef334660eff8facba85e2f1a708c7fff0d5b87f8ccd6",
+  "source": {
+    "original_filename": "IMG_8874.MOV",
+    "dataset": "madhav-field-clips-2025-2026",
+    "source_dir": "/Users/madhavpatel/Downloads/madhav"
+  },
+  "media": {
+    "container": "mp4",
+    "duration_s": 18.0,
+    "size_bytes": 18621031,
+    "video": "h264 1920x1080",
+    "audio": "aac ch=2 sr=48000",
+    "target_profile": "pilot-1080p-8000000bps-20s-v1",
+    "profile_duration_compliant": true,
+    "notes": "Encoded toward pilot capture profile (~1080p H.264 ~8 Mbps, AAC). Duration within 15\u201320 s pilot band."
+  },
+  "capture": {
+    "start": {
+      "lat": 18.9866,
+      "lng": 72.8154,
+      "accuracy_m": 52.848349
+    },
+    "end": {
+      "lat": 18.9866,
+      "lng": 72.8154,
+      "accuracy_m": 52.848349
+    }
+  },
+  "reported_location": {
+    "venue_name": "Sardar Vallabhbhai Patel Indoor Stadium",
+    "address": "Lala Lajpatrai Marg, Mahalakshmi, Mumbai, Maharashtra 400034",
+    "place_provider_id": null,
+    "event_type": "other",
+    "location_confidence": "high",
+    "venue_label_quality": "exact",
+    "venue_evidence": [
+      "gps_exif",
+      "nominatim_leisure=SVP_Indoor_Stadium",
+      "visual_arena_stage"
+    ],
+    "location_notes": null
+  },
+  "ground_truth": {
+    "music_status": "human_unknown",
+    "track": null,
+    "music_label_quality": "unknown",
+    "notes": "No ACR match \u226555 on source audio; human cannot name track from clip alone | Live concert. Visual performer aesthetic consistent with Travis Scott / Utopia-era staging (face paint, monogram T); artist not ACR-confirmed \u2014 do not set music_status identified"
+  },
+  "human_source_label": {
+    "acoustic_emitter": "live_performer",
+    "content_origin": "live_performance",
+    "confidence": "high",
+    "source_label_quality": "exact",
+    "basis": [
+      "visible_live_performer_on_stage",
+      "audience_phones",
+      "audio_concert"
+    ]
+  },
+  "consent": {
+    "approved_for_automated_testing": true,
+    "contains_personal_data": true,
+    "notes": "Faces of patrons may be present; internal automated testing only."
+  },
+  "unsupported_for_emulator_pilot": {
+    "wifi": "unsupported",
+    "bluetooth": "unsupported",
+    "reason": "Emulator pilot does not require Wi-Fi/Bluetooth; not fabricated."
+  },
+  "performer_hypothesis": {
+    "name": "Travis Scott (visual hypothesis only)",
+    "quality": "provisional",
+    "basis": [
+      "stage_aesthetic",
+      "face_paint",
+      "monogram_T",
+      "arena_production"
+    ]
+  },
+  "label_summary": {
+    "venue": "exact",
+    "music": "unknown",
+    "source": "exact",
+    "source_file": "IMG_8874.MOV",
+    "creation": "2025-10-31T22:54:09+0530",
+    "source_duration_s": 27.978
+  }
+}

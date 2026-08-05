@@ -1,0 +1,87 @@
+{
+  "schema_version": "fixture-v1",
+  "fixture_id": "sol-bar-002",
+  "video_sha256": "59ceb9fd39a31d3ca59dc91a341d9dcc76834f51508b552c15fae7f39f361d61",
+  "source": {
+    "original_filename": "2B97BFBA-B0FB-4DFA-94FD-684908F0855F.MP4",
+    "dataset": "madhav-field-clips-2025-2026",
+    "source_dir": "/Users/madhavpatel/Downloads/madhav"
+  },
+  "media": {
+    "container": "mp4",
+    "duration_s": 15.507,
+    "size_bytes": 15786634,
+    "video": "h264 608x1080",
+    "audio": "aac ch=2 sr=48000",
+    "target_profile": "pilot-1080p-8000000bps-20s-v1",
+    "profile_duration_compliant": true,
+    "notes": "Encoded toward pilot capture profile (~1080p H.264 ~8 Mbps, AAC). Duration within 15\u201320 s pilot band."
+  },
+  "capture": {
+    "start": {
+      "lat": null,
+      "lng": null,
+      "accuracy_m": null
+    },
+    "end": {
+      "lat": null,
+      "lng": null,
+      "accuracy_m": null
+    }
+  },
+  "reported_location": {
+    "venue_name": "Unconfirmed bar \u2014 Sol / Grey Goose brand signage only",
+    "address": null,
+    "place_provider_id": null,
+    "event_type": "bar_restaurant_cafe",
+    "location_confidence": "low",
+    "venue_label_quality": "unknown",
+    "venue_evidence": [
+      "visible_same_brand_signage_as_sol-bar-001",
+      "no_gps"
+    ],
+    "location_notes": null
+  },
+  "ground_truth": {
+    "music_status": "human_unknown",
+    "track": null,
+    "music_label_quality": "unknown",
+    "notes": "ACR weak/assist only score=49; not used as GT"
+  },
+  "human_source_label": {
+    "acoustic_emitter": "pa_system",
+    "content_origin": "recorded_music",
+    "confidence": "medium",
+    "source_label_quality": "provisional",
+    "basis": [
+      "audio",
+      "venue_context"
+    ]
+  },
+  "consent": {
+    "approved_for_automated_testing": true,
+    "contains_personal_data": true,
+    "notes": "Faces of patrons may be present; internal automated testing only."
+  },
+  "unsupported_for_emulator_pilot": {
+    "wifi": "unsupported",
+    "bluetooth": "unsupported",
+    "reason": "Emulator pilot does not require Wi-Fi/Bluetooth; not fabricated."
+  },
+  "identity_assist": {
+    "provider": "acrcloud",
+    "title": "Ek Main Aur Ekk Tu",
+    "artist": "Benny Dayal",
+    "isrc": "INS181104439",
+    "score": 49,
+    "role": "assist_not_ground_truth"
+  },
+  "label_summary": {
+    "venue": "unknown",
+    "music": "unknown",
+    "source": "provisional",
+    "source_file": "2B97BFBA-B0FB-4DFA-94FD-684908F0855F.MP4",
+    "creation": "2026-01-14T10:09:56.000000Z",
+    "source_duration_s": 15.918
+  }
+}

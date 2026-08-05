@@ -1,0 +1,89 @@
+{
+  "schema_version": "fixture-v1",
+  "fixture_id": "asilo-001",
+  "video_sha256": "bd6ef1b1849b2ead3d1fae3d7d6c832427bbbd03df124abeb7b91860f049320f",
+  "source": {
+    "original_filename": "IMG_7851.MOV",
+    "dataset": "madhav-field-clips-2025-2026",
+    "source_dir": "/Users/madhavpatel/Downloads/madhav"
+  },
+  "media": {
+    "container": "mp4",
+    "duration_s": 11.177,
+    "size_bytes": 10878257,
+    "video": "h264 608x1080",
+    "audio": "aac ch=2 sr=48000",
+    "target_profile": "pilot-1080p-8000000bps-20s-v1",
+    "profile_duration_compliant": false,
+    "notes": "Encoded toward pilot capture profile (~1080p H.264 ~8 Mbps, AAC). Duration 11.18s outside 15\u201320 s pilot band \u2014 full source kept without padding/looping."
+  },
+  "capture": {
+    "start": {
+      "lat": 18.9942,
+      "lng": 72.824,
+      "accuracy_m": 35.688669
+    },
+    "end": {
+      "lat": 18.9942,
+      "lng": 72.824,
+      "accuracy_m": 35.688669
+    }
+  },
+  "reported_location": {
+    "venue_name": "ASILO",
+    "address": "462, Senapati Bapat Marg, Mahalakshmi, Mumbai, Maharashtra 400013",
+    "place_provider_id": null,
+    "event_type": "dj_night",
+    "location_confidence": "high",
+    "venue_label_quality": "exact",
+    "venue_evidence": [
+      "gps_exif",
+      "nominatim_amenity=ASILO",
+      "overpass_bar=ASILO"
+    ],
+    "location_notes": null
+  },
+  "ground_truth": {
+    "music_status": "human_unknown",
+    "track": null,
+    "music_label_quality": "unknown",
+    "notes": "ACR weak/assist only score=37; not used as GT | Club/PA context; ACR only weak assist (score 37)"
+  },
+  "human_source_label": {
+    "acoustic_emitter": "pa_system",
+    "content_origin": "recorded_music",
+    "confidence": "medium",
+    "source_label_quality": "provisional",
+    "basis": [
+      "audio_club_energy",
+      "venue_context",
+      "confetti_club_visual"
+    ]
+  },
+  "consent": {
+    "approved_for_automated_testing": true,
+    "contains_personal_data": true,
+    "notes": "Faces of patrons may be present; internal automated testing only."
+  },
+  "unsupported_for_emulator_pilot": {
+    "wifi": "unsupported",
+    "bluetooth": "unsupported",
+    "reason": "Emulator pilot does not require Wi-Fi/Bluetooth; not fabricated."
+  },
+  "identity_assist": {
+    "provider": "acrcloud",
+    "title": "Shakedown vs Notre Dame - Yumi x At Night",
+    "artist": "djosrour",
+    "isrc": "ANGH1692495198926580",
+    "score": 37,
+    "role": "assist_not_ground_truth"
+  },
+  "label_summary": {
+    "venue": "exact",
+    "music": "unknown",
+    "source": "provisional",
+    "source_file": "IMG_7851.MOV",
+    "creation": "2026-03-29T02:02:29+0530",
+    "source_duration_s": 11.172
+  }
+}

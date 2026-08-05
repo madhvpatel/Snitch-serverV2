@@ -1,0 +1,81 @@
+{
+  "schema_version": "fixture-v1",
+  "fixture_id": "hammerzz-001",
+  "video_sha256": "57a6fe27c1c00000ec48e0c0bff2913c1cab3161db5d57db35fa71cb78f879e9",
+  "source": {
+    "original_filename": "IMG_8108.MOV",
+    "dataset": "madhav-field-clips-2025-2026",
+    "source_dir": "/Users/madhavpatel/Downloads/madhav"
+  },
+  "media": {
+    "container": "mp4",
+    "duration_s": 17.5,
+    "size_bytes": 18260085,
+    "video": "h264 608x1080",
+    "audio": "aac ch=2 sr=48000",
+    "target_profile": "pilot-1080p-8000000bps-20s-v1",
+    "profile_duration_compliant": true,
+    "notes": "Encoded toward pilot capture profile (~1080p H.264 ~8 Mbps, AAC). Duration within 15\u201320 s pilot band."
+  },
+  "capture": {
+    "start": {
+      "lat": 15.5649,
+      "lng": 73.7507,
+      "accuracy_m": 18.552287
+    },
+    "end": {
+      "lat": 15.5649,
+      "lng": 73.7507,
+      "accuracy_m": 18.552287
+    }
+  },
+  "reported_location": {
+    "venue_name": "Hammerzz",
+    "address": "Calangute Baga Road, Baga, Calangute, North Goa, Goa 403518",
+    "place_provider_id": null,
+    "event_type": "dj_night",
+    "location_confidence": "high",
+    "venue_label_quality": "exact",
+    "venue_evidence": [
+      "gps_exif",
+      "overpass_nightclub=Hammerzz_on_sister_pin",
+      "visual_club_PA_rig"
+    ],
+    "location_notes": null
+  },
+  "ground_truth": {
+    "music_status": "human_unknown",
+    "track": null,
+    "music_label_quality": "unknown",
+    "notes": "No ACR match \u226555 on source audio; human cannot name track from clip alone | Large suspended PA visible; track not identified"
+  },
+  "human_source_label": {
+    "acoustic_emitter": "pa_system",
+    "content_origin": "recorded_music",
+    "confidence": "high",
+    "source_label_quality": "exact",
+    "basis": [
+      "visible_large_PA_cabinets",
+      "audio_club",
+      "venue_context"
+    ]
+  },
+  "consent": {
+    "approved_for_automated_testing": true,
+    "contains_personal_data": true,
+    "notes": "Faces of patrons may be present; internal automated testing only."
+  },
+  "unsupported_for_emulator_pilot": {
+    "wifi": "unsupported",
+    "bluetooth": "unsupported",
+    "reason": "Emulator pilot does not require Wi-Fi/Bluetooth; not fabricated."
+  },
+  "label_summary": {
+    "venue": "exact",
+    "music": "unknown",
+    "source": "exact",
+    "source_file": "IMG_8108.MOV",
+    "creation": "2025-01-12T02:50:35+0530",
+    "source_duration_s": 18.197
+  }
+}

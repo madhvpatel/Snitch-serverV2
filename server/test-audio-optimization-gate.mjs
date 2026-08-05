@@ -103,6 +103,12 @@ assert.equal(shouldEscalateToAdvanced({
     providerBudgetAvailable: true,
 }).escalate, true);
 assert.equal(shouldEscalateToAdvanced({
+    identityResolved: true,
+    technicallyUsable: null,
+    authorizedAnalystRequest: true,
+    providerBudgetAvailable: true,
+}).escalate, true);
+assert.equal(shouldEscalateToAdvanced({
     identityResolved: false,
     technicallyUsable: false,
     authorizedAnalystRequest: true,

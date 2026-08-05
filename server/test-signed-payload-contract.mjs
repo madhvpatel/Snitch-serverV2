@@ -60,6 +60,10 @@ const fullInputs = {
     selectedVenuePlaceProviderId: 'fsq_4bf58dd8d48988d1e0931735',
     captureMode: 'discreet',
     venuePhotoSha256: 'ba5eba11c5a4a4b8a7f2e0c1d3b6f9a8e7d6c5b4a3928170615243546576889',
+    venuePhotoManifest: [
+        { role: 'storefront', sha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' },
+        { role: 'signage', sha256: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' },
+    ],
     evidenceContractVersion: 'evidence-contract-v2',
     signedPayloadContractVersion: 2,
     canonicalizationVersion: 'sorted-json-v1',
@@ -87,7 +91,7 @@ const sparseInputs = {
 
 // What a pre-gpsTrack client signs: same fields, WITHOUT the newer additive keys.
 const oldClientSigned = (() => {
-    const { gpsTrackSha256, selectedVenuePlaceProviderId, captureMode, venuePhotoSha256, ...rest } = buildSignedFinalizePayload(fullInputs);
+    const { gpsTrackSha256, selectedVenuePlaceProviderId, captureMode, venuePhotoSha256, venuePhotoManifest, ...rest } = buildSignedFinalizePayload(fullInputs);
     return rest;
 })();
 
@@ -133,6 +137,7 @@ check('old client (no additive signed fields) still verifies', () => {
     assert.ok(!('selectedVenuePlaceProviderId' in rebuilt), 'server must not inject venue commitment for old clients');
     assert.ok(!('captureMode' in rebuilt), 'server must not inject capture mode for old clients');
     assert.ok(!('venuePhotoSha256' in rebuilt), 'server must not inject venuePhotoSha256 for old clients');
+    assert.ok(!('venuePhotoManifest' in rebuilt), 'server must not inject venuePhotoManifest for old clients');
 });
 
 check('new client always includes all newer keys (server-side checks stay enforced)', () => {
@@ -146,6 +151,21 @@ check('new client always includes all newer keys (server-side checks stay enforc
     assert.ok('selectedVenuePlaceProviderId' in rebuilt);
     assert.ok('captureMode' in rebuilt);
     assert.ok('venuePhotoSha256' in rebuilt);
+});
+
+check('guided multi-slot manifest: array survives sign->transport->verify, matches byte-for-byte', () => {
+    const signed = buildSignedFinalizePayload(fullInputs);
+    assert.ok(Array.isArray(signed.venuePhotoManifest) && signed.venuePhotoManifest.length === 2);
+    const rebuilt = buildMobileSignedFinalizePayload(jsonRoundTrip(signed));
+    assert.deepEqual(rebuilt.venuePhotoManifest, fullInputs.venuePhotoManifest);
+    assert.equal(canonicalize(signed), canonicalizePayload(rebuilt));
+});
+
+check('venuePhotoManifest omitted entirely (sparseInputs never sets it) does not appear for either side', () => {
+    const signed = buildSignedFinalizePayload(sparseInputs);
+    assert.ok(!('venuePhotoManifest' in signed), 'manifest must stay genuinely optional, unlike gpsTrackSha256/captureMode/venuePhotoSha256');
+    const rebuilt = buildMobileSignedFinalizePayload(jsonRoundTrip(signed));
+    assert.ok(!('venuePhotoManifest' in rebuilt));
 });
 
 // ─── 4. Injected extras must NOT enter the canonical form ───

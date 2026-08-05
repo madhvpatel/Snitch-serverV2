@@ -101,24 +101,29 @@ const memoryUsage = new Map();
 const pendingUsage = new Map();
 const circuits = new Map();
 
-const usageKey = ({ provider, submissionId, day }) => `${provider}:${submissionId || '-'}:${day}`;
+// Submission limits are stage-local: a quick identity attempt must not consume
+// the lightweight or advanced allowance for the same capture. The provider's
+// daily limit intentionally remains shared across every stage.
+const usageKey = ({ provider, stage, submissionId, day }) => (
+    `${provider}:${stage || '-'}:${submissionId || '-'}:${day}`
+);
 const dailyKey = ({ provider, day }) => `${provider}:*:${day}`;
 
-const getMemoryUsage = ({ provider, submissionId, day }) => {
-    const submission = memoryUsage.get(usageKey({ provider, submissionId, day })) || { calls: 0, costMicrousd: 0 };
+const getMemoryUsage = ({ provider, stage, submissionId, day }) => {
+    const submission = memoryUsage.get(usageKey({ provider, stage, submissionId, day })) || { calls: 0, costMicrousd: 0 };
     const daily = memoryUsage.get(dailyKey({ provider, day })) || { calls: 0, costMicrousd: 0 };
     return { submission, daily };
 };
 
-const getPendingUsage = ({ provider, submissionId, day }) => {
-    const submission = pendingUsage.get(usageKey({ provider, submissionId, day }))
+const getPendingUsage = ({ provider, stage, submissionId, day }) => {
+    const submission = pendingUsage.get(usageKey({ provider, stage, submissionId, day }))
         || { calls: 0, costMicrousd: 0 };
     const daily = pendingUsage.get(dailyKey({ provider, day })) || { calls: 0, costMicrousd: 0 };
     return { submission, daily };
 };
 
-const addMemoryUsage = ({ provider, submissionId, day, costMicrousd }) => {
-    for (const key of [usageKey({ provider, submissionId, day }), dailyKey({ provider, day })]) {
+const addMemoryUsage = ({ provider, stage, submissionId, day, costMicrousd }) => {
+    for (const key of [usageKey({ provider, stage, submissionId, day }), dailyKey({ provider, day })]) {
         const previous = memoryUsage.get(key) || { calls: 0, costMicrousd: 0 };
         memoryUsage.set(key, {
             calls: previous.calls + 1,
@@ -127,8 +132,8 @@ const addMemoryUsage = ({ provider, submissionId, day, costMicrousd }) => {
     }
 };
 
-const adjustPendingUsage = ({ provider, submissionId, day, costMicrousd, direction }) => {
-    for (const key of [usageKey({ provider, submissionId, day }), dailyKey({ provider, day })]) {
+const adjustPendingUsage = ({ provider, stage, submissionId, day, costMicrousd, direction }) => {
+    for (const key of [usageKey({ provider, stage, submissionId, day }), dailyKey({ provider, day })]) {
         const previous = pendingUsage.get(key) || { calls: 0, costMicrousd: 0 };
         const next = {
             calls: Math.max(0, previous.calls + direction),
@@ -213,6 +218,7 @@ export const executeProviderCall = async ({
     call,
 }) => {
     const circuitKey = `${provider}:${operation}`;
+    const attemptIds = [];
     const recordPolicyRejection = async ({ outcome, errorClass, message, attemptIndex = 1 }) => {
         const id = crypto.randomUUID();
         const startedAt = new Date().toISOString();
@@ -245,10 +251,12 @@ export const executeProviderCall = async ({
             outcome,
             errorClass,
         });
-        return new ProviderCallError(message, {
+        const error = new ProviderCallError(message, {
             errorClass,
             transient: errorClass === PROVIDER_ERROR_CLASS.CIRCUIT_OPEN,
         });
+        error.providerAttemptIds = [...attemptIds, id];
+        return error;
     };
     const now = Date.now();
     const circuit = circuits.get(circuitKey) || { failures: 0, openUntil: 0 };
@@ -261,14 +269,13 @@ export const executeProviderCall = async ({
     }
 
     let lastError = null;
-    const attemptIds = [];
     for (let attemptIndex = 0; attemptIndex <= retryLimit; attemptIndex += 1) {
         const day = new Date().toISOString().slice(0, 10);
         const persistedUsage = readUsage
-            ? await readUsage({ provider, submissionId, day })
-            : getMemoryUsage({ provider, submissionId, day });
+            ? await readUsage({ provider, stage, submissionId, day })
+            : getMemoryUsage({ provider, stage, submissionId, day });
         const reservations = readUsage
-            ? getPendingUsage({ provider, submissionId, day })
+            ? getPendingUsage({ provider, stage, submissionId, day })
             : { submission: { calls: 0, costMicrousd: 0 }, daily: { calls: 0, costMicrousd: 0 } };
         const usage = readUsage ? {
             submission: {
@@ -297,13 +304,14 @@ export const executeProviderCall = async ({
         if (readUsage) {
             adjustPendingUsage({
                 provider,
+                stage,
                 submissionId,
                 day,
                 costMicrousd: estimatedCostMicrousd,
                 direction: 1,
             });
         } else {
-            addMemoryUsage({ provider, submissionId, day, costMicrousd: estimatedCostMicrousd });
+            addMemoryUsage({ provider, stage, submissionId, day, costMicrousd: estimatedCostMicrousd });
         }
 
         const attemptId = crypto.randomUUID();
@@ -337,6 +345,7 @@ export const executeProviderCall = async ({
             if (readUsage) {
                 adjustPendingUsage({
                     provider,
+                    stage,
                     submissionId,
                     day,
                     costMicrousd: estimatedCostMicrousd,

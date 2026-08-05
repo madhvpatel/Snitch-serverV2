@@ -64,6 +64,12 @@ export const buildMobileSignedFinalizePayload = (payload) => {
     if ('selectedVenuePlaceProviderId' in payload) canonical.selectedVenuePlaceProviderId = payload.selectedVenuePlaceProviderId ?? null;
     if ('captureMode' in payload) canonical.captureMode = payload.captureMode ?? null;
     if ('venuePhotoSha256' in payload) canonical.venuePhotoSha256 = payload.venuePhotoSha256 ?? null;
+    // Guided multi-slot venue photos (storefront/signage/menu/interior).
+    // Supersedes venuePhotoSha256 (kept above as a deprecated single-photo
+    // alias for old clients); array is handled natively by canonicalizePayload's
+    // recursive case, so each {role, sha256} entry is tamper-evident the same
+    // way the top-level object's keys are.
+    if ('venuePhotoManifest' in payload) canonical.venuePhotoManifest = payload.venuePhotoManifest ?? null;
     if ('evidenceContractVersion' in payload) canonical.evidenceContractVersion = payload.evidenceContractVersion ?? null;
     if ('signedPayloadContractVersion' in payload) canonical.signedPayloadContractVersion = payload.signedPayloadContractVersion ?? null;
     if ('canonicalizationVersion' in payload) canonical.canonicalizationVersion = payload.canonicalizationVersion ?? null;

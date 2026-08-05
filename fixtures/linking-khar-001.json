@@ -1,0 +1,93 @@
+{
+  "schema_version": "fixture-v1",
+  "fixture_id": "linking-khar-001",
+  "video_sha256": "a5de2d9ef781f4c1b9f11e0a43fa636ebf7c3deb929a53856b79d77a5fcb989f",
+  "source": {
+    "original_filename": "IMG_4828.MOV",
+    "dataset": "madhav-field-clips-2025-2026",
+    "source_dir": "/Users/madhavpatel/Downloads/madhav"
+  },
+  "media": {
+    "container": "mp4",
+    "duration_s": 18.0,
+    "size_bytes": 18925693,
+    "video": "h264 608x1080",
+    "audio": "aac ch=2 sr=48000",
+    "target_profile": "pilot-1080p-8000000bps-20s-v1",
+    "profile_duration_compliant": true,
+    "notes": "Encoded toward pilot capture profile (~1080p H.264 ~8 Mbps, AAC). Duration within 15\u201320 s pilot band."
+  },
+  "capture": {
+    "start": {
+      "lat": 19.0812,
+      "lng": 72.8346,
+      "accuracy_m": 17.324216
+    },
+    "end": {
+      "lat": 19.0812,
+      "lng": 72.8346,
+      "accuracy_m": 17.324216
+    }
+  },
+  "reported_location": {
+    "venue_name": "Unconfirmed multi-level club \u2014 Linking Road, Khar",
+    "address": "Linking Road, Vithaldas Nagar, Khar, Mumbai, Maharashtra 400052",
+    "place_provider_id": null,
+    "event_type": "dj_night",
+    "location_confidence": "medium",
+    "venue_label_quality": "unknown",
+    "venue_evidence": [
+      "gps_exif_linking_road",
+      "visual_multi_level_LED_club"
+    ],
+    "location_notes": "Club scene exact type; trade name not established"
+  },
+  "ground_truth": {
+    "music_status": "identified",
+    "track": {
+      "title": "Uff Teri Adaa",
+      "artist": "Shankar Mahadevan",
+      "isrc": "INS180907643"
+    },
+    "music_label_quality": "exact",
+    "notes": "ACR on source audio score=73"
+  },
+  "human_source_label": {
+    "acoustic_emitter": "pa_system",
+    "content_origin": "recorded_music",
+    "confidence": "high",
+    "source_label_quality": "exact",
+    "basis": [
+      "audio",
+      "visible_PA_ceiling",
+      "venue_context",
+      "acr_track_identified"
+    ]
+  },
+  "consent": {
+    "approved_for_automated_testing": true,
+    "contains_personal_data": true,
+    "notes": "Faces of patrons may be present; internal automated testing only."
+  },
+  "unsupported_for_emulator_pilot": {
+    "wifi": "unsupported",
+    "bluetooth": "unsupported",
+    "reason": "Emulator pilot does not require Wi-Fi/Bluetooth; not fabricated."
+  },
+  "identity_assist": {
+    "provider": "acrcloud",
+    "title": "Uff Teri Adaa",
+    "artist": "Shankar Mahadevan",
+    "isrc": "INS180907643",
+    "score": 73,
+    "role": "supports_ground_truth"
+  },
+  "label_summary": {
+    "venue": "unknown",
+    "music": "exact",
+    "source": "exact",
+    "source_file": "IMG_4828.MOV",
+    "creation": "2026-01-25T00:31:28+0530",
+    "source_duration_s": 45.502
+  }
+}

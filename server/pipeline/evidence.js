@@ -505,6 +505,11 @@ const extractAudioFromFile = async (inputPath) => {
         await new Promise((resolve, reject) => {
             const ffmpeg = spawn(ffmpegPath, [
                 '-i', inputPath,
+                // iPhone MOV files can contain an ordinary AAC track alongside
+                // an Apple spatial-audio track (for example `apac`) that many
+                // FFmpeg builds cannot decode. Select the first audio stream
+                // explicitly instead of asking FFmpeg to process every stream.
+                '-map', '0:a:0',
                 '-vn',
                 '-acodec', 'pcm_s16le',
                 '-ar', '44100',
@@ -869,6 +874,11 @@ const runEvidencePipeline = async ({
                 ? null
                 : (bestSongIdentityRecord?.matchedCandidate?.stem || fingerprintStem);
         }
+    }
+
+    const policyStoppedAttempt = songIdentityAttempts.find((attempt) => attempt.policyRejected === true);
+    if (!audioIdentityProviderError && policyStoppedAttempt) {
+        audioIdentityProviderError = policyStoppedAttempt.errorClass || policyStoppedAttempt.error;
     }
 
     const song = songIdentity.ok ? songIdentity.data : null;

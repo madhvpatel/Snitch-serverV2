@@ -1,0 +1,80 @@
+{
+  "schema_version": "fixture-v1",
+  "fixture_id": "party-indoor-001",
+  "video_sha256": "17887e0d4566e2e69d1436857f478a557779e116889ace9d77dee9ad0705aec1",
+  "source": {
+    "original_filename": "F6BA1DA9-85F5-4E97-8973-FD1FF2DB0537.mov",
+    "dataset": "madhav-field-clips-2025-2026",
+    "source_dir": "/Users/madhavpatel/Downloads/madhav"
+  },
+  "media": {
+    "container": "mp4",
+    "duration_s": 16.72,
+    "size_bytes": 17186997,
+    "video": "h264 608x1080",
+    "audio": "aac ch=2 sr=48000",
+    "target_profile": "pilot-1080p-8000000bps-20s-v1",
+    "profile_duration_compliant": true,
+    "notes": "Encoded toward pilot capture profile (~1080p H.264 ~8 Mbps, AAC). Duration within 15\u201320 s pilot band."
+  },
+  "capture": {
+    "start": {
+      "lat": null,
+      "lng": null,
+      "accuracy_m": null
+    },
+    "end": {
+      "lat": null,
+      "lng": null,
+      "accuracy_m": null
+    }
+  },
+  "reported_location": {
+    "venue_name": "Unconfirmed indoor party venue",
+    "address": null,
+    "place_provider_id": null,
+    "event_type": "other",
+    "location_confidence": "low",
+    "venue_label_quality": "unknown",
+    "venue_evidence": [
+      "visual_indoor_group_dance",
+      "no_gps",
+      "snapchat_reexport"
+    ],
+    "location_notes": null
+  },
+  "ground_truth": {
+    "music_status": "human_unknown",
+    "track": null,
+    "music_label_quality": "unknown",
+    "notes": "No ACR match \u226555 on source audio; human cannot name track from clip alone"
+  },
+  "human_source_label": {
+    "acoustic_emitter": "inconclusive",
+    "content_origin": "recorded_music",
+    "confidence": "low",
+    "source_label_quality": "unknown",
+    "basis": [
+      "audio",
+      "venue_context"
+    ]
+  },
+  "consent": {
+    "approved_for_automated_testing": true,
+    "contains_personal_data": true,
+    "notes": "Faces of patrons may be present; internal automated testing only."
+  },
+  "unsupported_for_emulator_pilot": {
+    "wifi": "unsupported",
+    "bluetooth": "unsupported",
+    "reason": "Emulator pilot does not require Wi-Fi/Bluetooth; not fabricated."
+  },
+  "label_summary": {
+    "venue": "unknown",
+    "music": "unknown",
+    "source": "unknown",
+    "source_file": "F6BA1DA9-85F5-4E97-8973-FD1FF2DB0537.mov",
+    "creation": "2025-07-13T11:30:16.000000Z",
+    "source_duration_s": 16.768
+  }
+}
